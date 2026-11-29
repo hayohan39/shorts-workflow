@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { narrationInstruction, readEditorReply, speakableNarration, type VoiceStepDeps } from "@/pipeline/steps/voice";
-import { findVoice, VOICES } from "@/pipeline/voices";
+import { DEFAULT_VOICE_ID, findVoice, pickVoice, VOICES } from "@/pipeline/voices";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 import { validSubmission } from "./helpers/script";
 
+const ELEVEN = VOICES.filter((voice) => voice.provider === "elevenlabs");
+
 describe("내레이션 지시문", () => {
   it("목소리 ID·모델·대본 전체를 넣고, 다른 생성은 막는다", () => {
-    const text = narrationInstruction(VOICES[0], "eleven_v3", "첫 문장. 둘째 문장.");
-    expect(text).toContain(`voice_id ${VOICES[0].id}`);
+    const text = narrationInstruction(ELEVEN[0], "eleven_v3", "첫 문장. 둘째 문장.");
+    expect(text).toContain(`voice_id ${ELEVEN[0].id}`);
     expect(text).toContain("eleven_v3");
     expect(text).toContain('"""첫 문장. 둘째 문장."""');
     expect(text).toContain("영상·이미지·음악·효과음은 만들지 마세요");
@@ -27,12 +29,14 @@ describe("음성으로 읽을 글", () => {
   });
 
   it("서식으로 읽힐 수 있는 기호와 링크 문법은 빼고 글만 남긴다", () => {
-    expect(speakableNarration("**중요**한 _성분_ `PDRN` #피부 [논문](https://x.y) | 끝~ <b>")).toBe("중요한 성분 PDRN 피부 논문 끝 b");
+    expect(speakableNarration("**중요**한 _성분_ `PDRN` #피부 [논문](https://x.y) | 끝~ <b>")).toBe(
+      "중요한 성분 PDRN 피부 논문 끝 b",
+    );
     expect(speakableNarration("정말 좋아요~ 오늘도~")).toBe("정말 좋아요 오늘도");
   });
 
   it("지시문에는 바꾼 글과 '평문으로 읽으라' 는 말이 들어간다", () => {
-    const instruction = narrationInstruction(VOICES[0], "eleven_v3", "28~30일");
+    const instruction = narrationInstruction(ELEVEN[0], "eleven_v3", "28~30일");
     expect(instruction).toContain('"""28에서 30일"""');
     expect(instruction).toContain("마크다운이 아닌 평문");
   });
@@ -46,7 +50,9 @@ describe("편집 에이전트 답 읽기", () => {
       audio: { id: "va_1", url: "https://x/o.mp3" },
       summary: "만들었어요 (생성물: audio)",
     });
-    expect(readEditorReply({ assistant_text: "이미지를 만들었어요", assets_created: [{ kind: "image", url: "https://x/i.png" }] })).toMatchObject({
+    expect(
+      readEditorReply({ assistant_text: "이미지를 만들었어요", assets_created: [{ kind: "image", url: "https://x/i.png" }] }),
+    ).toMatchObject({
       audio: null,
       summary: "이미지를 만들었어요 (생성물: image)",
     });
@@ -64,7 +70,56 @@ describe("편집 에이전트 답 읽기", () => {
   });
 });
 
-describe.skipIf(!testDatabaseUrl)("내레이션 생성 (실제 DB, 가짜 ManyMotions·Blob)", () => {
+describe("목소리와 음성 모델", () => {
+  it("기본은 Google Chirp 3 HD 이고, 모델의 제공처에 맞는 목소리만 고른다", () => {
+    expect(findVoice(DEFAULT_VOICE_ID)).toMatchObject({ provider: "google", id: "ko-KR-Chirp3-HD-Kore" });
+    expect(VOICES.filter((voice) => voice.provider === "google")).toHaveLength(30);
+    expect(new Set(VOICES.map((voice) => voice.id)).size).toBe(VOICES.length);
+    // ElevenLabs 목소리를 골라 둔 쇼츠라도 Google 모델이면 Google 기본 목소리로
+    expect(pickVoice("chirp3-hd", ELEVEN[2].id).id).toBe(DEFAULT_VOICE_ID);
+    expect(pickVoice("chirp3-hd", ELEVEN[2].id, "ko-KR-Chirp3-HD-Charon").id).toBe("ko-KR-Chirp3-HD-Charon");
+    expect(pickVoice("eleven_v3", DEFAULT_VOICE_ID).id).toBe(ELEVEN[0].id);
+    expect(pickVoice("eleven_v3", null, ELEVEN[3].id).id).toBe(ELEVEN[3].id);
+  });
+});
+
+describe("Google 음성 요청", () => {
+  it("목소리 이름에서 언어 코드를 정하고 MP3 로 받는다. 키는 헤더로만 보낸다", async () => {
+    const { createSynthesizer, speechBody } = await import("@/pipeline/providers/google-tts");
+    expect(speechBody({ text: "안녕", voiceName: "ko-KR-Chirp3-HD-Kore" })).toEqual({
+      input: { text: "안녕" },
+      voice: { languageCode: "ko-KR", name: "ko-KR-Chirp3-HD-Kore" },
+      audioConfig: { audioEncoding: "MP3" },
+    });
+    const requests: { url: string; init: RequestInit }[] = [];
+    const ok = createSynthesizer("test-key", (async (url: string, init: RequestInit) => {
+      requests.push({ url, init });
+      return Response.json({ audioContent: Buffer.from([1, 2, 3]).toString("base64") });
+    }) as unknown as typeof fetch);
+    expect([...(await ok({ text: "안녕", voiceName: "ko-KR-Chirp3-HD-Kore" }))]).toEqual([1, 2, 3]);
+    expect(requests[0].url).toBe("https://texttospeech.googleapis.com/v1/text:synthesize");
+    expect(requests[0].url).not.toContain("test-key");
+    expect((requests[0].init.headers as Record<string, string>)["x-goog-api-key"]).toBe("test-key");
+  });
+
+  it("오류는 Google 의 이유를 그대로 보여 주고, 너무 긴 글은 보내지 않는다", async () => {
+    const { createSynthesizer } = await import("@/pipeline/providers/google-tts");
+    let called = 0;
+    const denied = createSynthesizer("k", (async () => {
+      called++;
+      return Response.json({ error: { status: "PERMISSION_DENIED", message: "API not enabled" } }, { status: 403 });
+    }) as unknown as typeof fetch);
+    await expect(denied({ text: "안녕", voiceName: "ko-KR-Chirp3-HD-Kore" })).rejects.toThrow(
+      "Google 음성 생성 실패(403): PERMISSION_DENIED API not enabled",
+    );
+    await expect(denied({ text: "가".repeat(1700), voiceName: "ko-KR-Chirp3-HD-Kore" })).rejects.toThrow(
+      "내레이션이 너무 깁니다",
+    );
+    expect(called).toBe(1);
+  });
+});
+
+describe.skipIf(!testDatabaseUrl)("내레이션 생성 (실제 DB, 가짜 ManyMotions·Google·Blob)", () => {
   let drop: () => Promise<void>;
 
   beforeAll(async () => {
@@ -79,7 +134,7 @@ describe.skipIf(!testDatabaseUrl)("내레이션 생성 (실제 DB, 가짜 ManyMo
     await drop();
   });
 
-  async function approvedEpisode(topic: string) {
+  async function approvedEpisode(topic: string, google = false) {
     const { query } = await import("@/lib/db");
     const { createEpisode, getEpisode } = await import("@/pipeline/episodes");
     const { saveScript } = await import("@/pipeline/scripts");
@@ -87,6 +142,9 @@ describe.skipIf(!testDatabaseUrl)("내레이션 생성 (실제 DB, 가짜 ManyMo
     const episode = await createEpisode({ topic, outline: "" });
     await saveScript(episode.id, toDraft(validSubmission()), { source: "generated", warnings: [], model: null, usage: null });
     await query("update episodes set status = 'approved' where id = $1", [episode.id]);
+    // 아래 ManyMotions 경로 테스트는 ElevenLabs 를 고른 쇼츠로 돈다(기본은 Google).
+    if (!google)
+      await query("update episodes set voice_id = $2, voice_model = 'eleven_v3' where id = $1", [episode.id, ELEVEN[0].id]);
     return (await getEpisode(episode.id))!;
   }
 
@@ -125,7 +183,7 @@ describe.skipIf(!testDatabaseUrl)("내레이션 생성 (실제 DB, 가짜 ManyMo
     const { runVoiceStep } = await import("@/pipeline/steps/voice");
     const { listAssets } = await import("@/pipeline/assets");
     const episode = await approvedEpisode("내레이션");
-    const voice = VOICES[4];
+    const voice = ELEVEN[4];
     await setVoiceSelection(episode.id, voice.id, "eleven_multilingual_v2");
 
     // 첫 응답이 확인 질문이면 한 번 더 지시한다.
@@ -139,7 +197,9 @@ describe.skipIf(!testDatabaseUrl)("내레이션 생성 (실제 DB, 가짜 ManyMo
     expect(calls.map((c) => c.name)).toEqual(["video_editor_create_project", "video_editor_instruct", "video_editor_instruct"]);
     expect(String(calls[1].args.instruction)).toContain(`voice_id ${voice.id}`);
     expect(String(calls[1].args.instruction)).toContain("eleven_multilingual_v2");
-    expect(uploads).toEqual([{ pathname: `episodes/${episode.id}/narration-${voice.id}.mp3`, bytes: 3, contentType: "audio/mpeg" }]);
+    expect(uploads).toEqual([
+      { pathname: `episodes/${episode.id}/narration-${voice.id}.mp3`, bytes: 3, contentType: "audio/mpeg" },
+    ]);
     expect(notes.at(-1)).toBe("내레이션 저장 · 80크레딧");
 
     const [asset] = await listAssets(episode.id, "voice");
@@ -188,9 +248,63 @@ describe.skipIf(!testDatabaseUrl)("내레이션 생성 (실제 DB, 가짜 ManyMo
     const base = { scriptModel: "", videoModel: "", imageModel: "", monthlyCreditLimit: "4000" };
     await expect(updateSettings({ ...base, voice: "가짜", voiceModel: "" })).rejects.toThrow("목록에 없는 목소리");
     await expect(updateSettings({ ...base, voice: "", voiceModel: "tts-1" })).rejects.toThrow("목록에 없는 음성 모델");
-    expect(await updateSettings({ ...base, voice: VOICES[1].id, voiceModel: "eleven_v3" })).toMatchObject({
-      voice: VOICES[1].id,
+    expect(await updateSettings({ ...base, voice: ELEVEN[1].id, voiceModel: "eleven_v3" })).toMatchObject({
+      voice: ELEVEN[1].id,
       voiceModel: "eleven_v3",
     });
+    // 제공처가 다른 짝은 받지 않는다(모델을 비우면 기본 Google 이라 ElevenLabs 목소리와 안 맞음).
+    await expect(updateSettings({ ...base, voice: ELEVEN[1].id, voiceModel: "" })).rejects.toThrow("제공처가 다릅니다");
+    await expect(updateSettings({ ...base, voice: DEFAULT_VOICE_ID, voiceModel: "eleven_v3" })).rejects.toThrow(
+      "제공처가 다릅니다",
+    );
+    await updateSettings({ ...base, voice: "", voiceModel: "" });
+  });
+
+  it("기본(Google Chirp 3 HD)으로 만들어 Blob 에 두고, 크레딧 없이 글자 수를 남긴다", async () => {
+    const { runVoiceStep, googleCharsThisMonth } = await import("@/pipeline/steps/voice");
+    const { listAssets } = await import("@/pipeline/assets");
+    const episode = await approvedEpisode("구글", true);
+    const before = await googleCharsThisMonth();
+    const requests: { text: string; voiceName: string }[] = [];
+    const uploads: string[] = [];
+    const googleDeps = {
+      synthesize: async (request: { text: string; voiceName: string }) => {
+        requests.push(request);
+        return Buffer.from([9, 9]);
+      },
+      put: async (pathname: string) => {
+        uploads.push(pathname);
+        return { url: `https://blob.example/${pathname}` };
+      },
+    };
+    const result = await runVoiceStep(episode, { googleDeps });
+    expect(result.credits).toBe(0);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].voiceName).toBe(DEFAULT_VOICE_ID);
+    expect(uploads).toEqual([`episodes/${episode.id}/narration-Kore.mp3`]);
+    const [asset] = await listAssets(episode.id, "voice");
+    expect(asset).toMatchObject({ model: "chirp3-hd", credits: 0, mmJobId: null });
+    expect(asset.meta).toMatchObject({ provider: "google", voiceName: "Kore", chars: requests[0].text.length });
+    expect(await googleCharsThisMonth()).toBe(before + requests[0].text.length);
+  });
+
+  it("이번 달 Google 무료 한도를 넘으면 시작하지 않는다", async () => {
+    const { query } = await import("@/lib/db");
+    const { runVoiceStep } = await import("@/pipeline/steps/voice");
+    const episode = await approvedEpisode("구글 한도", true);
+    await query(
+      `insert into assets (episode_id, kind, model, credits, url, meta) values ($1, 'voice', 'chirp3-hd', 0, 'https://blob.example/x.mp3', $2)`,
+      [episode.id, JSON.stringify({ provider: "google", chars: 999_990 })],
+    );
+    let called = false;
+    const googleDeps = {
+      synthesize: async () => {
+        called = true;
+        return Buffer.from([]);
+      },
+      put: async () => ({ url: "https://blob.example/y.mp3" }),
+    };
+    await expect(runVoiceStep(episode, { googleDeps })).rejects.toThrow("Google 음성 무료 한도를 넘습니다");
+    expect(called).toBe(false);
   });
 });

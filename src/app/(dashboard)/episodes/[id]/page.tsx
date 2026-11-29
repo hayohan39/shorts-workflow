@@ -23,13 +23,23 @@ import { estimateSceneCredits, scenesDone } from "@/pipeline/steps/render";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
 import { buildUploadText, hasAiScenes } from "@/pipeline/youtube/metadata";
 import { isStale, runnableStep } from "@/pipeline/trigger";
-import { isStage, ROUTE_ICONS, ROUTE_LABELS, ROUTE_STAGES, STAGE_LABELS, STEP_STAGE, workflow, type Stage } from "@/pipeline/workflow";
 import {
-  DEFAULT_VOICE_ID,
+  isStage,
+  ROUTE_ICONS,
+  ROUTE_LABELS,
+  ROUTE_STAGES,
+  STAGE_LABELS,
+  STEP_STAGE,
+  workflow,
+  type Stage,
+} from "@/pipeline/workflow";
+import { googleCharsThisMonth } from "@/pipeline/steps/voice";
+import {
   DEFAULT_VOICE_MODEL,
-  findVoice,
+  GOOGLE_FREE_CHARS,
   isVoiceModel,
-  NARRATION_CREDITS,
+  narrationCredits,
+  pickVoice,
   VOICE_MODELS,
   VOICES,
   voiceLabel,
@@ -128,9 +138,8 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
     (episode.status === "failed" && episode.step === "voice");
   const showNarration = !!script && (narrationOpen || narrationAssets.length > 0);
   const lastVoiceId = typeof narrationAssets[0]?.meta.voiceId === "string" ? narrationAssets[0].meta.voiceId : null;
-  const defaultVoiceId =
-    findVoice(episode.voiceId)?.id ?? findVoice(lastVoiceId)?.id ?? findVoice(settings.voice)?.id ?? DEFAULT_VOICE_ID;
   const defaultVoiceModel = [episode.voiceModel, settings.voiceModel].find(isVoiceModel) ?? DEFAULT_VOICE_MODEL;
+  const defaultVoiceId = pickVoice(defaultVoiceModel, episode.voiceId, lastVoiceId, settings.voice).id;
   const narrationBlocked = !availability.ok
     ? availability.reason
     : busy
@@ -327,10 +336,13 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                 voices={VOICES.map((voice) => ({
                   id: voice.id,
                   label: voiceLabel(voice),
+                  provider: voice.provider,
                 }))}
                 models={VOICE_MODELS.map((model) => ({
                   id: model.id,
                   label: model.label,
+                  provider: model.provider,
+                  credits: narrationCredits(model.id),
                 }))}
                 defaultVoiceId={defaultVoiceId}
                 defaultModel={defaultVoiceModel}
@@ -346,7 +358,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                   }))}
                 canRun={narrationBlocked === null}
                 blockedReason={narrationBlocked}
-                creditsPerRun={NARRATION_CREDITS}
+                googleUsage={{ used: await googleCharsThisMonth(), limit: GOOGLE_FREE_CHARS }}
               />
             ) : (
               <Empty>대본을 승인하면 목소리를 골라 내레이션을 만들 수 있습니다.</Empty>

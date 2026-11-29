@@ -13,6 +13,21 @@
 - 영향: (새 환경변수, 비용, 되돌리는 법)
 ```
 
+## 2026-11-29 내레이션: Google Chirp 3 HD 로 바꾸기 (ElevenLabs 는 선택지로 남김)
+
+- 결정: 내레이션 기본을 **Google Cloud Text-to-Speech Chirp 3 HD**(한국어 목소리 30개)로 바꾼다(사용자 선택).
+  Actions 의 voice 단계가 REST `text:synthesize` 를 API 키로 직접 불러 MP3 를 받아 Blob 에 둔다.
+  ElevenLabs(ManyMotions 편집 에이전트 경유)는 음성 모델에서 고를 수 있게 남긴다.
+- 이유: 2026-11-29 ManyMotions 편집 에이전트가 `agent_backend_failed: 429 … account suspended due to insufficient balance`
+  (ManyMotions 쪽 외부 계정, 사용자 크레딧은 그대로)로 내레이션을 못 만들고, Studio 에서도 음성 생성이 보이지 않는다.
+  ManyMotions API 모델 목록에는 처음부터 음성 모델이 없어 에이전트를 거치지 않는 길도 없다.
+  Chirp 3 HD 는 월 100만 자 무료(쇼츠 한 편 약 400자 → 2,000편 이상)라 ManyMotions 80크레딧보다 싸고, 장애가 한 곳에 묶이지 않는다.
+- 검토한 대안: Gemini TTS(말투를 말로 지시, 편당 약 $0.01, 무료 한도 없음), ElevenLabs 직접(Starter $6/월),
+  Azure F0, MeloTTS(오픈소스). 감정 연기는 ElevenLabs v3 가 가장 강하다는 평가지만 정보 전달형 내레이션은 Chirp 로 충분하다고 봤다.
+- 영향: GitHub Secret `GOOGLE_TTS_API_KEY`(Text-to-Speech API 만 쓰게 제한한 키, voice 단계에만 넘김).
+  Google Cloud 결제 계정이 있어야 API 를 켤 수 있다. 이번 달 글자 수가 무료 한도를 넘을 것 같으면 시작하지 않는다(요금이 나가지 않게).
+  되돌리기: 음성 모델을 ElevenLabs 로 고르면 예전 경로 그대로 돈다.
+
 ## 2026-11-29 하박 가사: 자동 맞추기(오픈소스, Actions) + 직접 조정
 
 - 결정: 2026-11-23 의 "탭 싱크 먼저" 를 바꿔, 가사 줄별 시각을 **자동으로** 찾는다(사용자 선택 A).

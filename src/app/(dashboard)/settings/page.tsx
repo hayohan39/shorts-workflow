@@ -60,7 +60,7 @@ export default async function SettingsPage() {
     ({ id: DEFAULT_SCRIPT_MODEL, label: DEFAULT_SCRIPT_MODEL, vertical: null, fiveSeconds: null, detail: "" } as ModelOption);
   const video = recommendedOption("video", catalog.video);
   const image = recommendedOption("image", catalog.image);
-  // 내레이션은 ManyMotions 영상 편집 에이전트의 ElevenLabs 목소리를 쓴다(모델 목록에는 음성이 없다).
+  // 내레이션 목소리는 음성 모델의 제공처(Google Chirp 3 HD 기본 / ElevenLabs) 것과 맞춰 고른다(저장할 때 검사).
   const option = (id: string, label: string): ModelOption => ({ id, label, vertical: null, fiveSeconds: null, detail: "" });
   const voiceOptions = VOICES.map((voice) => option(voice.id, voiceLabel(voice)));
   const voiceModelOptions = VOICE_MODELS.map((model) => option(model.id, model.label));
