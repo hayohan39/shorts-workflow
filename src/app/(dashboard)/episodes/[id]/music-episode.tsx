@@ -1,30 +1,33 @@
 import Link from "next/link";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { StatusBadge } from "@/components/status-badge";
 import { WorkflowTabs } from "@/components/workflow-steps";
-import { formatClock, formatDateTime } from "@/lib/format";
+import { formatClock, formatDateTime, formatElapsed } from "@/lib/format";
+import { dispatchAvailability } from "@/lib/github";
 import { channelLabel, type Channel } from "@/pipeline/channels";
 import { isScheduledAhead, type Episode } from "@/pipeline/episodes";
-import { isBusy } from "@/pipeline/status";
-import { isStale } from "@/pipeline/trigger";
+import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
+import { isStale, runnableStep } from "@/pipeline/trigger";
 import { canEditMusic, musicSegment } from "@/pipeline/music/rules";
 import { getMusicTrack } from "@/pipeline/music/track";
 import { isStage, ROUTE_ICONS, ROUTE_LABELS, ROUTE_STAGES, stageLabel, workflow, type Stage } from "@/pipeline/workflow";
 import { DeleteEpisodeForm } from "./delete-form";
+import { LyricsEditor, LyricsForm } from "./lyrics-forms";
 import { MusicSegmentPicker, MusicUploader } from "./music-forms";
+import { RunStepButton } from "./run-step-button";
 
-// 음악형 에피소드 화면: 음원 → 가사 → 이미지 → 영상 → 업로드.
-// 지금은 음원 올리기와 구간 고르기까지. 가사 타이밍(탭 싱크)·이미지·합성·업로드는 다음 PR 에서 연다(docs/decisions.md).
+// 음악형 쇼츠 화면: 음원 → 가사 → 이미지 → 영상 → 업로드.
+// 지금은 음원 올리기·구간 고르기와 가사 맞추기(자동 + 직접 조정)까지. 이미지·합성·업로드는 다음 PR 에서 연다(docs/decisions.md).
 
 const NEXT_ACTION: Partial<Record<Stage, string>> = {
   audio: "음원을 올리고 영상에 쓸 구간을 고르세요.",
-  lyrics: "가사를 붙여 넣고 박자에 맞춰 타이밍을 맞추세요.",
+  lyrics: "가사를 붙여 넣고 자동 맞추기를 누르세요. 어긋난 줄은 직접 고치면 됩니다.",
   scenes: "곡에 맞는 이미지를 만들거나 올리세요.",
   video: "영상을 합성하고, 휴대폰으로 확인한 뒤 승인하세요.",
   upload: "제목·설명·태그를 적고 유튜브에 올리세요.",
 };
 
 const COMING: Partial<Record<Stage, string>> = {
-  lyrics: "가사 붙여 넣기와 탭으로 타이밍 맞추기는 다음 업데이트에서 열립니다.",
   scenes: "이미지 만들기(ManyMotions)·올리기는 가사 다음 업데이트에서 열립니다.",
   video: "음원·가사·이미지가 준비되면 영상을 합성합니다(크레딧 없음).",
   upload: "영상을 승인하면 제목·설명·태그를 직접 적고 올립니다.",
@@ -34,12 +37,23 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
   const track = await getMusicTrack(episode.id);
   const editable = canEditMusic(episode);
   const segment = track ? musicSegment(track, episode.targetSeconds) : null;
+  const lines = track?.lyricLines ?? null;
+  const busy = isBusy(episode);
+  const stale = isStale(episode);
+  const availability = dispatchAvailability();
+  const retryStep = runnableStep(episode);
   // 이미지는 아직 없다(다음 PR). 장면이 남아 있는 것으로 둔다.
-  const flow = workflow(episode, { hasNarration: false, scenesLeft: 1, hasAudio: Boolean(track), lyricsSynced: false });
+  const flow = workflow(episode, {
+    hasNarration: false,
+    scenesLeft: 1,
+    hasAudio: Boolean(track),
+    lyricsSynced: Boolean(lines?.length),
+  });
   const tab: Stage = isStage(tabParam) && ROUTE_STAGES.music.includes(tabParam) ? tabParam : flow.current;
 
   return (
     <>
+      <AutoRefresh active={busy && !stale} />
       <Link href={`/channels/${episode.channel}`} className="back">
         ← {channelLabel(channel)}
       </Link>
@@ -56,8 +70,43 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
       <WorkflowTabs episodeId={episode.id} flow={flow} active={tab} />
 
       <div className={`now now-${flow.activity ?? "done"}`}>
-        <p className="now-title">{flow.activity === null ? "🎉 모든 단계가 끝났습니다." : NEXT_ACTION[flow.current]}</p>
+        {busy && !stale && episode.step && episode.stepState ? (
+          <>
+            <p className="now-title">
+              {STEP_LABELS[episode.step]} {STEP_STATE_LABELS[episode.stepState]}
+              {episode.stepStartedAt ? <span className="muted small"> · {formatElapsed(episode.stepStartedAt)} 경과</span> : null}
+            </p>
+            <p>
+              {episode.stepState === "pending"
+                ? "GitHub Actions 가 작업을 받기를 기다리는 중입니다. 보통 30초 안에 시작합니다."
+                : (episode.stepProgress ?? "작업을 시작했습니다.")}
+            </p>
+            <p className="muted small">
+              보통 {STEP_TYPICAL_DURATION[episode.step]} 걸립니다. 이 화면은 5초마다 자동으로 새로 고칩니다.
+            </p>
+          </>
+        ) : stale ? (
+          <p className="error">응답이 없습니다. Actions 가 멈췄을 수 있습니다. 다시 시도하세요.</p>
+        ) : (
+          <p className="now-title">
+            {flow.activity === null
+              ? "🎉 모든 단계가 끝났습니다."
+              : flow.activity === "failed" && episode.step
+                ? `${STEP_LABELS[episode.step]}에 실패했습니다. 다시 시도하세요.`
+                : flow.current === "lyrics" && lines?.length
+                  ? "재생하면서 줄별 시각을 확인하고, 어긋난 줄만 고치세요. 이미지 만들기는 다음 업데이트에서 열립니다."
+                  : NEXT_ACTION[flow.current]}
+          </p>
+        )}
         {episode.error ? <p className="error prewrap small">{episode.error}</p> : null}
+        {retryStep && (episode.status === "failed" || stale) ? (
+          <RunStepButton
+            id={episode.id}
+            step={retryStep}
+            label={`${STEP_LABELS[retryStep]} 다시 시도`}
+            disabled={!availability.ok}
+          />
+        ) : null}
         {tab !== flow.current && flow.activity ? (
           <Link href={`/episodes/${episode.id}?tab=${flow.current}`} scroll={false} className="button small-button">
             {stageLabel("music", flow.current)} 단계로 가기 →
@@ -106,6 +155,43 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
               <Empty>지금은 음원을 올릴 수 없습니다.</Empty>
             )}
           </>
+        ) : tab === "lyrics" ? (
+          !track || !segment ? (
+            <Empty>음원을 먼저 올리세요.</Empty>
+          ) : (
+            <>
+              {lines?.length ? (
+                <section className="stack">
+                  <h2>줄별 시각</h2>
+                  <p className="muted small">
+                    재생하면서 지금 부르는 줄이 맞게 바뀌는지 보세요. 어긋난 줄은 ±0.1초로 옮기거나, &ldquo;탭으로 맞추기&rdquo;로
+                    줄이 시작할 때마다 눌러 다시 찍습니다. &ldquo;짐작&rdquo; 줄은 소리에서 찾지 못해 앞뒤 줄 사이에 넣은
+                    것입니다.
+                  </p>
+                  <LyricsEditor
+                    key={`${track.audioUrl}|${track.lyrics}|${episode.step === "align" ? (episode.stepStartedAt?.toISOString() ?? "") : ""}`}
+                    episodeId={episode.id}
+                    audioUrl={track.audioUrl}
+                    lines={lines}
+                    segment={segment}
+                    editable={editable}
+                  />
+                </section>
+              ) : null}
+              <section className="stack">
+                {editable || !track.lyrics ? (
+                  <LyricsForm
+                    episodeId={episode.id}
+                    lyrics={track.lyrics}
+                    aligned={Boolean(lines?.length)}
+                    disabled={!editable}
+                  />
+                ) : (
+                  <pre className="raw prewrap">{track.lyrics}</pre>
+                )}
+              </section>
+            </>
+          )
         ) : (
           <Empty>{COMING[tab]}</Empty>
         )}

@@ -3,11 +3,15 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
+import { createDispatcher, dispatchAvailability } from "@/lib/github";
 import { getChannel } from "@/pipeline/channels";
 import { createEpisode } from "@/pipeline/episodes";
-import { saveMusicTrack, setMusicStart } from "@/pipeline/music/track";
+import type { LyricLine } from "@/pipeline/music/lyrics";
+import { saveLyricLines, saveLyrics, saveMusicTrack, setMusicStart } from "@/pipeline/music/track";
+import { TransitionError } from "@/pipeline/status";
+import { triggerStep } from "@/pipeline/trigger";
 
-// 음악형 에피소드(직접 만든 음원). 크레딧·유료 API 를 쓰지 않는다.
+// 음악형 쇼츠(직접 만든 음원). 크레딧·유료 API 를 쓰지 않는다(가사 맞추기도 Actions 안의 무료 오픈소스).
 
 export type MusicEpisodeState = { error?: string; topic?: string; outline?: string; targetSeconds?: number };
 
@@ -62,6 +66,50 @@ export async function setMusicStartAction(_prev: MusicActionState, formData: For
   if (!Number.isInteger(id) || id <= 0) return { error: "잘못된 요청입니다." };
   try {
     await setMusicStart(id, Number(formData.get("start")));
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+export type LyricsState = MusicActionState & { lyrics?: string };
+
+/** 가사를 저장하고 가사 맞추기(align)를 시작한다. 실행할 수 없는 환경(프리뷰·로컬)이면 저장만 하고 이유를 보여 준다. */
+export async function saveLyricsAction(_prev: LyricsState, formData: FormData): Promise<LyricsState> {
+  await requireSession();
+  const id = Number(formData.get("id"));
+  const lyrics = String(formData.get("lyrics") ?? "");
+  if (!Number.isInteger(id) || id <= 0) return { error: "잘못된 요청입니다." };
+  try {
+    await saveLyrics(id, lyrics);
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message, lyrics };
+    throw error;
+  }
+  const availability = dispatchAvailability();
+  if (!availability.ok) {
+    refresh();
+    return { error: `가사는 저장했지만 자동 맞추기는 시작하지 않았습니다. ${availability.reason}`, lyrics };
+  }
+  try {
+    await triggerStep(id, "align", createDispatcher());
+  } catch (error) {
+    refresh();
+    if (error instanceof TransitionError) return { error: error.message, lyrics };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+/** 화면에서 고친 줄별 시각을 저장한다. */
+export async function saveLyricLinesAction(input: { episodeId: number; lines: LyricLine[] }): Promise<MusicActionState> {
+  await requireSession();
+  if (!Number.isInteger(input.episodeId) || input.episodeId <= 0) return { error: "잘못된 요청입니다." };
+  try {
+    await saveLyricLines(input.episodeId, input.lines, { manual: true });
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };
     throw error;

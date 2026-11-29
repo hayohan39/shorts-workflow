@@ -20,7 +20,7 @@ export const STATUSES = [
 export type Status = (typeof STATUSES)[number];
 
 /** Actions 에서 도는 자동 단계. */
-export const STEPS = ["script", "voice", "render", "compose", "upload", "reschedule"] as const;
+export const STEPS = ["script", "voice", "render", "compose", "upload", "reschedule", "align"] as const;
 export type Step = (typeof STEPS)[number];
 
 export type StepState = "pending" | "running" | "done" | "failed";
@@ -52,6 +52,8 @@ export const STEP_RULES: Record<Step, StepRule> = {
   upload: { from: ["ready"], done: "uploaded" },
   // 예약 공개로 올린 영상의 공개 시각만 바꾼다(업로드 큐). 상태는 그대로.
   reschedule: { from: ["uploaded"] },
+  // 음악형: 붙여 넣은 가사의 줄별 시각을 음원에서 찾는다(무료, Actions). 음원·가사를 준비하는 대기 중에만, 상태는 그대로.
+  align: { from: ["queued"] },
 };
 
 /** 사람이 누르는 승인·반려. */
@@ -82,6 +84,7 @@ export const STEP_LABELS: Record<Step, string> = {
   compose: "영상 합성",
   upload: "유튜브 업로드",
   reschedule: "예약 시각 변경",
+  align: "가사 맞추기",
 };
 
 export const STEP_STATE_LABELS: Record<StepState, string> = {
@@ -125,6 +128,7 @@ export const STEP_TYPICAL_DURATION: Record<Step, string> = {
   compose: "1~2분",
   upload: "1분 안팎",
   reschedule: "30초 안팎",
+  align: "3~6분",
 };
 
 /**

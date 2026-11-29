@@ -1227,3 +1227,83 @@ button.danger {
   background: var(--error);
   color: #ffffff;
 }
+
+/* 하박 가사: 지금 부르는 줄 미리 보기, 줄 목록, 탭 버튼 */
+.lyric-preview {
+  min-height: 4.5rem;
+  display: grid;
+  place-items: center;
+  padding: 0.75rem;
+  text-align: center;
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.35;
+  background: var(--surface);
+  border-radius: 0.75rem;
+}
+
+.lyric-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.lyric-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.5rem;
+}
+
+.lyric-active {
+  background: var(--accent-soft);
+}
+
+.lyric-tap {
+  outline: 2px solid var(--accent-strong);
+}
+
+.lyric-outside {
+  opacity: 0.55;
+}
+
+.lyric-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lyric-text .badge {
+  margin-left: 0.35rem;
+}
+
+.lyric-nudge {
+  gap: 0.25rem;
+}
+
+.lyric-nudge button {
+  padding: 0.35rem 0.55rem;
+  font-size: 0.85rem;
+}
+
+.tap-button {
+  width: 100%;
+  padding: 1.2rem;
+  font-size: 1.2rem;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.inline-check input {
+  width: auto;
+}

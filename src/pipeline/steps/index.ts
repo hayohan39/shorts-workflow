@@ -1,6 +1,7 @@
 import type { StepHandlers } from "@/pipeline/runner";
 import { refreshManyMotionsAccount } from "@/pipeline/accounts";
 import { readManyMotionsKey } from "@/pipeline/providers/manymotions";
+import { runAlignStep } from "@/pipeline/steps/align";
 import { runComposeStep } from "@/pipeline/steps/compose";
 import { runRenderStep } from "@/pipeline/steps/render";
 import { runScriptStep } from "@/pipeline/steps/script";
@@ -32,5 +33,8 @@ export const handlers: StepHandlers = {
   },
   reschedule: async (episode, context) => {
     await runRescheduleStep(episode, { progress: context.progress });
+  },
+  align: async (episode, context) => {
+    await runAlignStep(episode, { progress: context.progress });
   },
 };
