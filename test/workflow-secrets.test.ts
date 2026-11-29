@@ -42,3 +42,25 @@ describe("워크플로의 유튜브 키", () => {
     expect(pipeline).not.toContain("secrets.YOUTUBE_REFRESH_TOKEN ||");
   });
 });
+
+describe("워크플로 문법", () => {
+  // if: >- 블록 안의 "# …" 줄은 YAML 주석이 아니라 식의 일부가 되어 워크플로 전체가 무효가 된다
+  // (2026-11-29 까지 claude-mention.yml 이 push 마다 "workflow file issue" 로 실패하고 @claude 가 동작하지 않았다).
+  it("여러 줄 if 식 안에 # 주석이 없다", () => {
+    const problems: string[] = [];
+    for (const { name, text } of workflows) {
+      const lines = text.split("\n");
+      lines.forEach((line, index) => {
+        const block = /^(\s*)if:\s*[>|][+-]?\s*$/.exec(line);
+        if (!block) return;
+        const indent = block[1].length;
+        for (let i = index + 1; i < lines.length; i++) {
+          const next = lines[i];
+          if (next.trim() && next.length - next.trimStart().length <= indent) break;
+          if (next.trim().startsWith("#")) problems.push(`${name}:${i + 1}`);
+        }
+      });
+    }
+    expect(problems).toEqual([]);
+  });
+});

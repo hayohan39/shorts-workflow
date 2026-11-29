@@ -16,6 +16,8 @@ jobs:
   claude:
     # 저장소 주인·멤버·협업자가 쓴 것만 실행한다. 공개 저장소에서는 누구나 이슈·코멘트를 쓸 수 있는데,
     # 이 작업은 쓰기 권한과 Claude 키를 들고 돈다(claude-code-action 도 쓰기 권한을 확인하지만 한 번 더 막는다).
+    # 'claude' 라벨은 분류 권한이 있는 사람만 붙일 수 있다.
+    # 주의: 아래 if 의 >- 블록 안에는 # 주석을 쓰면 안 된다(식의 일부가 되어 워크플로 전체가 무효가 된다).
     if: >-
       (
         (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')
@@ -27,7 +29,6 @@ jobs:
         (github.event_name == 'issues' && (
           (contains(github.event.issue.body, '@claude')
             && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)) ||
-          # 라벨은 분류 권한이 있는 사람만 붙일 수 있다.
           github.event.label.name == 'claude'))
       )
     runs-on: ubuntu-latest
