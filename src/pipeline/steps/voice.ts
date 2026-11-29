@@ -71,9 +71,33 @@ interface EditorReply {
   assets_created?: { id?: string; kind?: string; url?: string }[];
 }
 
-function findAudio(reply: EditorReply): { id: string | null; url: string } | null {
-  const asset = (reply.assets_created ?? []).find((a) => (a.kind === "audio" || a.kind === "voice") && a.url);
-  return asset?.url ? { id: asset.id ?? null, url: asset.url } : null;
+export interface ReadReply {
+  /** 에이전트의 답 글(확인 질문 등). */
+  text: string;
+  audio: { id: string | null; url: string } | null;
+  /** 실패했을 때 화면에 남길 한 줄 요약. 문서와 다른 모양이어도 원문을 버리지 않는다. */
+  summary: string;
+}
+
+const clip = (text: string, max = 300) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+/**
+ * 편집 에이전트의 답을 읽는다. 문서의 모양({ assistant_text, assets_created })이 아니면(평문 오류, 다른 필드)
+ * 그 원문을 summary 에 남겨, 음성을 못 받았을 때 진짜 이유가 화면에 보이게 한다.
+ */
+export function readEditorReply(raw: unknown): ReadReply {
+  if (raw === null || raw === undefined || raw === "") return { text: "", audio: null, summary: "(빈 답)" };
+  if (typeof raw === "string") return { text: raw, audio: null, summary: `평문 답: ${clip(raw)}` };
+  if (typeof raw !== "object" || Array.isArray(raw))
+    return { text: "", audio: null, summary: `예상과 다른 답: ${clip(JSON.stringify(raw))}` };
+  const reply = raw as EditorReply;
+  const text = typeof reply.assistant_text === "string" ? reply.assistant_text : "";
+  const assets = Array.isArray(reply.assets_created) ? reply.assets_created : [];
+  const asset = assets.find((a) => (a.kind === "audio" || a.kind === "voice") && a.url);
+  const audio = asset?.url ? { id: asset.id ?? null, url: asset.url } : null;
+  if (!text) return { text, audio, summary: `예상과 다른 답: ${clip(JSON.stringify(raw))}` };
+  const kinds = assets.map((a) => a.kind ?? "?");
+  return { text, audio, summary: clip(text) + (kinds.length ? ` (생성물: ${kinds.join(", ")})` : "") };
 }
 
 export async function runVoiceStep(
@@ -111,17 +135,23 @@ export async function runVoiceStep(
   let instruction = narrationInstruction(voice, model, script.narration);
   let audio: { id: string | null; url: string } | null = null;
   let lastText = "";
+  const summaries: string[] = [];
   for (let turn = 0; turn < MAX_TURNS && !audio; turn++) {
-    const reply = (await deps.editor.callTool("video_editor_instruct", {
+    const raw = await deps.editor.callTool("video_editor_instruct", {
       project_id: project.project_id,
       instruction,
-    })) as EditorReply;
-    lastText = reply.assistant_text ?? "";
-    audio = findAudio(reply);
+    });
+    const reply = readEditorReply(raw);
+    lastText = reply.text;
+    audio = reply.audio;
+    summaries.push(reply.summary);
+    // 원문은 Actions 로그에도 남긴다(비밀값 없음: 에이전트 답·생성물 주소뿐).
+    if (!audio) console.log(`편집 에이전트 답 ${turn + 1}:`, clip(typeof raw === "string" ? raw : JSON.stringify(raw), 2000));
     instruction = "네, 확인 없이 바로 진행하세요. 위 내레이션 음성 하나만 만들고 다른 것은 만들지 마세요.";
   }
   if (!audio) {
-    throw new Error(`내레이션 음성을 받지 못했습니다. 에이전트 답: ${lastText.slice(0, 300) || "(없음)"}`);
+    const answers = summaries.length > 1 ? summaries.map((summary, i) => `${i + 1}) ${summary}`).join(" / ") : summaries[0];
+    throw new Error(`내레이션 음성을 받지 못했습니다. 에이전트 답: ${answers}`);
   }
 
   await progress("음성 파일 저장 중");

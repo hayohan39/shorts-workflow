@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { narrationInstruction, type VoiceStepDeps } from "@/pipeline/steps/voice";
+import { narrationInstruction, readEditorReply, type VoiceStepDeps } from "@/pipeline/steps/voice";
 import { findVoice, VOICES } from "@/pipeline/voices";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 import { validSubmission } from "./helpers/script";
@@ -12,6 +12,32 @@ describe("내레이션 지시문", () => {
     expect(text).toContain('"""첫 문장. 둘째 문장."""');
     expect(text).toContain("영상·이미지·음악·효과음은 만들지 마세요");
     expect(findVoice("없는-id")).toBeNull();
+  });
+});
+
+describe("편집 에이전트 답 읽기", () => {
+  it("문서 모양이면 답 글과 음성을, 다른 모양이면 원문을 요약에 남긴다(진짜 실패 이유가 보이게)", () => {
+    const audio = { id: "va_1", kind: "audio", url: "https://x/o.mp3" };
+    expect(readEditorReply({ assistant_text: "만들었어요", assets_created: [audio] })).toEqual({
+      text: "만들었어요",
+      audio: { id: "va_1", url: "https://x/o.mp3" },
+      summary: "만들었어요 (생성물: audio)",
+    });
+    expect(readEditorReply({ assistant_text: "이미지를 만들었어요", assets_created: [{ kind: "image", url: "https://x/i.png" }] })).toMatchObject({
+      audio: null,
+      summary: "이미지를 만들었어요 (생성물: image)",
+    });
+    // 평문 오류(JSON 이 아닌 답)는 그대로 보인다.
+    expect(readEditorReply("Missing scope: video-editor:write")).toEqual({
+      text: "Missing scope: video-editor:write",
+      audio: null,
+      summary: "평문 답: Missing scope: video-editor:write",
+    });
+    // 답 글 필드가 없는 다른 모양
+    expect(readEditorReply({ result: { message: "queued" } }).summary).toBe('예상과 다른 답: {"result":{"message":"queued"}}');
+    expect(readEditorReply(undefined).summary).toBe("(빈 답)");
+    expect(readEditorReply("").summary).toBe("(빈 답)");
+    expect(readEditorReply("가".repeat(400)).summary).toHaveLength("평문 답: ".length + 301);
   });
 });
 
@@ -118,7 +144,9 @@ describe.skipIf(!testDatabaseUrl)("내레이션 생성 (실제 DB, 가짜 ManyMo
     expect((await listAssets(episode.id, "voice"))[0].meta).toMatchObject({ creditsEstimated: true });
 
     const silent = fakeDeps({ replies: [{ assistant_text: "어떤 목소리를 쓸까요?" }, { assistant_text: "확인해 주세요" }] });
-    await expect(runVoiceStep(episode, { deps: silent.deps })).rejects.toThrow("내레이션 음성을 받지 못했습니다. 에이전트 답: 확인해 주세요");
+    await expect(runVoiceStep(episode, { deps: silent.deps })).rejects.toThrow(
+      "내레이션 음성을 받지 못했습니다. 에이전트 답: 1) 어떤 목소리를 쓸까요? / 2) 확인해 주세요",
+    );
   });
 
   it("이번 달 크레딧 한도를 넘으면 시작하지 않는다", async () => {
