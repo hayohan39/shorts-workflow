@@ -1,6 +1,8 @@
 import type { Dispatcher } from "@/lib/github";
 import { failStep, getEpisode, requestStep, type Episode } from "@/pipeline/episodes";
 import { listPicks, pickCount } from "@/pipeline/clips/picks";
+import { parseLyrics } from "@/pipeline/music/lyrics";
+import { getMusicTrack } from "@/pipeline/music/track";
 import { isBusy, STEP_LABELS, TransitionError, type Status, type Step } from "@/pipeline/status";
 
 // 대시보드에서 단계를 시작시키는 쪽. DB 에 "대기" 를 적고 Actions 실행을 요청한다.
@@ -14,7 +16,7 @@ export function isStale(episode: Episode, now = Date.now()): boolean {
 }
 
 /** 지금 구현된 단계. 아직 없는 단계는 버튼을 보여 주지 않는다(docs/mvp-plan.md 의 PR 순서). */
-export const IMPLEMENTED_STEPS: readonly Step[] = ["script", "voice", "render", "compose", "upload", "reschedule"];
+export const IMPLEMENTED_STEPS: readonly Step[] = ["script", "voice", "render", "compose", "upload", "reschedule", "align"];
 
 /** 사람의 결정 없이 바로 이어서 돌릴 수 있는 다음 단계. */
 const NEXT_STEP: Partial<Record<Status, Step>> = {
@@ -50,6 +52,11 @@ export async function triggerStep(id: number, step: Step, dispatch: Dispatcher, 
   if (!current) throw new Error(`쇼츠 #${id} 를 찾을 수 없습니다.`);
   if (current.route === "music" && (step === "script" || step === "voice")) {
     throw new TransitionError("음악형 쇼츠는 대본·내레이션 없이 올린 음원으로 만듭니다.");
+  }
+  if (step === "align") {
+    const track = current.route === "music" ? await getMusicTrack(id) : null;
+    if (!track) throw new TransitionError("음원을 먼저 올리세요(음악형 쇼츠만 가사를 맞춥니다).");
+    if (!parseLyrics(track.lyrics).length) throw new TransitionError("가사를 먼저 붙여 넣으세요.");
   }
   if (current.route === "clips") {
     if (step === "render") throw new TransitionError("이 쇼츠는 고른 클립으로 장면을 채웁니다(장면 생성 없음).");

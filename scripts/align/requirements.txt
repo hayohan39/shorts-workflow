@@ -1,0 +1,7 @@
+# 하박 가사 맞추기(scripts/align/transcribe.py). GitHub Actions 의 align 단계에서만 설치한다(CPU 전용 PyTorch).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.8.0+cpu
+torchaudio==2.8.0+cpu
+demucs==4.0.1
+faster-whisper==1.2.1
+numpy==2.3.5

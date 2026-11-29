@@ -6,6 +6,7 @@ name: Pipeline
 # 같은 매일 실행에서 영상 클립 자동 수집(clips-daily)도 한다. 대시보드에서 켜 둔 경우에만 실제로 수집한다(기본 꺼짐).
 # 따로 schedule 을 두지 않는 것은 꺼져 있을 때 Actions 사용 시간이 늘지 않게 하기 위해서다.
 # clips 는 무료 라이선스 영상 클립 수집, clips-adopt 는 선택된 클립의 다운로드·mp4 변환·Blob 저장(대상: collection_id).
+# align 은 하박(음악형) 가사 맞추기: Demucs 보컬 분리 + faster-whisper 받아쓰기(CPU, 무료)로 붙여 넣은 가사의 줄별 시각을 찾는다.
 # ideas 는 채널 추천 만들기(생성형: 카테고리별 기획안, 편집형: 소재 풀 채우기 + 스토리 후보, 대상: idea_run_id). 매일 실행에서는 자동 추천이 켜진 채널만 주기마다(ideas-daily, 기본 꺼짐).
 # 보통은 대시보드 버튼이 GitHub API 로 이 워크플로를 실행한다(사용자가 이 화면을 볼 일은 없다).
 # 직접 실행해도 된다: Actions → Pipeline → Run workflow.
@@ -18,7 +19,7 @@ on:
         description: 실행할 단계
         type: choice
         required: true
-        options: [script, voice, render, compose, upload, reschedule, probe, clips, clips-adopt, ideas]
+        options: [script, voice, render, compose, upload, reschedule, align, probe, clips, clips-adopt, ideas]
       episode_id:
         description: 에피소드 번호 (probe·clips 는 비워 둠)
         type: string
@@ -75,12 +76,34 @@ jobs:
         run: npm ci
 
       # 영상 합성(compose, 그리고 장면 생성 뒤 이어지는 합성)에는 ffmpeg 와 한글 폰트(Noto Sans CJK, OFL)가 필요하다.
-      # 클립 채택(clips-adopt)은 mp4 변환에 ffmpeg 를 쓴다.
+      # 클립 채택(clips-adopt)은 mp4 변환에, 가사 맞추기(align)는 음원 읽기에 ffmpeg 를 쓴다.
       - name: Install ffmpeg and Korean font
-        if: ${{ env.STEP == 'render' || env.STEP == 'compose' || env.STEP == 'clips-adopt' }}
+        if: ${{ env.STEP == 'render' || env.STEP == 'compose' || env.STEP == 'clips-adopt' || env.STEP == 'align' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
+
+      # 가사 맞추기(align)에만: Python 도구(CPU PyTorch·Demucs·faster-whisper, 버전 고정)와 모델(약 2GB)을 캐시해 둔다.
+      - name: Set up Python for lyrics alignment
+        if: ${{ env.STEP == 'align' }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/align/requirements.txt
+
+      - name: Cache alignment models
+        if: ${{ env.STEP == 'align' }}
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/torch
+          key: align-models-${{ hashFiles('scripts/align/requirements.txt') }}
+
+      - name: Install lyrics alignment tools
+        if: ${{ env.STEP == 'align' }}
+        run: pip install -r scripts/align/requirements.txt
 
       - name: Run
         id: run
