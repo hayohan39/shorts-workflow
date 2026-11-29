@@ -70,6 +70,9 @@ describe("음악형 단계", () => {
   it("대기 상태 이름은 대본 대신 음원·가사", () => {
     expect(statusLabel(queued)).toBe("음원·가사 준비");
     expect(statusLabel({ ...queued, route: "ai" })).toBe("대본 대기");
+    expect(statusLabel({ ...queued, status: "approved" })).toBe("가사 확정");
+    expect(statusLabel({ ...queued, status: "rendering" })).toBe("이미지 단계");
+    expect(statusLabel({ ...queued, route: "ai", status: "approved" })).toBe("대본 승인됨");
   });
 });
 

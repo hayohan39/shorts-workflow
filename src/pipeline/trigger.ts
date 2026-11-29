@@ -53,6 +53,10 @@ export async function triggerStep(id: number, step: Step, dispatch: Dispatcher, 
   if (current.route === "music" && (step === "script" || step === "voice")) {
     throw new TransitionError("음악형 쇼츠는 대본·내레이션 없이 올린 음원으로 만듭니다.");
   }
+  if (current.route === "music" && step === "render") {
+    const track = await getMusicTrack(id);
+    if (!track?.lyricLines?.length) throw new TransitionError("가사를 먼저 맞추고 확정하세요.");
+  }
   if (step === "align") {
     const track = current.route === "music" ? await getMusicTrack(id) : null;
     if (!track) throw new TransitionError("음원을 먼저 올리세요(음악형 쇼츠만 가사를 맞춥니다).");

@@ -5,6 +5,21 @@ import { isBusy } from "@/pipeline/status";
 
 export const AUDIO_MAX_BYTES = 25 * 1024 * 1024;
 export const AUDIO_CONTENT_TYPES = ["audio/*"];
+/** 장면 이미지 직접 올리기 */
+export const IMAGE_MAX_BYTES = 15 * 1024 * 1024;
+export const IMAGE_CONTENT_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+/** 장면 이미지 업로드 경로(music/<id>/scene-<번호>-…). 음원과 같은 폴더에 두고 파일 이름으로 가른다. */
+export function sceneImageUploadPath(episodeId: number, sceneNo: number, fileName: string): string {
+  // 파일 이름이 한글뿐이어도 scene-<번호>- 접두어가 남게, 정리한 이름 앞에 붙인다.
+  const folder = `music/${episodeId}/`;
+  return `${folder}scene-${sceneNo}-${musicUploadPath(episodeId, fileName).slice(folder.length)}`;
+}
+
+export function isSceneImagePath(pathname: string): boolean {
+  return /^music\/[1-9][0-9]{0,9}\/scene-[1-9]-/.test(pathname);
+}
+
 /** 이보다 짧은 음원은 받지 않는다. */
 export const MUSIC_MIN_SECONDS = 10;
 /** 이보다 긴 음원은 받지 않는다(DB 검사와 같음). */
@@ -28,6 +43,14 @@ export function canEditMusic(episode: Pick<Episode, "route" | "status" | "step" 
   if (episode.route !== "music" || isBusy(episode)) return false;
   // 가사 맞추기가 실패해도 음원·가사를 고쳐서 다시 할 수 있다.
   return episode.status === "queued" || (episode.status === "failed" && episode.step === "align");
+}
+
+/** 이미지 장면을 고칠 수 있는가: 가사를 확정한 뒤(이미지 단계), 이미지 만들기가 실패했을 때, 도는 작업이 없을 때. */
+export function canEditImages(episode: Pick<Episode, "route" | "status" | "step" | "stepState">): boolean {
+  if (episode.route !== "music" || isBusy(episode)) return false;
+  return (
+    episode.status === "approved" || episode.status === "rendering" || (episode.status === "failed" && episode.step === "render")
+  );
 }
 
 /** 브라우저가 올릴 Blob 경로. 에피소드마다 폴더를 나누고 파일 이름은 영문·숫자만 남긴다(뒤에 임의 문자가 붙는다). */

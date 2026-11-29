@@ -3,6 +3,7 @@ import { refreshManyMotionsAccount } from "@/pipeline/accounts";
 import { readManyMotionsKey } from "@/pipeline/providers/manymotions";
 import { runAlignStep } from "@/pipeline/steps/align";
 import { runComposeStep } from "@/pipeline/steps/compose";
+import { runMusicImagesStep } from "@/pipeline/steps/music-images";
 import { runRenderStep } from "@/pipeline/steps/render";
 import { runScriptStep } from "@/pipeline/steps/script";
 import { runRescheduleStep, runUploadStep } from "@/pipeline/steps/upload";
@@ -24,7 +25,13 @@ async function withBalanceRefresh(run: () => Promise<unknown>): Promise<void> {
 export const handlers: StepHandlers = {
   script: (episode, context) => runScriptStep(episode, { progress: context.progress }),
   voice: (episode, context) => withBalanceRefresh(() => runVoiceStep(episode, { progress: context.progress })),
-  render: (episode, context) => withBalanceRefresh(() => runRenderStep(episode, { progress: context.progress })),
+  // 음악형(하박)의 render 는 장면 생성 대신 곡 구간 이미지 만들기.
+  render: (episode, context) =>
+    withBalanceRefresh(() =>
+      episode.route === "music"
+        ? runMusicImagesStep(episode, { progress: context.progress })
+        : runRenderStep(episode, { progress: context.progress }),
+    ),
   compose: async (episode, context) => {
     await runComposeStep(episode, { progress: context.progress });
   },

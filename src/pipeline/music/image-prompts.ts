@@ -1,0 +1,136 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import type { SendMessage } from "@/pipeline/script/generate";
+import { roundCost } from "@/pipeline/script/pricing";
+
+// 하박 이미지 프롬프트: 곡 제목·컨셉과 장면마다 부르는 가사를 보고, 같은 그림체로 이어지는 장면별 이미지 프롬프트를 쓴다.
+// 생성은 ManyMotions(장면마다 약 23크레딧), 여기서는 프롬프트만(Claude, 1회 $0.01 미만). submit_images(strict)로 받는다.
+
+const TOOL_NAME = "submit_images";
+const MAX_ROUNDS = 3;
+/** 모든 프롬프트 끝에 붙인다: 세로 화면, 화면 안에 글자가 없게(가사 자막과 겹치지 않게). */
+export const PROMPT_SUFFIX = "vertical 9:16 composition, no text, no letters, no captions, no logos, no watermark";
+
+export const IMAGE_PROMPTS_SYSTEM = `You write image-generation prompts for a vertical (9:16) music short. The song is in Korean; prompts are in English.
+Submit them with the submit_images tool; that submission is the result of this task.
+
+- One prompt per scene, in order. Each prompt depicts what that scene's lyrics are about, in the mood of the song's concept, so the images tell the song's story in sequence.
+- style: one short phrase used for every scene (art style, palette, lighting) so all images look like one series. Pick it from the concept.
+- Keep the same main character or setting across scenes when the lyrics allow, and describe it the same way in each prompt.
+- Never ask for text, letters, signs, captions or logos in the image; lyrics are shown as subtitles on top.
+- Never depict a real person, a real singer, a celebrity look-alike, or a real brand or trademark. If the concept names one, describe a generic equivalent instead.
+- Each prompt: 1-3 sentences, concrete subjects and composition, no camera jargon lists.`;
+
+export interface ImagePromptRequest {
+  title: string;
+  concept: string;
+  scenes: { no: number; start: number; end: number; lyrics: string[] }[];
+}
+
+export interface ImagePrompts {
+  style: string;
+  prompts: string[];
+  model: string;
+  costUsd: number | null;
+}
+
+export class ImagePromptError extends Error {
+  costUsd: number | null = null;
+  constructor(message: string) {
+    super(message);
+    this.name = "ImagePromptError";
+  }
+}
+
+export function buildImagePromptsMessage(request: ImagePromptRequest): string {
+  return [
+    `Song title: ${request.title}`,
+    `Concept: ${request.concept.trim() || "(none, infer from the title and lyrics)"}`,
+    "",
+    `Scenes (${request.scenes.length}):`,
+    ...request.scenes.map(
+      (scene) =>
+        `${scene.no}. ${scene.start.toFixed(1)}s-${scene.end.toFixed(1)}s lyrics: ${scene.lyrics.length ? scene.lyrics.join(" / ") : "(instrumental)"}`,
+    ),
+  ].join("\n");
+}
+
+const submitTool: Anthropic.Beta.Messages.BetaTool = {
+  name: TOOL_NAME,
+  description: "Submit the shared style and one image prompt per scene, in scene order. You must submit with this tool.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: {
+      style: { type: "string" },
+      prompts: { type: "array", items: { type: "string" } },
+    },
+    required: ["style", "prompts"],
+    additionalProperties: false,
+  },
+};
+
+/** 장면 수만큼, 빈 것 없이 받았는가. 고칠 것을 돌려준다. */
+export function checkImagePrompts(input: { style: string; prompts: string[] }, count: number): string[] {
+  const problems: string[] = [];
+  if (input.prompts.length !== count) problems.push(`Submit exactly ${count} prompts (got ${input.prompts.length}).`);
+  if (!input.style.trim()) problems.push("style is empty.");
+  if (input.prompts.some((prompt) => !prompt.trim())) problems.push("A prompt is empty.");
+  return problems;
+}
+
+/** 장면 프롬프트 + 공통 스타일 + 고정 꼬리(세로·글자 없음). */
+export function fullPrompt(prompt: string, style: string): string {
+  return [prompt.trim().replace(/[.\s]+$/, ""), style.trim().replace(/[.\s]+$/, ""), PROMPT_SUFFIX].filter(Boolean).join(". ");
+}
+
+export async function writeImagePrompts(
+  request: ImagePromptRequest,
+  options: { model: string; send: SendMessage },
+): Promise<ImagePrompts> {
+  const count = request.scenes.length;
+  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: buildImagePromptsMessage(request) }];
+  let costUsd: number | null = 0;
+  let corrected = false;
+  const fail = (message: string) => {
+    const error = new ImagePromptError(message);
+    error.costUsd = costUsd;
+    return error;
+  };
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const response = await options.send({
+      model: options.model,
+      max_tokens: 4_000,
+      system: IMAGE_PROMPTS_SYSTEM,
+      tools: [submitTool],
+      messages,
+    } as Parameters<SendMessage>[0]);
+    const cost = roundCost(response.model, response.usage);
+    costUsd = costUsd === null || cost === null ? null : costUsd + cost;
+    if (response.stop_reason === "refusal")
+      throw fail("이미지 프롬프트 작성이 거절되었습니다. 컨셉 표현을 바꿔 다시 시도하세요.");
+    if (response.stop_reason === "max_tokens") throw fail("응답이 길이 한도에 걸려 프롬프트가 완성되지 않았습니다.");
+    messages.push({ role: "assistant", content: response.content });
+    const call = response.content.find(
+      (block): block is Anthropic.Beta.Messages.BetaToolUseBlock => block.type === "tool_use" && block.name === TOOL_NAME,
+    );
+    if (!call) {
+      messages.push({ role: "user", content: "Submit with the submit_images tool now." });
+      continue;
+    }
+    const input = call.input as { style: string; prompts: string[] };
+    const problems = checkImagePrompts(input, count);
+    if (problems.length && !corrected) {
+      corrected = true;
+      messages.push({
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: call.id, is_error: true, content: `Fix and resubmit:\n- ${problems.join("\n- ")}` },
+        ],
+      });
+      continue;
+    }
+    if (problems.length) throw fail(`이미지 프롬프트 형식 오류: ${problems.join(" / ")}`);
+    return { style: input.style.trim(), prompts: input.prompts.map((prompt) => prompt.trim()), model: response.model, costUsd };
+  }
+  throw fail(`이미지 프롬프트를 ${MAX_ROUNDS}번 안에 받지 못했습니다.`);
+}

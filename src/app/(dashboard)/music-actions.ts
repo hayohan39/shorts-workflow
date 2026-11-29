@@ -7,7 +7,17 @@ import { createDispatcher, dispatchAvailability } from "@/lib/github";
 import { getChannel } from "@/pipeline/channels";
 import { createEpisode } from "@/pipeline/episodes";
 import type { LyricLine } from "@/pipeline/music/lyrics";
-import { saveLyricLines, saveLyrics, saveMusicTrack, setMusicStart } from "@/pipeline/music/track";
+import {
+  clearImagePlan,
+  confirmLyrics,
+  reopenMusic,
+  saveLyricLines,
+  saveLyrics,
+  saveMusicTrack,
+  saveUploadedSceneImage,
+  setMusicStart,
+  updateImagePlanText,
+} from "@/pipeline/music/track";
 import { TransitionError } from "@/pipeline/status";
 import { triggerStep } from "@/pipeline/trigger";
 
@@ -110,6 +120,69 @@ export async function saveLyricLinesAction(input: { episodeId: number; lines: Ly
   if (!Number.isInteger(input.episodeId) || input.episodeId <= 0) return { error: "잘못된 요청입니다." };
   try {
     await saveLyricLines(input.episodeId, input.lines, { manual: true });
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+/** 폼의 id 와 저장 함수 하나로 끝나는 액션(RangeError 는 화면에 보여 준다). */
+async function simple(formData: FormData, run: (id: number) => Promise<void>): Promise<MusicActionState> {
+  await requireSession();
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id) || id <= 0) return { error: "잘못된 요청입니다." };
+  try {
+    await run(id);
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+/** 가사 확정 → 이미지 단계. */
+export async function confirmLyricsAction(_prev: MusicActionState, formData: FormData): Promise<MusicActionState> {
+  return simple(formData, confirmLyrics);
+}
+
+/** 음원·가사 다시 고치기 → 대기. */
+export async function reopenMusicAction(_prev: MusicActionState, formData: FormData): Promise<MusicActionState> {
+  return simple(formData, reopenMusic);
+}
+
+/** 이미지 구성 저장: 공통 스타일, 장면 프롬프트(prompt-<번호>), 다시 만들 장면(regenerate-<번호>). */
+export async function saveImagePlanAction(_prev: MusicActionState, formData: FormData): Promise<MusicActionState> {
+  const prompts: Record<number, string> = {};
+  const regenerate: number[] = [];
+  for (const [key, value] of formData.entries()) {
+    const prompt = /^prompt-([1-9])$/.exec(key);
+    if (prompt) prompts[Number(prompt[1])] = String(value);
+    const again = /^regenerate-([1-9])$/.exec(key);
+    if (again && value === "on") regenerate.push(Number(again[1]));
+  }
+  return simple(formData, (id) => updateImagePlanText(id, { style: String(formData.get("style") ?? ""), prompts, regenerate }));
+}
+
+/** 구성 다시 짜기. */
+export async function clearImagePlanAction(_prev: MusicActionState, formData: FormData): Promise<MusicActionState> {
+  return simple(formData, clearImagePlan);
+}
+
+/** 브라우저가 Blob 에 올린 장면 이미지를 그 장면에 쓴다. */
+export async function saveSceneImageAction(input: {
+  episodeId: number;
+  sceneNo: number;
+  url: string;
+}): Promise<MusicActionState> {
+  await requireSession();
+  if (!Number.isInteger(input.episodeId) || input.episodeId <= 0 || !Number.isInteger(input.sceneNo)) {
+    return { error: "잘못된 요청입니다." };
+  }
+  try {
+    await saveUploadedSceneImage(input.episodeId, input.sceneNo, String(input.url));
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };
     throw error;

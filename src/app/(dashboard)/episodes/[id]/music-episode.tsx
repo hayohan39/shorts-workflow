@@ -8,16 +8,20 @@ import { channelLabel, type Channel } from "@/pipeline/channels";
 import { isScheduledAhead, type Episode } from "@/pipeline/episodes";
 import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { isStale, runnableStep } from "@/pipeline/trigger";
+import { listAssets } from "@/pipeline/assets";
 import { canEditMusic, musicSegment } from "@/pipeline/music/rules";
+import { sceneCount, sceneImages } from "@/pipeline/music/scenes";
 import { getMusicTrack } from "@/pipeline/music/track";
 import { isStage, ROUTE_ICONS, ROUTE_LABELS, ROUTE_STAGES, stageLabel, workflow, type Stage } from "@/pipeline/workflow";
 import { DeleteEpisodeForm } from "./delete-form";
+import { ConfirmLyricsButton } from "./image-forms";
 import { LyricsEditor, LyricsForm } from "./lyrics-forms";
+import { MusicImagesPanel } from "./music-images";
 import { MusicSegmentPicker, MusicUploader } from "./music-forms";
 import { RunStepButton } from "./run-step-button";
 
 // 음악형 쇼츠 화면: 음원 → 가사 → 이미지 → 영상 → 업로드.
-// 지금은 음원 올리기·구간 고르기와 가사 맞추기(자동 + 직접 조정)까지. 이미지·합성·업로드는 다음 PR 에서 연다(docs/decisions.md).
+// 지금은 음원 올리기·구간 고르기, 가사 맞추기(자동 + 직접 조정), 이미지(생성·직접 올리기)까지. 합성·업로드는 다음 PR.
 
 const NEXT_ACTION: Partial<Record<Stage, string>> = {
   audio: "음원을 올리고 영상에 쓸 구간을 고르세요.",
@@ -28,7 +32,6 @@ const NEXT_ACTION: Partial<Record<Stage, string>> = {
 };
 
 const COMING: Partial<Record<Stage, string>> = {
-  scenes: "이미지 만들기(ManyMotions)·올리기는 가사 다음 업데이트에서 열립니다.",
   video: "음원·가사·이미지가 준비되면 영상을 합성합니다(크레딧 없음).",
   upload: "영상을 승인하면 제목·설명·태그를 직접 적고 올립니다.",
 };
@@ -42,10 +45,18 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
   const stale = isStale(episode);
   const availability = dispatchAvailability();
   const retryStep = runnableStep(episode);
-  // 이미지는 아직 없다(다음 PR). 장면이 남아 있는 것으로 둔다.
+  const plan = track?.imagePlan ?? null;
+  const images = plan ? sceneImages(await listAssets(episode.id, "image"), plan.version) : new Map();
+  const scenesLeft = plan
+    ? plan.scenes.filter((scene) => !images.has(scene.no)).length
+    : segment
+      ? sceneCount(segment.seconds)
+      : 1;
+  // 음악형의 render 는 장면 생성이 아니라 이미지 만들기.
+  const stepLabel = (step: keyof typeof STEP_LABELS) => (step === "render" ? "이미지 만들기" : STEP_LABELS[step]);
   const flow = workflow(episode, {
     hasNarration: false,
-    scenesLeft: 1,
+    scenesLeft,
     hasAudio: Boolean(track),
     lyricsSynced: Boolean(lines?.length),
   });
@@ -73,7 +84,7 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
         {busy && !stale && episode.step && episode.stepState ? (
           <>
             <p className="now-title">
-              {STEP_LABELS[episode.step]} {STEP_STATE_LABELS[episode.stepState]}
+              {stepLabel(episode.step)} {STEP_STATE_LABELS[episode.stepState]}
               {episode.stepStartedAt ? <span className="muted small"> · {formatElapsed(episode.stepStartedAt)} 경과</span> : null}
             </p>
             <p>
@@ -92,10 +103,12 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
             {flow.activity === null
               ? "🎉 모든 단계가 끝났습니다."
               : flow.activity === "failed" && episode.step
-                ? `${STEP_LABELS[episode.step]}에 실패했습니다. 다시 시도하세요.`
+                ? `${stepLabel(episode.step)}에 실패했습니다. 다시 시도하세요.`
                 : flow.current === "lyrics" && lines?.length
-                  ? "재생하면서 줄별 시각을 확인하고, 어긋난 줄만 고치세요. 이미지 만들기는 다음 업데이트에서 열립니다."
-                  : NEXT_ACTION[flow.current]}
+                  ? "재생하면서 줄별 시각을 확인하고, 어긋난 줄만 고친 뒤 가사를 확정하세요."
+                  : flow.current === "video"
+                    ? "이미지가 준비됐습니다. 영상 합성은 다음 업데이트에서 열립니다."
+                    : NEXT_ACTION[flow.current]}
           </p>
         )}
         {episode.error ? <p className="error prewrap small">{episode.error}</p> : null}
@@ -103,7 +116,7 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
           <RunStepButton
             id={episode.id}
             step={retryStep}
-            label={`${STEP_LABELS[retryStep]} 다시 시도`}
+            label={`${stepLabel(retryStep)} 다시 시도`}
             disabled={!availability.ok}
           />
         ) : null}
@@ -190,7 +203,26 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
                   <pre className="raw prewrap">{track.lyrics}</pre>
                 )}
               </section>
+              {editable && lines?.length ? (
+                <section className="stack">
+                  <ConfirmLyricsButton episodeId={episode.id} />
+                </section>
+              ) : null}
             </>
+          )
+        ) : tab === "scenes" ? (
+          lines?.length && segment ? (
+            <MusicImagesPanel
+              episode={episode}
+              plan={plan}
+              images={images}
+              lines={lines}
+              segmentSeconds={segment.seconds}
+              canDispatch={availability.ok}
+              dispatchReason={availability.ok ? null : availability.reason}
+            />
+          ) : (
+            <Empty>가사를 맞추고 확정하면 곡에 맞는 이미지를 만듭니다.</Empty>
           )
         ) : (
           <Empty>{COMING[tab]}</Empty>
