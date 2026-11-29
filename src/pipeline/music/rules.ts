@@ -25,7 +25,9 @@ export function musicSegment(track: TrackTiming, targetSeconds: number): { start
 
 /** 음원을 바꾸거나 구간을 고를 수 있는가: 음악형이고, 아직 다음 단계로 넘기지 않았고, 도는 작업이 없을 때. */
 export function canEditMusic(episode: Pick<Episode, "route" | "status" | "step" | "stepState">): boolean {
-  return episode.route === "music" && episode.status === "queued" && !isBusy(episode);
+  if (episode.route !== "music" || isBusy(episode)) return false;
+  // 가사 맞추기가 실패해도 음원·가사를 고쳐서 다시 할 수 있다.
+  return episode.status === "queued" || (episode.status === "failed" && episode.step === "align");
 }
 
 /** 브라우저가 올릴 Blob 경로. 에피소드마다 폴더를 나누고 파일 이름은 영문·숫자만 남긴다(뒤에 임의 문자가 붙는다). */

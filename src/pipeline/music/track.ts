@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { query, transaction } from "@/lib/db";
 import type { Episode } from "@/pipeline/episodes";
+import { checkLyricLines, LYRICS_MAX, parseLyrics, type LyricLine } from "@/pipeline/music/lyrics";
 import { canEditMusic, isMusicBlobUrl, MUSIC_MAX_SECONDS, MUSIC_MIN_SECONDS } from "@/pipeline/music/rules";
 
 // 음악형 에피소드의 음원 저장(migrations/…_add-music-channel.sql). 음원은 사용자가 대시보드에서 Vercel Blob 에 직접 올린다
@@ -14,6 +15,10 @@ export interface MusicTrack {
   fileName: string;
   durationSeconds: number;
   startSeconds: number;
+  /** 붙여 넣은 가사 원문 */
+  lyrics: string;
+  /** 줄별 시각(가사 맞추기·직접 조정). 아직 없으면 null. 가사나 음원을 바꾸면 비운다. */
+  lyricLines: LyricLine[] | null;
   updatedAt: Date;
 }
 
@@ -23,10 +28,12 @@ interface TrackRow {
   file_name: string;
   duration_seconds: string;
   start_seconds: string;
+  lyrics: string;
+  lyric_lines: LyricLine[] | null;
   updated_at: Date;
 }
 
-const COLUMNS = "episode_id, audio_url, file_name, duration_seconds, start_seconds, updated_at";
+const COLUMNS = "episode_id, audio_url, file_name, duration_seconds, start_seconds, lyrics, lyric_lines, updated_at";
 
 function toTrack(row: TrackRow): MusicTrack {
   return {
@@ -35,6 +42,8 @@ function toTrack(row: TrackRow): MusicTrack {
     fileName: row.file_name,
     durationSeconds: Number(row.duration_seconds),
     startSeconds: Number(row.start_seconds),
+    lyrics: row.lyrics,
+    lyricLines: row.lyric_lines,
     updatedAt: row.updated_at,
   };
 }
@@ -57,7 +66,7 @@ async function lockEditable(client: PoolClient, episodeId: number): Promise<{ ta
   return { targetSeconds: rows[0].targetSeconds };
 }
 
-/** 올린 음원을 저장한다(바꾸면 구간은 처음부터). 길이는 브라우저가 읽은 값이고, 합성할 때 파일에서 다시 잰다. */
+/** 올린 음원을 저장한다(바꾸면 구간은 처음부터, 가사 시각은 비운다). 길이는 브라우저가 읽은 값이고, 합성할 때 파일에서 다시 잰다. */
 export async function saveMusicTrack(
   episodeId: number,
   input: { audioUrl: string; fileName: string; durationSeconds: number },
@@ -74,7 +83,7 @@ export async function saveMusicTrack(
     const { rows } = await client.query<TrackRow>(
       `insert into music_tracks (episode_id, audio_url, file_name, duration_seconds, start_seconds) values ($1, $2, $3, $4, 0)
         on conflict (episode_id) do update set audio_url = excluded.audio_url, file_name = excluded.file_name,
-          duration_seconds = excluded.duration_seconds, start_seconds = 0, updated_at = now()
+          duration_seconds = excluded.duration_seconds, start_seconds = 0, lyric_lines = null, updated_at = now()
         returning ${COLUMNS}`,
       [episodeId, input.audioUrl, fileName, duration],
     );
@@ -102,5 +111,49 @@ export async function setMusicStart(episodeId: number, startSeconds: number): Pr
       [episodeId, start],
     );
     return toTrack(updated[0]);
+  });
+}
+
+/** 붙여 넣은 가사를 저장한다. 내용이 바뀌면 줄별 시각을 비운다(다시 맞춰야 한다). 잘못되면 RangeError. */
+export async function saveLyrics(episodeId: number, input: string): Promise<MusicTrack> {
+  const lyrics = input.replace(/\r\n/g, "\n").trim();
+  if (lyrics.length > LYRICS_MAX) throw new RangeError(`가사는 ${LYRICS_MAX.toLocaleString("ko-KR")}자 이내로 넣으세요.`);
+  if (!parseLyrics(lyrics).length) throw new RangeError("부르는 가사 줄이 없습니다. [Chorus] 같은 표시만 있으면 안 됩니다.");
+  return transaction(async (client) => {
+    await lockEditable(client, episodeId);
+    const { rows } = await client.query<TrackRow>(
+      `update music_tracks set lyrics = $2,
+          lyric_lines = case when lyrics = $2 then lyric_lines else null end, updated_at = now()
+        where episode_id = $1 returning ${COLUMNS}`,
+      [episodeId, lyrics],
+    );
+    if (!rows[0]) throw new RangeError("음원을 먼저 올리세요.");
+    return toTrack(rows[0]);
+  });
+}
+
+/**
+ * 줄별 시각을 저장한다. 가사 맞추기 단계(align, 단계가 도는 중이라 잠금 검사 없이)와 화면의 직접 조정이 쓴다.
+ * 화면에서 고친 값은 checkLyricLines 로 검사한다.
+ */
+export async function saveLyricLines(
+  episodeId: number,
+  lines: LyricLine[],
+  options: { manual?: boolean } = {},
+): Promise<MusicTrack> {
+  return transaction(async (client) => {
+    if (options.manual) await lockEditable(client, episodeId);
+    const { rows: current } = await client.query<TrackRow>(
+      `select ${COLUMNS} from music_tracks where episode_id = $1 for update`,
+      [episodeId],
+    );
+    if (!current[0]) throw new RangeError("음원을 먼저 올리세요.");
+    const track = toTrack(current[0]);
+    const checked = checkLyricLines(lines, parseLyrics(track.lyrics), track.durationSeconds);
+    const { rows } = await client.query<TrackRow>(
+      `update music_tracks set lyric_lines = $2::jsonb, updated_at = now() where episode_id = $1 returning ${COLUMNS}`,
+      [episodeId, JSON.stringify(checked)],
+    );
+    return toTrack(rows[0]);
   });
 }
