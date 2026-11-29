@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { narrationInstruction, readEditorReply, type VoiceStepDeps } from "@/pipeline/steps/voice";
+import { narrationInstruction, readEditorReply, speakableNarration, type VoiceStepDeps } from "@/pipeline/steps/voice";
 import { findVoice, VOICES } from "@/pipeline/voices";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 import { validSubmission } from "./helpers/script";
@@ -12,6 +12,15 @@ describe("내레이션 지시문", () => {
     expect(text).toContain('"""첫 문장. 둘째 문장."""');
     expect(text).toContain("영상·이미지·음악·효과음은 만들지 마세요");
     expect(findVoice("없는-id")).toBeNull();
+  });
+});
+
+describe("음성으로 읽을 글", () => {
+  it("숫자 범위의 물결표는 '에서' 로 읽고, 나머지 물결표는 뺀다(취소선으로 사라지지 않게)", () => {
+    expect(speakableNarration("피부는 28~30일, 노년은 45~50일 걸려요.")).toBe("피부는 28에서 30일, 노년은 45에서 50일 걸려요.");
+    expect(speakableNarration("2 ~ 3주, 10～12시간, 1〜2번")).toBe("2에서 3주, 10에서 12시간, 1에서 2번");
+    expect(speakableNarration("정말 좋아요~ 오늘도~")).toBe("정말 좋아요 오늘도");
+    expect(narrationInstruction(VOICES[0], "eleven_v3", "28~30일")).toContain('"""28에서 30일"""');
   });
 });
 

@@ -56,13 +56,22 @@ export function defaultVoiceDeps(): VoiceStepDeps {
   };
 }
 
+/**
+ * 음성으로 읽을 글로 바꾼다(자막은 대본 그대로). 물결표(~)는 편집 에이전트를 거치며 마크다운 취소선(~글~)으로 읽혀
+ * "28~30일, 45~50일" 이 "2830일, 4550일" 로 사라진 일이 있다(2026-11-29). 숫자 사이 범위는 "28에서 30일" 로 읽게 하고,
+ * 나머지 물결표(늘임 표시 등)는 뺀다.
+ */
+export function speakableNarration(text: string): string {
+  return text.replace(/(\d)\s*[~～〜]\s*(?=\d)/g, "$1에서 ").replace(/[~～〜]/g, "");
+}
+
 export function narrationInstruction(voice: Voice, model: VoiceModel, text: string): string {
   return [
     `ElevenLabs ${model} 모델, voice_id ${voice.id} (${voice.name}) 목소리로 아래 한국어 내레이션 전체를 음성 파일 하나로 생성해 voice 트랙에 넣어 주세요.`,
     "문장을 바꾸거나 줄이지 말고 그대로 읽어 주세요. 영상·이미지·음악·효과음은 만들지 마세요. 확인 질문 없이 바로 진행하세요.",
     "",
     "내레이션:",
-    `"""${text}"""`,
+    `"""${speakableNarration(text)}"""`,
   ].join("\n");
 }
 
