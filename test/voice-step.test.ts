@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { narrationInstruction, readEditorReply, type VoiceStepDeps } from "@/pipeline/steps/voice";
+import { narrationInstruction, readEditorReply, speakableNarration, type VoiceStepDeps } from "@/pipeline/steps/voice";
 import { findVoice, VOICES } from "@/pipeline/voices";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 import { validSubmission } from "./helpers/script";
@@ -12,6 +12,29 @@ describe("내레이션 지시문", () => {
     expect(text).toContain('"""첫 문장. 둘째 문장."""');
     expect(text).toContain("영상·이미지·음악·효과음은 만들지 마세요");
     expect(findVoice("없는-id")).toBeNull();
+  });
+});
+
+describe("음성으로 읽을 글", () => {
+  it("숫자 범위는 '에서' 로 읽게 바꾼다(물결표·하이픈·대시, 공백·전각 포함)", () => {
+    expect(speakableNarration("피부는 28~30일, 노년은 45~50일 걸려요.")).toBe("피부는 28에서 30일, 노년은 45에서 50일 걸려요.");
+    expect(speakableNarration("2 ~ 3주, 10～12시간, 1〜2번")).toBe("2에서 3주, 10에서 12시간, 1에서 2번");
+    expect(speakableNarration("하루 3-5번, 10–12%, 0.5—1.5mg")).toBe("하루 3에서 5번, 10에서 12%, 0.5에서 1.5mg");
+  });
+
+  it("날짜처럼 이어진 숫자나 음수는 범위로 바꾸지 않는다", () => {
+    expect(speakableNarration("2026-11-29 기준, 영하 -5도")).toBe("2026-11-29 기준, 영하 -5도");
+  });
+
+  it("서식으로 읽힐 수 있는 기호와 링크 문법은 빼고 글만 남긴다", () => {
+    expect(speakableNarration("**중요**한 _성분_ `PDRN` #피부 [논문](https://x.y) | 끝~ <b>")).toBe("중요한 성분 PDRN 피부 논문 끝 b");
+    expect(speakableNarration("정말 좋아요~ 오늘도~")).toBe("정말 좋아요 오늘도");
+  });
+
+  it("지시문에는 바꾼 글과 '평문으로 읽으라' 는 말이 들어간다", () => {
+    const instruction = narrationInstruction(VOICES[0], "eleven_v3", "28~30일");
+    expect(instruction).toContain('"""28에서 30일"""');
+    expect(instruction).toContain("마크다운이 아닌 평문");
   });
 });
 
