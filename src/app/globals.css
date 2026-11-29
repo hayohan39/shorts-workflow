@@ -1307,3 +1307,13 @@ button.danger {
 .inline-check input {
   width: auto;
 }
+
+/* 하박 이미지 장면 */
+.music-scenes {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.75rem;
+}

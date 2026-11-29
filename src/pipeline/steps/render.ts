@@ -41,6 +41,33 @@ export function defaultRenderDeps(): RenderStepDeps {
   };
 }
 
+/**
+ * 생성 요청 → 끝나기를 기다림 → Blob 으로 옮김(생성 서비스 주소는 임시). 작업이 ManyMotions 재배포로 사라지면(job_not_found)
+ * 한 번만 다시 요청한다. 장면 생성과 하박 이미지가 같이 쓴다.
+ */
+export async function generateToBlob(
+  deps: RenderStepDeps,
+  input: { kind: Scene["kind"]; modelId: string; params: Record<string, unknown>; pathname: string },
+): Promise<{ url: string; sourceUrl: string; jobId: string; credits: number; attempts: number }> {
+  for (let attempt = 1; ; attempt++) {
+    const job = await submitMedia(deps.media, { type: input.kind, modelId: input.modelId, params: input.params });
+    let url: string;
+    try {
+      url = await waitForMedia(deps.media, input.kind, job.jobId, deps.poll);
+    } catch (error) {
+      if (error instanceof JobLostError && attempt < 2) continue;
+      throw error;
+    }
+    const sourceUrl = resolveManyMotionsUrl(url);
+    const stored = await copyToBlob(sourceUrl, input.pathname, {
+      put: deps.put,
+      fetchImpl: deps.fetchImpl,
+      headers: deps.headersFor?.(sourceUrl),
+    });
+    return { url: stored.url, sourceUrl, jobId: job.jobId, credits: job.credits, attempts: attempt };
+  }
+}
+
 export function estimateSceneCredits(scenes: Pick<Scene, "kind">[]): number {
   return scenes.reduce((sum, scene) => sum + SCENE_CREDITS[scene.kind], 0);
 }
@@ -100,37 +127,25 @@ export async function runRenderStep(
       scene.kind === "video"
         ? { prompt: scene.prompt, duration: scene.seconds, aspect_ratio: "9:16" }
         : { prompt: scene.prompt, aspect_ratio: "9:16", count: 1 };
-    // 작업이 ManyMotions 재배포로 사라지면(job_not_found) 한 번만 다시 요청한다.
-    for (let attempt = 1; ; attempt++) {
-      const job = await submitMedia(deps.media, { type: scene.kind, modelId, params });
-      let url: string;
-      try {
-        url = await waitForMedia(deps.media, scene.kind, job.jobId, deps.poll);
-      } catch (error) {
-        if (error instanceof JobLostError && attempt < 2) continue;
-        throw error;
-      }
-      const sourceUrl = resolveManyMotionsUrl(url);
-      const stored = await copyToBlob(
-        sourceUrl,
-        `episodes/${episode.id}/scene-${scene.no}.${scene.kind === "video" ? "mp4" : "jpg"}`,
-        { put: deps.put, fetchImpl: deps.fetchImpl, headers: deps.headersFor?.(sourceUrl) },
-      );
-      await saveAsset({
-        episodeId: episode.id,
-        kind: scene.kind,
-        sceneNo: scene.no,
-        model: modelId,
-        mmJobId: job.jobId,
-        credits: job.credits,
-        url: stored.url,
-        meta: { scriptVersion: script.version, prompt: scene.prompt, sourceUrl, attempts: attempt },
-      });
-      finished++;
-      spent += job.credits;
-      await progress(`장면 ${finished}/${total} 완료 · ${spent}크레딧`);
-      return;
-    }
+    const made = await generateToBlob(deps, {
+      kind: scene.kind,
+      modelId,
+      params,
+      pathname: `episodes/${episode.id}/scene-${scene.no}.${scene.kind === "video" ? "mp4" : "jpg"}`,
+    });
+    await saveAsset({
+      episodeId: episode.id,
+      kind: scene.kind,
+      sceneNo: scene.no,
+      model: modelId,
+      mmJobId: made.jobId,
+      credits: made.credits,
+      url: made.url,
+      meta: { scriptVersion: script.version, prompt: scene.prompt, sourceUrl: made.sourceUrl, attempts: made.attempts },
+    });
+    finished++;
+    spent += made.credits;
+    await progress(`장면 ${finished}/${total} 완료 · ${spent}크레딧`);
   };
 
   const results = await Promise.allSettled(todo.map(renderScene));

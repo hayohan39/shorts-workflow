@@ -2,7 +2,8 @@ import type { PoolClient } from "pg";
 import { query, transaction } from "@/lib/db";
 import type { Episode } from "@/pipeline/episodes";
 import { checkLyricLines, LYRICS_MAX, parseLyrics, type LyricLine } from "@/pipeline/music/lyrics";
-import { canEditMusic, isMusicBlobUrl, MUSIC_MAX_SECONDS, MUSIC_MIN_SECONDS } from "@/pipeline/music/rules";
+import { canEditImages, canEditMusic, isMusicBlobUrl, MUSIC_MAX_SECONDS, MUSIC_MIN_SECONDS } from "@/pipeline/music/rules";
+import type { ImagePlan } from "@/pipeline/music/scenes";
 
 // 음악형 에피소드의 음원 저장(migrations/…_add-music-channel.sql). 음원은 사용자가 대시보드에서 Vercel Blob 에 직접 올린다
 // (api/music/upload). 규칙은 music/rules.ts.
@@ -19,6 +20,8 @@ export interface MusicTrack {
   lyrics: string;
   /** 줄별 시각(가사 맞추기·직접 조정). 아직 없으면 null. 가사나 음원을 바꾸면 비운다. */
   lyricLines: LyricLine[] | null;
+  /** 이미지 장면 구성. 아직 없거나 음원·구간·가사가 바뀌면 null. */
+  imagePlan: ImagePlan | null;
   updatedAt: Date;
 }
 
@@ -30,10 +33,11 @@ interface TrackRow {
   start_seconds: string;
   lyrics: string;
   lyric_lines: LyricLine[] | null;
+  image_plan: ImagePlan | null;
   updated_at: Date;
 }
 
-const COLUMNS = "episode_id, audio_url, file_name, duration_seconds, start_seconds, lyrics, lyric_lines, updated_at";
+const COLUMNS = "episode_id, audio_url, file_name, duration_seconds, start_seconds, lyrics, lyric_lines, image_plan, updated_at";
 
 function toTrack(row: TrackRow): MusicTrack {
   return {
@@ -44,6 +48,7 @@ function toTrack(row: TrackRow): MusicTrack {
     startSeconds: Number(row.start_seconds),
     lyrics: row.lyrics,
     lyricLines: row.lyric_lines,
+    imagePlan: row.image_plan,
     updatedAt: row.updated_at,
   };
 }
@@ -83,7 +88,7 @@ export async function saveMusicTrack(
     const { rows } = await client.query<TrackRow>(
       `insert into music_tracks (episode_id, audio_url, file_name, duration_seconds, start_seconds) values ($1, $2, $3, $4, 0)
         on conflict (episode_id) do update set audio_url = excluded.audio_url, file_name = excluded.file_name,
-          duration_seconds = excluded.duration_seconds, start_seconds = 0, lyric_lines = null, updated_at = now()
+          duration_seconds = excluded.duration_seconds, start_seconds = 0, lyric_lines = null, image_plan = null, updated_at = now()
         returning ${COLUMNS}`,
       [episodeId, input.audioUrl, fileName, duration],
     );
@@ -107,7 +112,8 @@ export async function setMusicStart(episodeId: number, startSeconds: number): Pr
       );
     }
     const { rows: updated } = await client.query<TrackRow>(
-      `update music_tracks set start_seconds = $2, updated_at = now() where episode_id = $1 returning ${COLUMNS}`,
+      `update music_tracks set start_seconds = $2, image_plan = case when start_seconds = $2 then image_plan else null end,
+          updated_at = now() where episode_id = $1 returning ${COLUMNS}`,
       [episodeId, start],
     );
     return toTrack(updated[0]);
@@ -123,7 +129,8 @@ export async function saveLyrics(episodeId: number, input: string): Promise<Musi
     await lockEditable(client, episodeId);
     const { rows } = await client.query<TrackRow>(
       `update music_tracks set lyrics = $2,
-          lyric_lines = case when lyrics = $2 then lyric_lines else null end, updated_at = now()
+          lyric_lines = case when lyrics = $2 then lyric_lines else null end,
+          image_plan = case when lyrics = $2 then image_plan else null end, updated_at = now()
         where episode_id = $1 returning ${COLUMNS}`,
       [episodeId, lyrics],
     );
@@ -151,9 +158,123 @@ export async function saveLyricLines(
     const track = toTrack(current[0]);
     const checked = checkLyricLines(lines, parseLyrics(track.lyrics), track.durationSeconds);
     const { rows } = await client.query<TrackRow>(
-      `update music_tracks set lyric_lines = $2::jsonb, updated_at = now() where episode_id = $1 returning ${COLUMNS}`,
+      `update music_tracks set lyric_lines = $2::jsonb, image_plan = null, updated_at = now() where episode_id = $1 returning ${COLUMNS}`,
       [episodeId, JSON.stringify(checked)],
     );
     return toTrack(rows[0]);
+  });
+}
+
+/** 이미지 장면을 고칠 수 있는지 행을 잠그고 본다. */
+async function lockImages(client: PoolClient, episodeId: number): Promise<void> {
+  const { rows } = await client.query<Pick<Episode, "route" | "status" | "step" | "stepState">>(
+    `select route, status, step, step_state as "stepState" from episodes where id = $1 for update`,
+    [episodeId],
+  );
+  if (!rows[0]) throw new RangeError("쇼츠를 찾을 수 없습니다.");
+  if (!canEditImages(rows[0]))
+    throw new RangeError("지금은 이미지를 바꿀 수 없습니다(가사 확정 뒤, 진행 중인 단계가 없을 때만).");
+}
+
+/** 가사 확정: 줄 시각이 있으면 대기 → 이미지 단계(approved). 음원·가사는 다시 고치기 전까지 바뀌지 않는다. */
+export async function confirmLyrics(episodeId: number): Promise<void> {
+  await transaction(async (client) => {
+    await lockEditable(client, episodeId);
+    const { rows } = await client.query<{ lines: number }>(
+      "select coalesce(jsonb_array_length(lyric_lines), 0) as lines from music_tracks where episode_id = $1",
+      [episodeId],
+    );
+    if (!rows[0]?.lines) throw new RangeError("가사 줄 시각이 없습니다. 자동 맞추기를 먼저 하세요.");
+    await client.query("update episodes set status = 'approved', error = null, updated_at = now() where id = $1", [episodeId]);
+  });
+}
+
+/** 음원·가사 다시 고치기: 이미지 단계에서 대기로 돌아간다. 이미 만든 이미지는 남고, 가사·구간을 바꾸면 구성을 새로 짠다. */
+export async function reopenMusic(episodeId: number): Promise<void> {
+  await transaction(async (client) => {
+    await lockImages(client, episodeId);
+    await client.query("update episodes set status = 'queued', error = null, updated_at = now() where id = $1", [episodeId]);
+  });
+}
+
+/** 이미지 만들기 단계가 짠 구성을 저장한다. */
+export async function saveImagePlan(episodeId: number, plan: ImagePlan): Promise<void> {
+  await query("update music_tracks set image_plan = $2::jsonb, updated_at = now() where episode_id = $1", [
+    episodeId,
+    JSON.stringify(plan),
+  ]);
+}
+
+/** 지금 이미지를 "다시 만들기" 로 밀어낸다(크레딧 기록은 남는다). 다음 이미지 만들기에서 그 장면만 새로 만든다. */
+async function replaceCurrent(client: PoolClient, episodeId: number, sceneNo: number, planVersion: number): Promise<void> {
+  await client.query(
+    `update assets set meta = meta || '{"replaced": true}'::jsonb
+      where episode_id = $1 and kind = 'image' and scene_no = $2 and meta->>'planVersion' = $3::text
+        and coalesce((meta->>'replaced')::boolean, false) = false`,
+    [episodeId, sceneNo, planVersion],
+  );
+}
+
+async function lockedPlan(client: PoolClient, episodeId: number): Promise<ImagePlan> {
+  await lockImages(client, episodeId);
+  const { rows } = await client.query<{ image_plan: ImagePlan | null }>(
+    "select image_plan from music_tracks where episode_id = $1 for update",
+    [episodeId],
+  );
+  if (!rows[0]?.image_plan) throw new RangeError("이미지 구성이 없습니다. 이미지 만들기를 먼저 하세요.");
+  return rows[0].image_plan;
+}
+
+export const SCENE_PROMPT_MAX = 1000;
+
+/**
+ * 구성의 공통 스타일·장면 프롬프트를 고친다. regenerate 에 넣은 장면은 지금 이미지를 밀어내 다음 이미지 만들기에서 새로 만든다.
+ */
+export async function updateImagePlanText(
+  episodeId: number,
+  input: { style: string; prompts: Record<number, string>; regenerate: number[] },
+): Promise<void> {
+  const style = input.style.trim();
+  if (style.length > SCENE_PROMPT_MAX) throw new RangeError(`스타일은 ${SCENE_PROMPT_MAX}자 이내로 입력하세요.`);
+  await transaction(async (client) => {
+    const plan = await lockedPlan(client, episodeId);
+    const scenes = plan.scenes.map((scene) => {
+      const prompt = (input.prompts[scene.no] ?? scene.prompt).trim();
+      if (!prompt) throw new RangeError(`${scene.no}번 장면 프롬프트를 입력하세요.`);
+      if (prompt.length > SCENE_PROMPT_MAX)
+        throw new RangeError(`${scene.no}번 장면 프롬프트는 ${SCENE_PROMPT_MAX}자 이내로 입력하세요.`);
+      return { ...scene, prompt };
+    });
+    await client.query("update music_tracks set image_plan = $2::jsonb, updated_at = now() where episode_id = $1", [
+      episodeId,
+      JSON.stringify({ ...plan, style, scenes } satisfies ImagePlan),
+    ]);
+    for (const no of new Set(input.regenerate)) {
+      if (!plan.scenes.some((scene) => scene.no === no)) throw new RangeError("장면을 찾을 수 없습니다.");
+      await replaceCurrent(client, episodeId, no, plan.version);
+    }
+  });
+}
+
+/** 구성 다시 짜기: 장면 나누기·프롬프트를 새로 한다(다음 이미지 만들기에서). */
+export async function clearImagePlan(episodeId: number): Promise<void> {
+  await transaction(async (client) => {
+    await lockedPlan(client, episodeId);
+    await client.query("update music_tracks set image_plan = null, updated_at = now() where episode_id = $1", [episodeId]);
+  });
+}
+
+/** 직접 올린 이미지를 그 장면 이미지로 쓴다(크레딧 없음). 주소는 이 쇼츠 폴더의 Blob 것만. */
+export async function saveUploadedSceneImage(episodeId: number, sceneNo: number, url: string): Promise<void> {
+  if (!isMusicBlobUrl(url, episodeId)) throw new RangeError("이미지 주소가 올바르지 않습니다. 다시 올리세요.");
+  await transaction(async (client) => {
+    const plan = await lockedPlan(client, episodeId);
+    if (!plan.scenes.some((scene) => scene.no === sceneNo)) throw new RangeError("장면을 찾을 수 없습니다.");
+    await replaceCurrent(client, episodeId, sceneNo, plan.version);
+    await client.query(
+      `insert into assets (episode_id, scene_no, kind, model, credits, url, status, meta)
+        values ($1, $2, 'image', null, 0, $3, 'done', $4::jsonb)`,
+      [episodeId, sceneNo, url, JSON.stringify({ planVersion: plan.version, uploaded: true })],
+    );
   });
 }
