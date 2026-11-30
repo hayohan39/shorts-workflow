@@ -69,11 +69,13 @@ export function defaultGoogleVoiceDeps(): GoogleVoiceDeps {
   return { synthesize: createSynthesizer(readGoogleTtsKey()), put: createBlobPut(readBlobToken()) };
 }
 
-/** 이번 달(UTC) Google 로 만든 내레이션 글자 수. 무료 한도를 넘지 않게 시작 전에 센다. */
+/** 이번 달(UTC) Google 로 만든 글자 수(내레이션 + 목소리 샘플). 무료 한도를 넘지 않게 시작 전에 센다. */
 export async function googleCharsThisMonth(): Promise<number> {
   const [row] = await query<{ chars: string }>(
-    `select coalesce(sum((meta->>'chars')::int), 0) as chars from assets
-      where kind = 'voice' and meta->>'provider' = 'google' and created_at >= date_trunc('month', now() at time zone 'utc') at time zone 'utc'`,
+    `with month as (select date_trunc('month', now() at time zone 'utc') at time zone 'utc' as since)
+     select (select coalesce(sum((meta->>'chars')::int), 0) from assets, month
+              where kind = 'voice' and meta->>'provider' = 'google' and created_at >= month.since)
+          + (select coalesce(sum(chars), 0) from voice_samples, month where created_at >= month.since) as chars`,
   );
   return Number(row?.chars ?? 0);
 }

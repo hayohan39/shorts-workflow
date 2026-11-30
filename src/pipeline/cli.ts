@@ -46,10 +46,12 @@ import { refreshActualCosts } from "@/pipeline/costs";
 import { collectCatalog, failProbe, finishProbe, startProbe } from "@/pipeline/probe";
 import { listClaudeModels, readAnthropicKey } from "@/pipeline/providers/anthropic";
 import { createBlobPut, readBlobToken } from "@/pipeline/providers/blob";
+import { createSynthesizer, readGoogleTtsKey } from "@/pipeline/providers/google-tts";
 import { createManyMotionsClient, readManyMotionsKey } from "@/pipeline/providers/manymotions";
 import { runStep } from "@/pipeline/runner";
 import { isStep, STATUS_LABELS, STEP_LABELS, TransitionError, type Step } from "@/pipeline/status";
 import { handlers } from "@/pipeline/steps";
+import { makeVoiceSamples } from "@/pipeline/voice-samples";
 
 const USAGE = "사용법: pipeline run <step> <episodeId> | pipeline fail <step> <episodeId> <message>";
 
@@ -83,9 +85,7 @@ async function probe(command: string | undefined, message: string): Promise<numb
     const manyMotionsKey = readManyMotionsKey();
     const balance = await refreshManyMotionsAccount(manyMotionsKey);
     const client = createManyMotionsClient(manyMotionsKey);
-    const collected = await collectCatalog(client, () =>
-      listClaudeModels(new Anthropic({ apiKey: readAnthropicKey() })),
-    );
+    const collected = await collectCatalog(client, () => listClaudeModels(new Anthropic({ apiKey: readAnthropicKey() })));
     const result = await finishProbe(started.id, collected);
     const tools = result.tools ?? [];
     const { catalog } = result;
@@ -112,6 +112,28 @@ async function probe(command: string | undefined, message: string): Promise<numb
   }
 }
 
+/** 목소리 미리 듣기 샘플(Google Chirp 3 HD). 없거나 문장이 바뀐 목소리만 만든다. 기록할 실행 상태는 없다. */
+async function voiceSamples(command: string | undefined): Promise<number> {
+  const title = "### 목소리 미리 듣기 샘플 (Google Chirp 3 HD)";
+  if (command === "fail") return 0;
+  if (command !== "run") throw new Error(USAGE);
+  try {
+    const result = await makeVoiceSamples(
+      { synthesize: createSynthesizer(readGoogleTtsKey()), put: createBlobPut(readBlobToken()) },
+      async (text) => console.log(text),
+    );
+    await summary([
+      title,
+      "",
+      result.made ? `✅ ${result.made}개 · ${result.chars.toLocaleString("ko-KR")}자` : "✅ 모두 있어 만들지 않음",
+    ]);
+    return 0;
+  } catch (error) {
+    await summary([title, "", `❌ 실패: ${error instanceof Error ? error.message : String(error)}`]);
+    return 1;
+  }
+}
+
 /** 영상 클립 수집(clips)·채택(clips-adopt). 대상은 clip_collections 의 ID. */
 async function clips(command: string | undefined, step: "clips" | "clips-adopt", idArg: string | undefined, message: string) {
   const id = Number(idArg);
@@ -129,7 +151,11 @@ async function clips(command: string | undefined, step: "clips" | "clips-adopt",
   const runUrl = process.env.RUN_URL || null;
   const started = await (adopt ? startAdopt(id, runUrl) : startCollection(id, runUrl));
   if (!started) {
-    await summary([title, "", `⏭️ 시작하지 않음: ${adopt ? "수집이 끝나지 않았거나 없는 수집입니다." : "없거나 이미 끝난 수집입니다."}`]);
+    await summary([
+      title,
+      "",
+      `⏭️ 시작하지 않음: ${adopt ? "수집이 끝나지 않았거나 없는 수집입니다." : "없거나 이미 끝난 수집입니다."}`,
+    ]);
     return 1;
   }
   try {
@@ -194,7 +220,11 @@ async function clipsDaily(command: string | undefined): Promise<number> {
 
 function ideaLines(result: IdeaRunResult): string[] {
   const cost = result.costUsd === null ? "" : ` · 비용 약 ${formatUsd(result.costUsd)}`;
-  return [`✅ 기획안 ${result.ideas.length}개${cost}`, "", ...result.ideas.map((idea) => `- ${idea.title} (${idea.targetSeconds}초)`)];
+  return [
+    `✅ 기획안 ${result.ideas.length}개${cost}`,
+    "",
+    ...result.ideas.map((idea) => `- ${idea.title} (${idea.targetSeconds}초)`),
+  ];
 }
 
 /** 채널 추천 한 번(대시보드 "지금 추천 받기"). */
@@ -225,11 +255,19 @@ async function ideasDailyCommand(command: string | undefined): Promise<number> {
   const send = createSender(new Anthropic({ apiKey: readAnthropicKey() }));
   const outcomes = await ideasDaily({ send, runUrl: process.env.RUN_URL || null });
   if (!outcomes.length) {
-    await summary([title, "", "⏭️ 주기가 된 채널이 없습니다(자동 추천이 꺼져 있거나, 최근에 만들었거나, 보지 않은 기획안이 많음)."]);
+    await summary([
+      title,
+      "",
+      "⏭️ 주기가 된 채널이 없습니다(자동 추천이 꺼져 있거나, 최근에 만들었거나, 보지 않은 기획안이 많음).",
+    ]);
     return 0;
   }
   for (const outcome of outcomes) {
-    await summary([`${title} · ${outcome.channel}`, "", ...(outcome.result ? ideaLines(outcome.result) : [`❌ 실패: ${outcome.error}`])]);
+    await summary([
+      `${title} · ${outcome.channel}`,
+      "",
+      ...(outcome.result ? ideaLines(outcome.result) : [`❌ 실패: ${outcome.error}`]),
+    ]);
   }
   return outcomes.every((outcome) => outcome.result) ? 0 : 1;
 }
@@ -237,6 +275,7 @@ async function ideasDailyCommand(command: string | undefined): Promise<number> {
 async function main(argv: string[]): Promise<number> {
   const [command, stepArg, idArg, ...rest] = argv;
   if (stepArg === "probe") return probe(command, rest.join(" "));
+  if (stepArg === "voice-samples") return voiceSamples(command);
   if (stepArg === "clips" || stepArg === "clips-adopt") return clips(command, stepArg, idArg, rest.join(" "));
   if (stepArg === "clips-daily") return clipsDaily(command);
   if (stepArg === "ideas") return ideas(command, idArg, rest.join(" "));
@@ -291,4 +330,10 @@ main(process.argv.slice(2))
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
   })
-  .finally(() => (hasDatabase() ? getPool().end().catch(() => {}) : undefined));
+  .finally(() =>
+    hasDatabase()
+      ? getPool()
+          .end()
+          .catch(() => {})
+      : undefined,
+  );

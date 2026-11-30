@@ -34,6 +34,7 @@ export function NarrationPanel({
   canRun,
   blockedReason,
   googleUsage,
+  samples,
 }: {
   episodeId: number;
   voices: VoiceOption[];
@@ -45,6 +46,8 @@ export function NarrationPanel({
   blockedReason: string | null;
   /** 이번 달 Google 음성 글자 수 / 무료 한도 */
   googleUsage: { used: number; limit: number };
+  /** 목소리 → 미리 듣기 샘플 주소(설정에서 만든 것) */
+  samples: Record<string, string>;
 }) {
   const [state, formAction, pending] = useActionState<RunStepState, FormData>(narrationAction, {});
   const [modelId, setModelId] = useState(defaultModel);
@@ -98,10 +101,15 @@ export function NarrationPanel({
               </option>
             ))}
           </select>
+          {selectedVoice && samples[selectedVoice] ? (
+            <audio key={selectedVoice} controls preload="none" src={samples[selectedVoice]} />
+          ) : null}
           <small className="muted">
-            {google
-              ? "목소리는 Google Cloud 문서의 Chirp 3 HD 샘플에서 미리 들어 볼 수 있습니다. 만들어 보고 마음에 안 들면 다른 목소리로 다시 만드세요(무료 한도 안)."
-              : "목소리는 ManyMotions·ElevenLabs 웹에서 미리 들어 보고 고르세요."}
+            {!google
+              ? "목소리는 ManyMotions·ElevenLabs 웹에서 미리 들어 보고 고르세요."
+              : selectedVoice && samples[selectedVoice]
+                ? "고른 목소리의 샘플입니다. 마음에 안 들면 다른 목소리로 다시 만드세요(무료 한도 안)."
+                : "설정 → 목소리 미리 듣기에서 샘플을 만들면 여기서 들어 볼 수 있습니다."}
           </small>
         </label>
         <button type="submit" disabled={!canRun || pending}>

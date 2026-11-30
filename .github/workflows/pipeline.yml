@@ -19,9 +19,9 @@ on:
         description: 실행할 단계
         type: choice
         required: true
-        options: [script, voice, render, compose, upload, reschedule, align, probe, clips, clips-adopt, ideas]
+        options: [script, voice, render, compose, upload, reschedule, align, probe, clips, clips-adopt, ideas, voice-samples]
       episode_id:
-        description: 에피소드 번호 (probe·clips 는 비워 둠)
+        description: 에피소드 번호 (probe·clips·voice-samples 는 비워 둠)
         type: string
         required: false
       collection_id:
@@ -117,8 +117,8 @@ jobs:
           ANTHROPIC_ADMIN_KEY: ${{ (inputs.step || 'probe') == 'probe' && secrets.ANTHROPIC_ADMIN_KEY || '' }}
           # 선택: 이 워크스페이스의 비용만 센다(Console 의 wrkspc_… ID, 기본 워크스페이스는 default).
           ANTHROPIC_COST_WORKSPACE_ID: ${{ vars.ANTHROPIC_COST_WORKSPACE_ID }}
-          # 내레이션(voice)에만 넘긴다. Google Cloud Text-to-Speech 키(Chirp 3 HD, 발급: docs/apis.md). 없으면 Google 내레이션만 실패한다.
-          GOOGLE_TTS_API_KEY: ${{ inputs.step == 'voice' && secrets.GOOGLE_TTS_API_KEY || '' }}
+          # 내레이션(voice)·목소리 샘플(voice-samples)에만 넘긴다. Google Cloud Text-to-Speech 키(Chirp 3 HD, 발급: docs/apis.md).
+          GOOGLE_TTS_API_KEY: ${{ (inputs.step == 'voice' || inputs.step == 'voice-samples') && secrets.GOOGLE_TTS_API_KEY || '' }}
           # 소재 검색(clips, 편집형 채널의 ideas 소재 풀)에만 넘긴다. 없으면 Pixabay 만 꺼지고 결과에 이유가 남는다.
           PIXABAY_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas') && secrets.PIXABAY_API_KEY || '' }}
           # 유튜브 업로드(upload)와 예약 시각 변경(reschedule)에만 넘긴다. 발급 방법: docs/youtube-setup.md

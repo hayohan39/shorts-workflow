@@ -27,6 +27,7 @@ import { failProbe, requestProbe } from "@/pipeline/probe";
 import { updateSettings } from "@/pipeline/settings";
 import { isBusy, isStep, TransitionError } from "@/pipeline/status";
 import { triggerStep } from "@/pipeline/trigger";
+import { listVoiceSamples, missingSamples } from "@/pipeline/voice-samples";
 import { findVoice, isVoiceModel, voiceProvider } from "@/pipeline/voices";
 import { parseVideoId } from "@/pipeline/youtube/links";
 
@@ -150,6 +151,20 @@ export async function requestProbeAction(): Promise<SimpleState> {
   return {};
 }
 
+/** 목소리 미리 듣기 샘플 만들기(Google Chirp 3 HD, 무료 한도 안). 누르는 것이 실행 확인이다. */
+export async function requestVoiceSamplesAction(): Promise<SimpleState> {
+  await requireSession();
+  const availability = dispatchAvailability();
+  if (!availability.ok) return { error: availability.reason };
+  if (!missingSamples(await listVoiceSamples()).length) return { error: "샘플이 이미 모두 있습니다." };
+  try {
+    await createWorkflowDispatcher()({ step: "voice-samples", episode_id: "" });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  return { saved: true };
+}
+
 export async function saveSettingsAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {
   await requireSession();
   const field = (name: string) => String(formData.get(name) ?? "");
@@ -176,7 +191,9 @@ function episodeId(formData: FormData): number | null {
 }
 
 function note(formData: FormData): string {
-  return String(formData.get("note") ?? "").trim().slice(0, NOTE_MAX);
+  return String(formData.get("note") ?? "")
+    .trim()
+    .slice(0, NOTE_MAX);
 }
 
 /** 대본 승인(메모 선택). 승인한 대본 버전에 메모를 남긴다. */
