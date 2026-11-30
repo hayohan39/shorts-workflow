@@ -1,7 +1,9 @@
+import { query } from "@/lib/db";
 import type { Episode } from "@/pipeline/episodes";
 import { saveAsset } from "@/pipeline/assets";
 import { monthlyCredits } from "@/pipeline/credits";
 import { copyToBlob, createBlobPut, readBlobToken, type BlobPut } from "@/pipeline/providers/blob";
+import { createSynthesizer, readGoogleTtsKey, type Synthesize } from "@/pipeline/providers/google-tts";
 import {
   createManyMotionsClient,
   downloadHeaders,
@@ -12,21 +14,23 @@ import {
   resolveManyMotionsUrl,
 } from "@/pipeline/providers/manymotions";
 import type { McpClient } from "@/pipeline/providers/mcp";
-import { latestScript } from "@/pipeline/scripts";
+import { latestScript, type Script } from "@/pipeline/scripts";
 import { getSettings } from "@/pipeline/settings";
 import {
-  DEFAULT_VOICE_ID,
   DEFAULT_VOICE_MODEL,
-  findVoice,
+  GOOGLE_FREE_CHARS,
   isVoiceModel,
   NARRATION_CREDITS,
+  pickVoice,
+  voiceProvider,
   type Voice,
   type VoiceModel,
 } from "@/pipeline/voices";
 
-// 내레이션 생성(⑤-1). ManyMotions 영상 편집 에이전트에게 ElevenLabs 음성 하나만 만들게 하고,
-// 받은 음성 파일을 Vercel Blob 으로 옮겨 assets(kind=voice)에 남긴다.
-// 에이전트는 지시 1회에 5크레딧 + 음성 75크레딧(2026-10-14 실측 합계 80). 확인 질문으로 끝나면 한 번만 더 지시한다.
+// 내레이션 생성(⑤-1). 고른 음성 모델의 제공처로 음성 파일 하나를 만들어 Vercel Blob 에 두고 assets(kind=voice)에 남긴다.
+//   - Google Chirp 3 HD(기본): Cloud Text-to-Speech 를 직접 부른다. 월 무료 글자 수 안에서만 만든다(넘을 것 같으면 시작하지 않음).
+//   - ElevenLabs: ManyMotions 영상 편집 에이전트에게 음성 하나만 만들게 한다. 지시 1회에 5크레딧 + 음성 75크레딧
+//     (2026-10-14 실측 합계 80). 확인 질문으로 끝나면 한 번만 더 지시한다.
 
 const MAX_TURNS = 2;
 
@@ -54,6 +58,24 @@ export function defaultVoiceDeps(): VoiceStepDeps {
     put: createBlobPut(readBlobToken()),
     headersFor: (url) => downloadHeaders(url, key),
   };
+}
+
+export interface GoogleVoiceDeps {
+  synthesize: Synthesize;
+  put: BlobPut;
+}
+
+export function defaultGoogleVoiceDeps(): GoogleVoiceDeps {
+  return { synthesize: createSynthesizer(readGoogleTtsKey()), put: createBlobPut(readBlobToken()) };
+}
+
+/** 이번 달(UTC) Google 로 만든 내레이션 글자 수. 무료 한도를 넘지 않게 시작 전에 센다. */
+export async function googleCharsThisMonth(): Promise<number> {
+  const [row] = await query<{ chars: string }>(
+    `select coalesce(sum((meta->>'chars')::int), 0) as chars from assets
+      where kind = 'voice' and meta->>'provider' = 'google' and created_at >= date_trunc('month', now() at time zone 'utc') at time zone 'utc'`,
+  );
+  return Number(row?.chars ?? 0);
 }
 
 /**
@@ -121,19 +143,22 @@ export function readEditorReply(raw: unknown): ReadReply {
 
 export async function runVoiceStep(
   episode: Episode,
-  options: { progress?: (text: string) => Promise<void>; deps?: VoiceStepDeps } = {},
+  options: {
+    progress?: (text: string) => Promise<void>;
+    deps?: VoiceStepDeps;
+    googleDeps?: GoogleVoiceDeps;
+  } = {},
 ): Promise<{ assetId: number; credits: number }> {
   const progress = options.progress ?? (async () => {});
   const script = await latestScript(episode.id);
   if (!script) throw new Error("대본이 없습니다. 대본을 먼저 만들고 승인하세요.");
 
   const settings = await getSettings();
-  const voice = findVoice(episode.voiceId) ?? findVoice(settings.voice) ?? findVoice(DEFAULT_VOICE_ID)!;
-  const model: VoiceModel = isVoiceModel(episode.voiceModel)
-    ? episode.voiceModel
-    : isVoiceModel(settings.voiceModel)
-      ? settings.voiceModel
-      : DEFAULT_VOICE_MODEL;
+  const model: VoiceModel = [episode.voiceModel, settings.voiceModel].find(isVoiceModel) ?? DEFAULT_VOICE_MODEL;
+  const voice = pickVoice(model, episode.voiceId, settings.voice);
+  if (voiceProvider(model) === "google") {
+    return runGoogleVoice(episode, script, voice, model, progress, options.googleDeps ?? defaultGoogleVoiceDeps());
+  }
 
   const credits = await monthlyCredits();
   if (credits.used + NARRATION_CREDITS > credits.limit) {
@@ -193,6 +218,7 @@ export async function runVoiceStep(
     credits: used,
     url: stored.url,
     meta: {
+      provider: "elevenlabs",
       voiceId: voice.id,
       voiceName: voice.name,
       voiceModel: model,
@@ -206,4 +232,46 @@ export async function runVoiceStep(
   });
   await progress(`내레이션 저장 · ${used}크레딧`);
   return { assetId: asset.id, credits: used };
+}
+
+async function runGoogleVoice(
+  episode: Episode,
+  script: Script,
+  voice: Voice,
+  model: VoiceModel,
+  progress: (text: string) => Promise<void>,
+  deps: GoogleVoiceDeps,
+): Promise<{ assetId: number; credits: number }> {
+  const text = speakableNarration(script.narration);
+  const used = await googleCharsThisMonth();
+  if (used + text.length > GOOGLE_FREE_CHARS) {
+    throw new Error(
+      `이번 달 Google 음성 무료 한도를 넘습니다(사용 ${used.toLocaleString("ko-KR")}자 + ${text.length}자 > ${GOOGLE_FREE_CHARS.toLocaleString("ko-KR")}자). 다음 달에 하거나 다른 음성 모델을 고르세요.`,
+    );
+  }
+  await progress(`${voice.name} 목소리로 내레이션 만드는 중 (Google Chirp 3 HD)`);
+  const audio = await deps.synthesize({ text, voiceName: voice.id });
+  await progress("음성 파일 저장 중");
+  const stored = await deps.put(`episodes/${episode.id}/narration-${voice.name}.mp3`, audio, "audio/mpeg");
+  const asset = await saveAsset({
+    episodeId: episode.id,
+    kind: "voice",
+    model,
+    mmJobId: null,
+    credits: 0,
+    url: stored.url,
+    meta: {
+      provider: "google",
+      voiceId: voice.id,
+      voiceName: voice.name,
+      voiceModel: model,
+      text: script.narration,
+      chars: text.length,
+      scriptVersion: script.version,
+    },
+  });
+  await progress(
+    `내레이션 저장 · Google 무료 한도 ${(used + text.length).toLocaleString("ko-KR")}/${GOOGLE_FREE_CHARS.toLocaleString("ko-KR")}자`,
+  );
+  return { assetId: asset.id, credits: 0 };
 }

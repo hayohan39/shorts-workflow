@@ -27,7 +27,7 @@ import { failProbe, requestProbe } from "@/pipeline/probe";
 import { updateSettings } from "@/pipeline/settings";
 import { isBusy, isStep, TransitionError } from "@/pipeline/status";
 import { triggerStep } from "@/pipeline/trigger";
-import { findVoice, isVoiceModel } from "@/pipeline/voices";
+import { findVoice, isVoiceModel, voiceProvider } from "@/pipeline/voices";
 import { parseVideoId } from "@/pipeline/youtube/links";
 
 export async function logoutAction(): Promise<void> {
@@ -260,6 +260,7 @@ export async function narrationAction(_prev: RunStepState, formData: FormData): 
   const voice = findVoice(String(formData.get("voiceId") ?? ""));
   const model = formData.get("voiceModel");
   if (!Number.isInteger(id) || id <= 0 || !voice || !isVoiceModel(model)) return { error: "잘못된 요청입니다." };
+  if (voice.provider !== voiceProvider(model)) return { error: "고른 목소리는 이 음성 모델에서 쓸 수 없습니다." };
 
   const availability = dispatchAvailability();
   if (!availability.ok) return { error: availability.reason };

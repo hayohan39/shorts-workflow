@@ -1,5 +1,5 @@
 import { query } from "@/lib/db";
-import { findVoice, isVoiceModel } from "@/pipeline/voices";
+import { DEFAULT_VOICE_MODEL, findVoice, isVoiceModel, voiceProvider } from "@/pipeline/voices";
 
 export interface Settings {
   voice: string | null;
@@ -66,6 +66,12 @@ export async function updateSettings(input: SettingsInput): Promise<Settings> {
   if (voice && !findVoice(voice)) throw new RangeError("목록에 없는 목소리입니다.");
   const voiceModel = text(input.voiceModel, "음성 모델");
   if (voiceModel && !isVoiceModel(voiceModel)) throw new RangeError("목록에 없는 음성 모델입니다.");
+  const voiceInfo = findVoice(voice);
+  if (voiceInfo && voiceInfo.provider !== voiceProvider(isVoiceModel(voiceModel) ? voiceModel : DEFAULT_VOICE_MODEL)) {
+    throw new RangeError(
+      "목소리와 음성 모델의 제공처가 다릅니다(Chirp 목소리는 Google 모델, ElevenLabs 목소리는 ElevenLabs 모델).",
+    );
+  }
   const limit = Number(input.monthlyCreditLimit);
   if (!Number.isInteger(limit) || limit <= 0 || limit > CREDIT_LIMIT_MAX) {
     throw new RangeError(`월 크레딧 한도는 1 ~ ${CREDIT_LIMIT_MAX.toLocaleString("ko-KR")} 사이의 정수로 입력하세요.`);
