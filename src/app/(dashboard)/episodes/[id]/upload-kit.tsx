@@ -32,6 +32,8 @@ export function UploadKit({
   tags,
   synthetic,
   canMark,
+  category = "교육",
+  syntheticReason = synthetic ? "AI 로 만든 장면이 있습니다" : "무료 클립만 썼습니다",
 }: {
   episodeId: number;
   downloadUrl: string;
@@ -40,6 +42,8 @@ export function UploadKit({
   tags: string[];
   synthetic: boolean;
   canMark: boolean;
+  category?: string;
+  syntheticReason?: string;
 }) {
   const [state, mark, marking] = useActionState<SimpleState, FormData>(markUploadedAction, {});
   return (
@@ -90,9 +94,9 @@ export function UploadKit({
           <li>시청자층: 아니요, 아동용이 아닙니다</li>
           <li>
             변경되었거나 합성된 콘텐츠: <strong>{synthetic ? "예" : "아니요"}</strong>
-            {synthetic ? " (AI 로 만든 장면이 있습니다)" : " (무료 클립만 썼습니다)"}
+            {` (${syntheticReason})`}
           </li>
-          <li>카테고리: 교육</li>
+          <li>카테고리: {category}</li>
         </ul>
       </div>
 

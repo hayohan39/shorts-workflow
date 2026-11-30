@@ -4,6 +4,8 @@ import type { Episode } from "@/pipeline/episodes";
 import { checkLyricLines, LYRICS_MAX, parseLyrics, type LyricLine } from "@/pipeline/music/lyrics";
 import { canEditImages, canEditMusic, isMusicBlobUrl, MUSIC_MAX_SECONDS, MUSIC_MIN_SECONDS } from "@/pipeline/music/rules";
 import type { ImagePlan } from "@/pipeline/music/scenes";
+import { checkMusicUpload, type MusicUploadFields } from "@/pipeline/music/upload";
+import { isBusy } from "@/pipeline/status";
 
 // 음악형 에피소드의 음원 저장(migrations/…_add-music-channel.sql). 음원은 사용자가 대시보드에서 Vercel Blob 에 직접 올린다
 // (api/music/upload). 규칙은 music/rules.ts.
@@ -21,6 +23,8 @@ export interface MusicTrack {
   lyricLines: LyricLine[] | null;
   /** 이미지 장면 구성. 아직 없거나 음원·구간·가사가 바뀌면 null. */
   imagePlan: ImagePlan | null;
+  /** 화면에서 고친 유튜브 제목·설명·태그. 없으면 기본값(music/upload.ts). */
+  uploadText: MusicUploadFields | null;
   updatedAt: Date;
 }
 
@@ -32,10 +36,11 @@ interface TrackRow {
   lyrics: string;
   lyric_lines: LyricLine[] | null;
   image_plan: ImagePlan | null;
+  upload_text: MusicUploadFields | null;
   updated_at: Date;
 }
 
-const COLUMNS = "episode_id, audio_url, file_name, duration_seconds, lyrics, lyric_lines, image_plan, updated_at";
+const COLUMNS = "episode_id, audio_url, file_name, duration_seconds, lyrics, lyric_lines, image_plan, upload_text, updated_at";
 
 function toTrack(row: TrackRow): MusicTrack {
   return {
@@ -46,6 +51,7 @@ function toTrack(row: TrackRow): MusicTrack {
     lyrics: row.lyrics,
     lyricLines: row.lyric_lines,
     imagePlan: row.image_plan,
+    uploadText: row.upload_text,
     updatedAt: row.updated_at,
   };
 }
@@ -249,5 +255,26 @@ export async function saveUploadedSceneImage(episodeId: number, sceneNo: number,
         values ($1, $2, 'image', null, 0, $3, 'done', $4::jsonb)`,
       [episodeId, sceneNo, url, JSON.stringify({ planVersion: plan.version, uploaded: true })],
     );
+  });
+}
+
+/** 유튜브 제목·설명·태그를 저장한다. 올리기 전(업로드 대기까지), 도는 작업이 없을 때만. 잘못되면 RangeError. */
+export async function saveMusicUploadText(episodeId: number, input: MusicUploadFields): Promise<void> {
+  const fields = checkMusicUpload(input);
+  await transaction(async (client) => {
+    const { rows } = await client.query<Pick<Episode, "route" | "status" | "step" | "stepState"> & { videoId: string | null }>(
+      `select route, status, step, step_state as "stepState", youtube_video_id as "videoId" from episodes where id = $1 for update`,
+      [episodeId],
+    );
+    const episode = rows[0];
+    if (!episode || episode.route !== "music") throw new RangeError("음악형 쇼츠를 찾을 수 없습니다.");
+    if (episode.videoId || episode.status === "uploaded")
+      throw new RangeError("이미 올린 쇼츠입니다. 문구는 YouTube Studio 에서 고치세요.");
+    if (isBusy(episode)) throw new RangeError("진행 중인 단계가 끝난 뒤에 저장하세요.");
+    const { rowCount } = await client.query(
+      "update music_tracks set upload_text = $2, updated_at = now() where episode_id = $1",
+      [episodeId, JSON.stringify(fields)],
+    );
+    if (!rowCount) throw new RangeError("음원을 먼저 올리세요.");
   });
 }

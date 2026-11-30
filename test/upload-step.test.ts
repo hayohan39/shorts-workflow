@@ -11,7 +11,13 @@ import { buildMetadata, latestFinal } from "@/pipeline/steps/upload";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 import { validSubmission } from "./helpers/script";
 
-const credentials = { clientId: "cid", clientSecret: "csecret", refreshToken: "rtoken", tokenSecret: "YOUTUBE_REFRESH_TOKEN_RACCOON", channelId: "UCmine" };
+const credentials = {
+  clientId: "cid",
+  clientSecret: "csecret",
+  refreshToken: "rtoken",
+  tokenSecret: "YOUTUBE_REFRESH_TOKEN_RACCOON",
+  channelId: "UCmine",
+};
 const metadata: VideoMetadata = {
   snippet: { title: "t", description: "d", tags: [], categoryId: "27", defaultLanguage: "ko" },
   status: { privacyStatus: "private", selfDeclaredMadeForKids: false, containsSyntheticMedia: false },
@@ -45,7 +51,12 @@ describe("YouTube API", () => {
   it("채널마다 자기 토큰 Secret 을 읽고, 채널 ID 가 없거나 키가 없으면 무엇이 없는지 알려 준다", () => {
     const raccoon = { name: "라쿤씨", youtubeTokenSecret: "YOUTUBE_REFRESH_TOKEN_RACCOON", youtubeChannelId: "UCraccoon" };
     const saesae = { name: "새새 열매", youtubeTokenSecret: "YOUTUBE_REFRESH_TOKEN_SAESAE", youtubeChannelId: "UCsaesae" };
-    const env = { YOUTUBE_CLIENT_ID: "a", YOUTUBE_CLIENT_SECRET: "b", YOUTUBE_REFRESH_TOKEN_RACCOON: "r1", YOUTUBE_REFRESH_TOKEN_SAESAE: "r2" };
+    const env = {
+      YOUTUBE_CLIENT_ID: "a",
+      YOUTUBE_CLIENT_SECRET: "b",
+      YOUTUBE_REFRESH_TOKEN_RACCOON: "r1",
+      YOUTUBE_REFRESH_TOKEN_SAESAE: "r2",
+    };
     expect(readYoutubeCredentials(raccoon, env)).toEqual({
       clientId: "a",
       clientSecret: "b",
@@ -118,7 +129,9 @@ describe("YouTube API", () => {
     // 채널 조회 권한이 없는 토큰(업로드 범위만)
     const noScope = youtubeFetch({
       channel: Response.json(
-        { error: { message: "Request had insufficient authentication scopes.", errors: [{ reason: "insufficientPermissions" }] } },
+        {
+          error: { message: "Request had insufficient authentication scopes.", errors: [{ reason: "insufficientPermissions" }] },
+        },
         { status: 403 },
       ),
     });
@@ -131,7 +144,12 @@ describe("YouTube API", () => {
   it("한도 초과는 이유와 함께 알려 준다", async () => {
     const fetchImpl = youtubeFetch({
       start: Response.json(
-        { error: { message: "The request cannot be completed because you have exceeded your quota.", errors: [{ reason: "quotaExceeded" }] } },
+        {
+          error: {
+            message: "The request cannot be completed because you have exceeded your quota.",
+            errors: [{ reason: "quotaExceeded" }],
+          },
+        },
         { status: 403 },
       ),
     });
@@ -162,7 +180,8 @@ describe("업로드 메타데이터", () => {
   });
 
   it("이 대본 버전으로 합성한 최신 완성 영상을 고른다", () => {
-    const asset = (id: number, version: number) => ({ id, kind: "final", url: `u${id}`, meta: { scriptVersion: version } }) as unknown as Asset;
+    const asset = (id: number, version: number) =>
+      ({ id, kind: "final", url: `u${id}`, meta: { scriptVersion: version } }) as unknown as Asset;
     expect(latestFinal([asset(3, 1), asset(2, 2), asset(1, 2)], 2)?.id).toBe(2);
     expect(latestFinal([asset(3, 1)], 2)).toBeNull();
   });
@@ -196,7 +215,9 @@ describe.skipIf(!testDatabaseUrl)("유튜브 업로드 단계 (실제 DB, 가짜
     await saveScript(episode.id, toDraft(validSubmission()), { source: "generated", warnings: [], model: null, usage: null });
     await query("update episodes set status = 'ready' where id = $1", [episode.id]);
     const fetchImpl = youtubeFetch();
-    const handlers = { upload: (ep: Parameters<typeof runUploadStep>[0]) => runUploadStep(ep, { deps: { credentials, fetchImpl } }).then(() => {}) };
+    const handlers = {
+      upload: (ep: Parameters<typeof runUploadStep>[0]) => runUploadStep(ep, { deps: { credentials, fetchImpl } }).then(() => {}),
+    };
 
     // 공개 상태를 고르지 않았거나 완성 영상이 없으면 실패하고, 다시 시도할 수 있다.
     expect(await runStep(episode.id, "upload", { handlers, runUrl: null })).toMatchObject({
@@ -208,9 +229,24 @@ describe.skipIf(!testDatabaseUrl)("유튜브 업로드 단계 (실제 DB, 가짜
     expect(failed).toMatchObject({ ok: false, error: expect.stringContaining("완성 영상이 없습니다") });
 
     for (const scene of validSubmission().scenes) {
-      await saveAsset({ episodeId: episode.id, kind: scene.kind, sceneNo: scene.no, model: "m", credits: 1, url: "https://blob.test/s", meta: { scriptVersion: 1 } });
+      await saveAsset({
+        episodeId: episode.id,
+        kind: scene.kind,
+        sceneNo: scene.no,
+        model: "m",
+        credits: 1,
+        url: "https://blob.test/s",
+        meta: { scriptVersion: 1 },
+      });
     }
-    await saveAsset({ episodeId: episode.id, kind: "final", model: null, credits: 0, url: "https://blob.test/final.mp4", meta: { scriptVersion: 1 } });
+    await saveAsset({
+      episodeId: episode.id,
+      kind: "final",
+      model: null,
+      credits: 0,
+      url: "https://blob.test/final.mp4",
+      meta: { scriptVersion: 1 },
+    });
 
     const done = await runStep(episode.id, "upload", { handlers, runUrl: null });
     expect(done).toMatchObject({ ok: true, episode: { status: "uploaded", youtubeVideoId: "VIDEO123" } });
@@ -222,7 +258,80 @@ describe.skipIf(!testDatabaseUrl)("유튜브 업로드 단계 (실제 DB, 가짜
     });
     expect(await latestUpload(episode.id)).toMatchObject({ privacy: "public", youtubeUrl: "https://youtu.be/VIDEO123" });
 
-    await expect(runUploadStep((await getEpisode(episode.id))!, { deps: { credentials, fetchImpl } })).rejects.toThrow("이미 업로드한");
+    await expect(runUploadStep((await getEpisode(episode.id))!, { deps: { credentials, fetchImpl } })).rejects.toThrow(
+      "이미 업로드한",
+    );
+  });
+
+  it("하박: 화면 문구(없으면 Claude 제목·컨셉 + 채널 끝문구)로, 카테고리 음악·합성 표시로 올린다", async () => {
+    const { query } = await import("@/lib/db");
+    const { createEpisode, getEpisode, setEpisodeTitle, setUploadPlan } = await import("@/pipeline/episodes");
+    const { saveMusicTrack, saveMusicUploadText } = await import("@/pipeline/music/track");
+    const { saveAsset } = await import("@/pipeline/assets");
+    const { runUploadStep } = await import("@/pipeline/steps/upload");
+    const BLOB = "https://abc123.public.blob.vercel-storage.com";
+
+    const episode = await createEpisode({ topic: "새 음원", outline: "", route: "music", channel: "music" });
+    await saveMusicTrack(episode.id, {
+      audioUrl: `${BLOB}/music/${episode.id}/song.mp3`,
+      fileName: "song.mp3",
+      durationSeconds: 95,
+    });
+    await setEpisodeTitle(episode.id, "떡볶이는 못 참지 🌶️", "밤의 분식집 랩.");
+    await query("update channels set description_footer = '— 하박' where slug = 'music'");
+    await saveAsset({
+      episodeId: episode.id,
+      kind: "final",
+      model: null,
+      credits: 0,
+      url: "https://blob.test/m.mp4",
+      meta: { seconds: 95 },
+    });
+    await query("update episodes set status = 'ready' where id = $1", [episode.id]);
+    await setUploadPlan(episode.id, "unlisted", null);
+
+    const startBody = async () => {
+      const fetchImpl = youtubeFetch();
+      await runUploadStep((await getEpisode(episode.id))!, { deps: { credentials, fetchImpl, save: async () => {} } });
+      const start = fetchImpl.mock.calls.find(([url]) => String(url).includes("uploadType=resumable"));
+      return JSON.parse(String(start?.[1]?.body)) as VideoMetadata;
+    };
+    // 고친 적이 없으면 기본값: 곡 제목, 컨셉 + 채널 끝문구 + #shorts
+    expect(await startBody()).toMatchObject({
+      snippet: {
+        title: "떡볶이는 못 참지 🌶️",
+        description: "밤의 분식집 랩.\n\n— 하박\n\n#shorts",
+        tags: ["shorts"],
+        categoryId: "10",
+      },
+      status: { privacyStatus: "unlisted", containsSyntheticMedia: true },
+    });
+
+    await saveMusicUploadText(episode.id, { title: "분식 랩", description: "설명", tags: "#하박, 랩", synthetic: false });
+    expect(await startBody()).toMatchObject({
+      snippet: { title: "분식 랩", description: "설명\n\n#하박 #랩", tags: ["하박", "랩"] },
+      status: { containsSyntheticMedia: false },
+    });
+    await expect(saveMusicUploadText(episode.id, { title: " ", description: "", tags: "", synthetic: true })).rejects.toThrow(
+      "제목을",
+    );
+
+    // 3분을 넘는 영상은 올리지 않는다
+    await saveAsset({
+      episodeId: episode.id,
+      kind: "final",
+      model: null,
+      credits: 0,
+      url: "https://blob.test/long.mp4",
+      meta: { seconds: 200 },
+    });
+    await expect(startBody()).rejects.toThrow("쇼츠 최대 3분");
+
+    // 올린 뒤에는 문구를 고치지 않는다(Studio 에서)
+    await query("update episodes set status = 'uploaded', youtube_video_id = 'V1' where id = $1", [episode.id]);
+    await expect(saveMusicUploadText(episode.id, { title: "x", description: "", tags: "", synthetic: true })).rejects.toThrow(
+      "이미 올린",
+    );
   });
 
   it("올린 뒤 기록이 계속 실패하면 영상 ID·Studio 링크를 남겨 다시 올리지 않게 알린다", async () => {
@@ -236,7 +345,14 @@ describe.skipIf(!testDatabaseUrl)("유튜브 업로드 단계 (실제 DB, 가짜
     const episode = await createEpisode({ topic: "기록 실패", outline: "" });
     await saveScript(episode.id, toDraft(validSubmission()), { source: "generated", warnings: [], model: null, usage: null });
     await query("update episodes set status = 'ready' where id = $1", [episode.id]);
-    await saveAsset({ episodeId: episode.id, kind: "final", model: null, credits: 0, url: "https://blob.test/final.mp4", meta: { scriptVersion: 1 } });
+    await saveAsset({
+      episodeId: episode.id,
+      kind: "final",
+      model: null,
+      credits: 0,
+      url: "https://blob.test/final.mp4",
+      meta: { scriptVersion: 1 },
+    });
     await query("update episodes set upload_privacy = 'private' where id = $1", [episode.id]);
 
     const save = vi.fn<typeof import("@/pipeline/episodes").saveUpload>(async () => {
@@ -270,7 +386,14 @@ describe.skipIf(!testDatabaseUrl)("유튜브 업로드 단계 (실제 DB, 가짜
 
     const episode = await createEpisode({ topic: "예약", outline: "" });
     await saveScript(episode.id, toDraft(validSubmission()), { source: "generated", warnings: [], model: null, usage: null });
-    await saveAsset({ episodeId: episode.id, kind: "final", model: null, credits: 0, url: "https://blob.test/final.mp4", meta: { scriptVersion: 1 } });
+    await saveAsset({
+      episodeId: episode.id,
+      kind: "final",
+      model: null,
+      credits: 0,
+      url: "https://blob.test/final.mp4",
+      meta: { scriptVersion: 1 },
+    });
     await expect(setUploadPlan(episode.id, "public", null)).rejects.toThrow("업로드 대기 중일 때만");
     await query("update episodes set status = 'ready' where id = $1", [episode.id]);
 
@@ -295,11 +418,20 @@ describe.skipIf(!testDatabaseUrl)("유튜브 업로드 단계 (실제 DB, 가짜
     // 다른 채널 토큰이면 영상을 받거나 올리기 전에 멈추고, 업로드 기록도 남지 않는다
     const wrong = await createEpisode({ topic: "다른 채널", outline: "" });
     await saveScript(wrong.id, toDraft(validSubmission()), { source: "generated", warnings: [], model: null, usage: null });
-    await saveAsset({ episodeId: wrong.id, kind: "final", model: null, credits: 0, url: "https://blob.test/final.mp4", meta: { scriptVersion: 1 } });
+    await saveAsset({
+      episodeId: wrong.id,
+      kind: "final",
+      model: null,
+      credits: 0,
+      url: "https://blob.test/final.mp4",
+      meta: { scriptVersion: 1 },
+    });
     await query("update episodes set status = 'ready', upload_privacy = 'public' where id = $1", [wrong.id]);
     const guarded = youtubeFetch();
     await expect(
-      runUploadStep((await getEpisode(wrong.id))!, { deps: { credentials: { ...credentials, channelId: "UCother" }, fetchImpl: guarded } }),
+      runUploadStep((await getEpisode(wrong.id))!, {
+        deps: { credentials: { ...credentials, channelId: "UCother" }, fetchImpl: guarded },
+      }),
     ).rejects.toThrow("올리지 않았습니다");
     expect(guarded.mock.calls.map(([url]) => String(url).split("?")[0])).toEqual([
       "https://oauth2.googleapis.com/token",
@@ -310,7 +442,14 @@ describe.skipIf(!testDatabaseUrl)("유튜브 업로드 단계 (실제 DB, 가짜
     // 공개를 요청했는데 YouTube 가 비공개로 적용하면 실제 값(비공개)을 남긴다
     const other = await createEpisode({ topic: "다르게 적용", outline: "" });
     await saveScript(other.id, toDraft(validSubmission()), { source: "generated", warnings: [], model: null, usage: null });
-    await saveAsset({ episodeId: other.id, kind: "final", model: null, credits: 0, url: "https://blob.test/final.mp4", meta: { scriptVersion: 1 } });
+    await saveAsset({
+      episodeId: other.id,
+      kind: "final",
+      model: null,
+      credits: 0,
+      url: "https://blob.test/final.mp4",
+      meta: { scriptVersion: 1 },
+    });
     await query("update episodes set status = 'ready', upload_privacy = 'public' where id = $1", [other.id]);
     const locked = youtubeFetch({ put: Response.json({ id: "VID2", status: { privacyStatus: "private" } }) });
     await expect(runUploadStep((await getEpisode(other.id))!, { deps: { credentials, fetchImpl: locked } })).resolves.toEqual({
@@ -329,7 +468,14 @@ describe.skipIf(!testDatabaseUrl)("유튜브 업로드 단계 (실제 DB, 가짜
     const { runUploadStep } = await import("@/pipeline/steps/upload");
     const episode = await createEpisode({ topic: "너무 긴 영상", outline: "" });
     await saveScript(episode.id, toDraft(validSubmission()), { source: "generated", warnings: [], model: null, usage: null });
-    await saveAsset({ episodeId: episode.id, kind: "final", model: null, credits: 0, url: "https://blob.test/final.mp4", meta: { scriptVersion: 1, seconds: 61.2 } });
+    await saveAsset({
+      episodeId: episode.id,
+      kind: "final",
+      model: null,
+      credits: 0,
+      url: "https://blob.test/final.mp4",
+      meta: { scriptVersion: 1, seconds: 61.2 },
+    });
     await query("update episodes set status = 'ready', upload_privacy = 'public' where id = $1", [episode.id]);
     const fetchImpl = youtubeFetch();
     await expect(runUploadStep((await getEpisode(episode.id))!, { deps: { credentials, fetchImpl } })).rejects.toThrow(

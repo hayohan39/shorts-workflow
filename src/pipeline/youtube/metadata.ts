@@ -50,17 +50,27 @@ export function hasAiScenes(scenes: Map<number, Asset>): boolean {
   return [...scenes.values()].some((asset) => asset.model !== CLIP_MODEL);
 }
 
+/** 제목·설명·태그를 YouTube 규칙에 맞춘다: 설명 끝에 해시태그 줄, 제목·설명 길이 자르기, < > 빼기. */
+export function finishUploadText(input: { title: string; description: string; tags: string[]; synthetic: boolean }): UploadText {
+  const hashtags = input.tags.map((tag) => (tag.startsWith("#") ? tag : `#${tag}`)).join(" ");
+  const description = [clean(input.description).trim(), hashtags].filter(Boolean).join("\n\n");
+  return {
+    title: [...clean(input.title).trim()].slice(0, LIMITS.title).join(""),
+    description: truncateBytes(description, LIMITS.descriptionBytes),
+    tags: apiTags(input.tags),
+    synthetic: input.synthetic,
+  };
+}
+
 export function buildUploadText(
   script: Pick<Script, "title" | "description" | "tags" | "needsAiDisclosure">,
   clips: StoredClip[],
   aiScenes: boolean,
 ): UploadText {
-  const hashtags = script.tags.map((tag) => (tag.startsWith("#") ? tag : `#${tag}`)).join(" ");
-  const description = [descriptionWithCredits(clean(script.description), clips), hashtags].filter(Boolean).join("\n\n");
-  return {
-    title: [...clean(script.title).trim()].slice(0, LIMITS.title).join(""),
-    description: truncateBytes(description, LIMITS.descriptionBytes),
-    tags: apiTags(script.tags),
+  return finishUploadText({
+    title: script.title,
+    description: descriptionWithCredits(clean(script.description), clips),
+    tags: script.tags,
     synthetic: script.needsAiDisclosure || aiScenes,
-  };
+  });
 }

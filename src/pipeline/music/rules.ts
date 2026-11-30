@@ -20,6 +20,11 @@ export function isSceneImagePath(pathname: string): boolean {
   return /^music\/[1-9][0-9]{0,9}\/scene-[1-9]-/.test(pathname);
 }
 
+/** 유튜브 업로드 문구 입력 한도(화면·서버 같이 씀). 설명은 해시태그 줄을 붙여도 5,000바이트 안에 들게 여유를 둔다. */
+export const UPLOAD_TITLE_MAX = 100;
+export const UPLOAD_DESCRIPTION_MAX = 1500;
+export const UPLOAD_TAGS_MAX = 500;
+
 /** 이보다 짧은 음원은 받지 않는다. */
 export const MUSIC_MIN_SECONDS = 10;
 /** 이보다 긴 음원은 받지 않는다. 음원 전체가 쇼츠가 되므로 유튜브 쇼츠 최대 길이(3분)에 맞춘다. */
