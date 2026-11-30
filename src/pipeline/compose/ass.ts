@@ -21,7 +21,7 @@ export function assTime(seconds: number): string {
 }
 
 /** ASS 제어 문자({ } \)가 자막 글자로 보이게 바꾼다. */
-function escapeText(text: string): string {
+export function escapeText(text: string): string {
   return text.replace(/\\/g, "＼").replace(/\{/g, "｛").replace(/\}/g, "｝");
 }
 
@@ -75,8 +75,8 @@ export function buildCues(timeline: Timeline): Cue[] {
   return cues;
 }
 
-/** notice: 영상 내내 위쪽에 띄우는 채널 고지(채널 설정). 비우면 띄우지 않는다. */
-export function buildAss(timeline: Timeline, notice = ""): string {
+/** ASS 파일 하나: 화면 크기·스타일(고지 스타일은 늘 포함)·이벤트. notice 를 주면 영상 내내 맨 아래에 띄운다. */
+export function assDocument(styles: string[], events: string[], notice: string, total: number): string {
   const header = [
     "[Script Info]",
     "ScriptType: v4.00+",
@@ -87,20 +87,26 @@ export function buildAss(timeline: Timeline, notice = ""): string {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    // 본문 자막: 흰 글씨 + 두꺼운 검은 테두리, 하단 중앙(유튜브 쇼츠 하단 UI 위).
-    `Style: Caption,${FONT_NAME},72,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,0,2,80,80,520,1`,
+    ...styles,
     // 고지: 작은 글씨 + 반투명 상자, 맨 아래.
     `Style: Notice,${FONT_NAME},36,&H00FFFFFF,&H000000FF,&H80000000,&H80000000,0,0,0,0,100,100,0,0,3,8,0,2,80,80,150,1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
   ];
-  const events = [
-    ...(notice.trim() ? [`Dialogue: 1,${assTime(0)},${assTime(timeline.total)},Notice,,0,0,0,,${escapeText(notice.trim())}`] : []),
-    ...buildCues(timeline).map(
-      (cue) =>
-        `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Caption,,0,0,0,,${cue.lines.map(highlightNumbers).join("\\N")}`,
-    ),
-  ];
-  return [...header, ...events, ""].join("\n");
+  const noticeEvent = notice.trim()
+    ? [`Dialogue: 1,${assTime(0)},${assTime(total)},Notice,,0,0,0,,${escapeText(notice.trim())}`]
+    : [];
+  return [...header, ...noticeEvent, ...events, ""].join("\n");
+}
+
+/** notice: 영상 내내 맨 아래에 띄우는 채널 고지(채널 설정). 비우면 띄우지 않는다. */
+export function buildAss(timeline: Timeline, notice = ""): string {
+  // 본문 자막: 흰 글씨 + 두꺼운 검은 테두리, 하단 중앙(유튜브 쇼츠 하단 UI 위).
+  const caption = `Style: Caption,${FONT_NAME},72,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,0,2,80,80,520,1`;
+  const events = buildCues(timeline).map(
+    (cue) =>
+      `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Caption,,0,0,0,,${cue.lines.map(highlightNumbers).join("\\N")}`,
+  );
+  return assDocument([caption], events, notice, timeline.total);
 }

@@ -5,7 +5,7 @@ import type { Timeline } from "@/pipeline/compose/timeline";
 // ffmpeg 로 장면·내레이션·자막을 합쳐 1080×1920·30fps MP4 를 만든다.
 //   영상 장면: 화면을 꽉 채우게 자르고, 원본보다 길면 마지막 프레임을 늘린다(원본 소리는 쓰지 않는다).
 //   이미지 장면: 2배로 키운 뒤 천천히 확대하면서 좌우로 조금씩 이동(장면마다 방향을 바꾼다).
-//   소리: 내레이션만, 음량 정규화(-14 LUFS) 후 영상 길이에 맞춘다.
+//   소리: 내레이션만(음악형은 음원 구간 + 앞뒤 페이드), 음량 정규화(-14 LUFS) 후 영상 길이에 맞춘다.
 //   자막: 같은 폴더의 subs.ass 를 입힌다(경로 이스케이프를 피하려고 ffmpeg 를 그 폴더에서 실행한다).
 
 const run = promisify(execFile);
@@ -18,9 +18,15 @@ export const SUBTITLE_FILE = "subs.ass";
 export interface ComposeInputs {
   /** 장면 번호 → 파일 경로(작업 폴더 기준 상대 경로도 된다). */
   scenes: Map<number, string>;
+  /** 소리 파일. 내레이션, 또는 음악형이면 음원. */
   narration: string;
   output: string;
+  /** 음악형: 음원의 이 시각(초)부터 영상 길이만큼 쓰고, 앞뒤를 짧게 페이드한다. */
+  audioStart?: number;
 }
+
+/** 음악 구간 끝을 부드럽게 줄이는 길이(초). */
+export const MUSIC_FADE_OUT = 1.5;
 
 const fill = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},setsar=1`;
 
@@ -49,11 +55,16 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
     }
   });
   const audioIndex = timeline.scenes.length;
+  if (inputs.audioStart !== undefined) args.push("-ss", inputs.audioStart.toFixed(3));
   args.push("-i", inputs.narration);
   const labels = timeline.scenes.map((_, index) => `[v${index}]`).join("");
   filters.push(`${labels}concat=n=${timeline.scenes.length}:v=1:a=0[vcat]`);
   filters.push(`[vcat]ass=${SUBTITLE_FILE}[vout]`);
-  filters.push(`[${audioIndex}:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,apad[aout]`);
+  const fade =
+    inputs.audioStart !== undefined
+      ? `afade=t=in:d=0.2,afade=t=out:st=${Math.max(0, timeline.total - MUSIC_FADE_OUT).toFixed(3)}:d=${MUSIC_FADE_OUT},`
+      : "";
+  filters.push(`[${audioIndex}:a]${fade}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,apad[aout]`);
   args.push(
     "-filter_complex",
     filters.join(";"),
@@ -126,7 +137,8 @@ export async function probeMedia(file: string): Promise<MediaInfo> {
 /** 결과 검사: 해상도·길이·소리. 문제가 있으면 이유 목록. */
 export function checkOutput(info: MediaInfo, expectedSeconds: number): string[] {
   const problems: string[] = [];
-  if (info.width !== WIDTH || info.height !== HEIGHT) problems.push(`해상도 ${info.width}×${info.height} (기대 ${WIDTH}×${HEIGHT})`);
+  if (info.width !== WIDTH || info.height !== HEIGHT)
+    problems.push(`해상도 ${info.width}×${info.height} (기대 ${WIDTH}×${HEIGHT})`);
   if (Math.abs(info.duration - expectedSeconds) > 0.6) {
     problems.push(`길이 ${info.duration.toFixed(2)}초 (기대 ${expectedSeconds.toFixed(2)}초)`);
   }

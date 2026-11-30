@@ -19,9 +19,10 @@ import { LyricsEditor, LyricsForm } from "./lyrics-forms";
 import { MusicImagesPanel } from "./music-images";
 import { MusicSegmentPicker, MusicUploader } from "./music-forms";
 import { RunStepButton } from "./run-step-button";
+import { VideoReview } from "./video-review";
 
 // 음악형 쇼츠 화면: 음원 → 가사 → 이미지 → 영상 → 업로드.
-// 지금은 음원 올리기·구간 고르기, 가사 맞추기(자동 + 직접 조정), 이미지(생성·직접 올리기)까지. 합성·업로드는 다음 PR.
+// 음원 올리기·구간 고르기, 가사 맞추기(자동 + 직접 조정), 이미지(생성·직접 올리기), 영상 합성·승인. 업로드는 다음 PR.
 
 const NEXT_ACTION: Partial<Record<Stage, string>> = {
   audio: "음원을 올리고 영상에 쓸 구간을 고르세요.",
@@ -32,8 +33,7 @@ const NEXT_ACTION: Partial<Record<Stage, string>> = {
 };
 
 const COMING: Partial<Record<Stage, string>> = {
-  video: "음원·가사·이미지가 준비되면 영상을 합성합니다(크레딧 없음).",
-  upload: "영상을 승인하면 제목·설명·태그를 직접 적고 올립니다.",
+  upload: "영상을 승인하면 제목·설명·태그를 직접 적고 올립니다(다음 업데이트에서 열립니다).",
 };
 
 export async function MusicEpisode({ episode, channel, tab: tabParam }: { episode: Episode; channel: Channel; tab: unknown }) {
@@ -46,7 +46,9 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
   const availability = dispatchAvailability();
   const retryStep = runnableStep(episode);
   const plan = track?.imagePlan ?? null;
-  const images = plan ? sceneImages(await listAssets(episode.id, "image"), plan.version) : new Map();
+  const assets = await listAssets(episode.id);
+  const images = plan ? sceneImages(assets, plan.version) : new Map();
+  const finalVideo = assets.find((asset) => asset.kind === "final" && asset.url) ?? null;
   const scenesLeft = plan
     ? plan.scenes.filter((scene) => !images.has(scene.no)).length
     : segment
@@ -106,9 +108,7 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
                 ? `${stepLabel(episode.step)}에 실패했습니다. 다시 시도하세요.`
                 : flow.current === "lyrics" && lines?.length
                   ? "재생하면서 줄별 시각을 확인하고, 어긋난 줄만 고친 뒤 가사를 확정하세요."
-                  : flow.current === "video"
-                    ? "이미지가 준비됐습니다. 영상 합성은 다음 업데이트에서 열립니다."
-                    : NEXT_ACTION[flow.current]}
+                  : NEXT_ACTION[flow.current]}
           </p>
         )}
         {episode.error ? <p className="error prewrap small">{episode.error}</p> : null}
@@ -224,6 +224,35 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
           ) : (
             <Empty>가사를 맞추고 확정하면 곡에 맞는 이미지를 만듭니다.</Empty>
           )
+        ) : tab === "video" ? (
+          <>
+            {!busy && plan && scenesLeft === 0 && (episode.status === "rendering" || episode.status === "video_review") ? (
+              <section className="stack">
+                <RunStepButton
+                  id={episode.id}
+                  step="compose"
+                  label={episode.status === "video_review" ? "다시 합성 (크레딧 없음)" : "영상 합성 (크레딧 없음)"}
+                  disabled={!availability.ok}
+                />
+                {!availability.ok ? <p className="warn small">{availability.reason}</p> : null}
+                <p className="muted small">
+                  고른 구간의 음원에 장면 이미지를 이어 붙이고(장면이 바뀌는 곳에서 이미지가 바뀜), 가사는 부르는 만큼 노란색으로
+                  차오르는 자막으로 넣습니다.
+                </p>
+              </section>
+            ) : null}
+            {finalVideo?.url ? (
+              <VideoReview
+                episodeId={episode.id}
+                url={finalVideo.url}
+                caption={`${Number(finalVideo.meta.seconds ?? 0).toFixed(1)}초 · ${formatDateTime(finalVideo.createdAt)} 합성`}
+                reviewing={episode.status === "video_review" && !busy}
+                note="휴대폰에서 가사 자막 타이밍·이미지·음량을 확인하고 승인하세요. 이미지를 바꾸려면 이미지 탭에서 고친 뒤 다시 합성하고, 가사 시각을 고치려면 이미지 탭 아래 '음원·가사 다시 고치기'를 누르세요."
+              />
+            ) : (
+              <Empty>이미지가 모두 준비되면 영상을 합성합니다(크레딧 없음). 이미지를 만들면 이어서 자동으로 합성합니다.</Empty>
+            )}
+          </>
         ) : (
           <Empty>{COMING[tab]}</Empty>
         )}
