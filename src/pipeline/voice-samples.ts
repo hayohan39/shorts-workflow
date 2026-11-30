@@ -5,10 +5,10 @@ import { googleCharsThisMonth } from "@/pipeline/steps/voice";
 import { GOOGLE_FREE_CHARS, VOICES, type Voice } from "@/pipeline/voices";
 
 // 목소리 미리 듣기: Google Chirp 3 HD 목소리마다 같은 한국어 문장을 읽은 샘플을 한 번 만들어 Blob 에 둔다.
-// 설정 화면 버튼 → Actions(voice-samples). 문장이 바뀌었거나 없는 목소리만 만든다(30개 × 약 60자, 무료 한도 안).
+// 설정 화면 버튼 → Actions(voice-samples). 문장이 바뀌었거나 없는 목소리만 만든다(30개 × 약 25자, 무료 한도 안).
+// 영어가 섞인 문장이라 한국어와 영어 발음을 함께 들어 볼 수 있다.
 
-export const SAMPLE_TEXT =
-  "안녕하세요. 오늘은 피부 건강에 좋은 습관 세 가지를 알려 드릴게요. 끝까지 보시면 분명 도움이 될 거예요.";
+export const SAMPLE_TEXT = "안녕하세요, 저는 chirp voice 입니다.";
 
 export interface VoiceSample {
   voiceId: string;
