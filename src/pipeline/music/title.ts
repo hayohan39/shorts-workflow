@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { guidanceLines } from "@/pipeline/music/guidance";
 import type { SendMessage } from "@/pipeline/script/generate";
 import { roundCost } from "@/pipeline/script/pricing";
 
@@ -17,12 +18,17 @@ export const SONG_TITLE_SYSTEM = `너는 유튜브 쇼츠 음악 채널 "하박"
 - title: 쇼츠 목록에서 눈이 멈추게, 유머 있고 재치 있게. 가사의 핵심 장면·말장난·반전을 살린다. ${SONG_TITLE_MAX}자 이내, 이모지는 0~1개, 따옴표·해시태그·"쇼츠" 같은 말은 넣지 않는다.
 - concept: 2~3문장. 곡의 분위기와 장르 느낌, 가사 속 이야기, 이미지로 보여 줄 장면(인물·장소·소품)을 구체적으로. ${SONG_CONCEPT_MAX}자 이내. 장면 이미지를 만들 때 이 글을 그대로 쓴다.
 - 가사에 없는 사실(실존 인물·브랜드·사건)을 지어내지 않는다. 가사에 실존 인물·브랜드가 나오면 일반적인 말로 바꿔 쓴다.
-- 파일 이름은 참고만 한다(자동으로 붙은 이름일 수 있다).`;
+- 파일 이름은 참고만 한다(자동으로 붙은 이름일 수 있다).
+- "채널 지침"·"이번 곡 제작 방향"이 있으면 따른다. 단 위의 길이·형식 규칙과 실존 인물·브랜드 규칙은 지킨다.`;
 
 export interface SongTitleRequest {
   lyrics: string;
   fileName: string;
   durationSeconds: number;
+  /** 채널 지침(채널 설정, 모든 곡 공통) */
+  guide?: string;
+  /** 이번 곡 제작 방향(가사 탭) */
+  direction?: string;
 }
 
 export interface SongTitle {
@@ -36,6 +42,7 @@ export function buildSongTitleMessage(request: SongTitleRequest): string {
   return [
     `파일 이름: ${request.fileName}`,
     `길이: ${Math.floor(request.durationSeconds / 60)}분 ${Math.round(request.durationSeconds % 60)}초`,
+    ...guidanceLines(request, { guide: "채널 지침", direction: "이번 곡 제작 방향" }),
     "",
     "가사:",
     request.lyrics.trim(),

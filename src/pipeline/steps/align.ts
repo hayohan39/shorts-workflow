@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { setEpisodeTitle, type Episode } from "@/pipeline/episodes";
 import { alignLyrics, parseLyrics, type Transcript } from "@/pipeline/music/lyrics";
+import { musicGuidance } from "@/pipeline/music/guidance";
 import { writeSongTitle } from "@/pipeline/music/title";
 import { getMusicTrack, saveLyricLines } from "@/pipeline/music/track";
 import { readAnthropicKey } from "@/pipeline/providers/anthropic";
@@ -100,7 +101,7 @@ async function nameSong(
   try {
     const send = deps.send ?? createSender(new Anthropic({ apiKey: readAnthropicKey() }));
     const model = (await getSettings()).scriptModel || DEFAULT_SCRIPT_MODEL;
-    const song = await writeSongTitle(track, { model, send });
+    const song = await writeSongTitle({ ...track, ...(await musicGuidance(episode)) }, { model, send });
     await setEpisodeTitle(episode.id, song.title, song.concept);
     console.log(`제목 짓기: ${song.model}, $${song.costUsd ?? "?"}`);
     return song.title;

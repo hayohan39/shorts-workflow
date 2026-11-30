@@ -31,6 +31,14 @@ describe("하박 제목·컨셉 짓기", () => {
     expect(SONG_TITLE_SYSTEM).toContain("유머 있고 재치 있게");
   });
 
+  it("채널 지침·이번 곡 제작 방향이 있으면 가사 앞에 넣는다(없으면 넣지 않는다)", () => {
+    const message = buildSongTitleMessage({ ...request, guide: "말장난 제목", direction: "겨울밤 분위기" });
+    expect(message).toContain("채널 지침:\n말장난 제목");
+    expect(message).toContain("이번 곡 제작 방향:\n겨울밤 분위기");
+    expect(message.indexOf("이번 곡 제작 방향")).toBeLessThan(message.indexOf("가사:"));
+    expect(buildSongTitleMessage({ ...request, guide: " ", direction: "" })).not.toContain("채널 지침");
+  });
+
   it("빈 값·너무 긴 제목을 고칠 것으로 돌려준다", () => {
     expect(checkSongTitle({ title: " ", concept: "x" })).toEqual(["title 이 비어 있습니다."]);
     expect(checkSongTitle({ title: "가".repeat(SONG_TITLE_MAX + 1), concept: "x" })[0]).toContain("이내로 줄이세요");

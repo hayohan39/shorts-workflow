@@ -33,7 +33,10 @@ describe("대본 방향", () => {
     expect(canEditDirection({ ...episode, status: "failed", step: "voice", stepState: "failed" })).toBe(false);
     expect(canEditDirection({ ...episode, status: "approved" })).toBe(false);
     expect(canEditDirection({ ...episode, step: "script", stepState: "running" })).toBe(false);
-    expect(canEditDirection({ ...episode, route: "music" })).toBe(false);
+    // 하박은 "제작 방향": 영상을 승인하기 전까지(도는 작업이 없을 때)
+    expect(canEditDirection({ ...episode, route: "music", status: "video_review" })).toBe(true);
+    expect(canEditDirection({ ...episode, route: "music", status: "ready" })).toBe(false);
+    expect(canEditDirection({ ...episode, route: "music", step: "align", stepState: "running" })).toBe(false);
   });
 });
 
@@ -80,7 +83,7 @@ describe.skipIf(!testDatabaseUrl)("대본 방향 (실제 DB)", () => {
     expect(prompt).toContain("차분하고 진지하게");
 
     await query("update episodes set status = 'approved' where id = $1", [episode.id]);
-    await expect(setScriptDirection(episode.id, "바꿈")).rejects.toThrow("승인하기 전에만");
+    await expect(setScriptDirection(episode.id, "바꿈")).rejects.toThrow("지금은 바꿀 수 없습니다");
     expect((await getEpisode(episode.id))?.scriptDirection).toBe("차분하고 진지하게");
   });
 });

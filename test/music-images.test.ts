@@ -120,6 +120,11 @@ describe("하박 이미지 프롬프트", () => {
     expect(message).toContain("Concept: 분식집 광고 랩");
     expect(message).toContain(`1. 10.0s-22.6s lyrics: ${lines[2].text} / ${lines[3].text}`);
     expect(buildImagePromptsMessage({ ...request, concept: " " })).toContain("Concept: (none");
+    // 채널 지침·이번 곡 제작 방향(한국어)이 있으면 함께 보낸다
+    const guided = buildImagePromptsMessage({ ...request, guide: "늘 같은 너구리 캐릭터", direction: "수채화" });
+    expect(guided).toContain("Channel guide:\n늘 같은 너구리 캐릭터");
+    expect(guided).toContain("Direction for this song:\n수채화");
+    expect(message).not.toContain("Channel guide");
   });
 
   it("장면 수·빈 값 검사, 최종 프롬프트는 장면 + 스타일 + 세로·글자 없음", () => {

@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { listAssets, saveAsset } from "@/pipeline/assets";
 import { monthlyCredits } from "@/pipeline/credits";
 import type { Episode } from "@/pipeline/episodes";
+import { musicGuidance } from "@/pipeline/music/guidance";
 import { fullPrompt, writeImagePrompts } from "@/pipeline/music/image-prompts";
 import { musicSegment } from "@/pipeline/music/rules";
 import { planSections, sceneCount, sceneImages, type ImagePlan, type MusicScene } from "@/pipeline/music/scenes";
@@ -62,7 +63,7 @@ export async function runMusicImagesStep(
     const model = settings.scriptModel || DEFAULT_SCRIPT_MODEL;
     await progress(`장면 ${sections.length}개로 나누고 이미지 프롬프트 쓰는 중 (${model})`);
     const written = await writeImagePrompts(
-      { title: episode.topic, concept: episode.outline, scenes: sections },
+      { title: episode.topic, concept: episode.outline, scenes: sections, ...(await musicGuidance(episode)) },
       { model, send: deps.send },
     );
     const versions = assets.map((asset) => Number(asset.meta.planVersion)).filter(Number.isFinite);

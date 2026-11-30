@@ -293,9 +293,13 @@ function checkDirection(input: string): string {
   return direction;
 }
 
-/** 대본 방향을 고칠 수 있는 상태: 대본 승인 전(대기·검토 중·대본 생성 실패)이고 도는 작업이 없을 때. 다음 대본 생성부터 쓴다. */
+/**
+ * 대본 방향을 고칠 수 있는 상태: 대본 승인 전(대기·검토 중·대본 생성 실패)이고 도는 작업이 없을 때. 다음 대본 생성부터 쓴다.
+ * 하박(음악형)은 "제작 방향": 영상을 승인하기 전까지. 다음 제목 짓기·이미지 구성부터 쓴다.
+ */
 export function canEditDirection(episode: Pick<Episode, "route" | "status" | "step" | "stepState">): boolean {
-  if (episode.route === "music" || episode.stepState === "pending" || episode.stepState === "running") return false;
+  if (episode.stepState === "pending" || episode.stepState === "running") return false;
+  if (episode.route === "music") return episode.status !== "ready" && episode.status !== "uploaded";
   return (
     episode.status === "queued" ||
     episode.status === "script_review" ||
@@ -307,11 +311,12 @@ export async function setScriptDirection(id: number, input: string): Promise<voi
   const direction = checkDirection(input);
   const rows = await query<{ id: number }>(
     `update episodes set script_direction = $2, updated_at = now()
-      where id = $1 and route <> 'music' and (step_state is null or step_state not in ('pending', 'running'))
-        and (status in ('queued', 'script_review') or (status = 'failed' and step = 'script')) returning id`,
+      where id = $1 and (step_state is null or step_state not in ('pending', 'running'))
+        and (case when route = 'music' then status not in ('ready', 'uploaded')
+                  else status in ('queued', 'script_review') or (status = 'failed' and step = 'script') end) returning id`,
     [id, direction],
   );
-  if (!rows.length) throw new RangeError("대본을 승인하기 전에만 바꿀 수 있습니다.");
+  if (!rows.length) throw new RangeError("지금은 바꿀 수 없습니다(진행 중인 단계가 있거나 이미 승인했습니다).");
 }
 
 /**

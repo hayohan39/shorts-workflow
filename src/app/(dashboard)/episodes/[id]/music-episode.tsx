@@ -5,7 +5,7 @@ import { WorkflowTabs } from "@/components/workflow-steps";
 import { formatClock, formatDateTime, formatElapsed, kstInputValue } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
 import { channelLabel, type Channel } from "@/pipeline/channels";
-import { latestUpload, SCHEDULE_MIN_LEAD_MS, type Episode } from "@/pipeline/episodes";
+import { canEditDirection, latestUpload, SCHEDULE_MIN_LEAD_MS, type Episode } from "@/pipeline/episodes";
 import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { isStale, runnableStep } from "@/pipeline/trigger";
 import { listAssets } from "@/pipeline/assets";
@@ -17,6 +17,7 @@ import { musicUploadFields, musicUploadText } from "@/pipeline/music/upload";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
 import { isStage, ROUTE_ICONS, ROUTE_LABELS, ROUTE_STAGES, stageLabel, workflow, type Stage } from "@/pipeline/workflow";
 import { AutoUpload } from "./auto-upload";
+import { DirectionForm } from "./direction-form";
 import { ConfirmLyricsButton } from "./image-forms";
 import { LyricsEditor, LyricsForm } from "./lyrics-forms";
 import { MusicImagesPanel } from "./music-images";
@@ -190,6 +191,18 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
                     editable={editable}
                   />
                 </section>
+              ) : null}
+              {canEditDirection(episode) ? (
+                <section className="stack">
+                  <DirectionForm
+                    episodeId={episode.id}
+                    direction={episode.scriptDirection}
+                    music
+                    note="저장하면 다음 가사 맞추기(제목·컨셉 짓기)와 다음 이미지 구성부터 들어갑니다. 이미 만든 이미지 구성에 반영하려면 이미지 탭의 '구성 다시 짜기'를 누르세요."
+                  />
+                </section>
+              ) : episode.scriptDirection ? (
+                <p className="muted small prewrap">제작 방향: {episode.scriptDirection}</p>
               ) : null}
               <section className="stack">
                 {editable || !track.lyrics ? (
