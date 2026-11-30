@@ -47,7 +47,11 @@ function EntryHead({ entry }: { entry: QueueEntry }) {
         {entry.category ? <span className="badge">{entry.category}</span> : null}
       </div>
       <p className="muted small queue-meta">
-        {entry.seconds ? `${entry.seconds.toFixed(1)}초` : `${episode.targetSeconds}초 목표`}
+        {entry.seconds
+          ? `${entry.seconds.toFixed(1)}초`
+          : episode.targetSeconds === null
+            ? "길이 자동"
+            : `${episode.targetSeconds}초 목표`}
         {isBusy(episode) && episode.step
           ? ` · ⏳ ${STEP_LABELS[episode.step]} 중${episode.stepProgress ? ` (${episode.stepProgress})` : ""}`
           : ""}

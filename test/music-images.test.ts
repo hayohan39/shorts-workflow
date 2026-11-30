@@ -47,8 +47,8 @@ function fakeSend(responses: Message[]) {
 }
 
 describe("하박 장면 나누기", () => {
-  it("25초 이하 2장, 1분 이하 3장, 그보다 길면 약 20초마다 1장(최대 8장)", () => {
-    expect([15, 20, 25, 30, 55, 60, 61, 90, 120, 180].map(sceneCount)).toEqual([2, 2, 2, 3, 3, 3, 4, 5, 6, 8]);
+  it("음원 15초마다 1장(올림), 최소 2장, 최대 12장", () => {
+    expect([10, 15, 16, 30, 31, 45, 60, 61, 120, 180].map(sceneCount)).toEqual([2, 2, 2, 2, 3, 3, 4, 5, 8, 12]);
   });
 
   it("고르게 나눈 시각에 가장 가까운 가사 줄 시작에서 나누고, 장면마다 부르는 가사를 붙인다", () => {
@@ -56,7 +56,7 @@ describe("하박 장면 나누기", () => {
       { no: 1, start: 10, end: 22.56, lyrics: [lines[2].text, lines[3].text] },
       { no: 2, start: 22.56, end: 30, lyrics: [lines[4].text, lines[5].text] },
     ]);
-    const three = planSections(lines, { start: 0, end: 30 });
+    const three = planSections(lines, { start: 0, end: 30 }, 3);
     expect(three.map((s) => [s.start, s.end])).toEqual([
       [0, 7.49],
       [7.49, 22.56],

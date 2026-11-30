@@ -13,7 +13,8 @@ export function NewEpisodeForm({
   startsRun,
 }: {
   channel: string;
-  defaultSeconds: number;
+  /** null = 자동 */
+  defaultSeconds: number | null;
   topicMax: number;
   outlineMax: number;
   startsRun: boolean;
@@ -38,7 +39,7 @@ export function NewEpisodeForm({
       </label>
       <DirectionField defaultValue={state.direction} />
       <LengthSelect
-        defaultValue={state.targetSeconds ?? defaultSeconds}
+        defaultValue={state.targetSeconds !== undefined ? state.targetSeconds : defaultSeconds}
         hint="길수록 장면이 늘어 장면 크레딧이 늘어납니다. 완성 영상은 1분을 넘지 않게 합성 때 다시 확인합니다."
       />
       {state.error ? <p className="error">{state.error}</p> : null}

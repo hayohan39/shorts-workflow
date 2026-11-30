@@ -9,8 +9,8 @@ export interface Channel {
   emoji: string;
   /** 제작 방식(생성형 = ai, 편집형 = clips). 채널 특성이라 화면에서 바꾸지 않는다. 새 에피소드의 기본값이다. */
   route: Route;
-  /** 새 에피소드의 기본 영상 길이(초). */
-  defaultSeconds: number;
+  /** 새 에피소드의 기본 영상 길이(초). null 이면 자동(주제에 맞게). 음악형은 쓰지 않는다(음원 길이). */
+  defaultSeconds: number | null;
   /** 자동 추천(매일 실행에서 주기마다). 돈이 드는 자동 실행이라 기본 꺼짐. */
   ideasAuto: boolean;
   /** 자동 추천 주기(일). */
@@ -30,7 +30,7 @@ interface ChannelRow {
   name: string;
   emoji: string;
   route: Route;
-  default_seconds: number;
+  default_seconds: number | null;
   ideas_auto: boolean;
   ideas_every_days: number;
   youtube_channel_id: string | null;
@@ -83,7 +83,7 @@ export async function updateChannel(
   input: {
     name: string;
     emoji: string;
-    defaultSeconds: number;
+    defaultSeconds: number | null;
     youtubeChannelId: string;
     descriptionFooter: string;
     videoNotice: string;
@@ -97,7 +97,9 @@ export async function updateChannel(
   if (!name) throw new RangeError("채널 이름을 입력하세요.");
   if (name.length > CHANNEL_NAME_MAX) throw new RangeError(`채널 이름은 ${CHANNEL_NAME_MAX}자 이내로 입력하세요.`);
   if ([...emoji].length > 8) throw new RangeError("아이콘은 이모지 하나만 넣으세요.");
-  if (!isTargetSeconds(input.defaultSeconds)) throw new RangeError(`기본 길이는 ${TARGET_SECONDS.join("·")}초 중에서 고르세요.`);
+  if (input.defaultSeconds !== null && !isTargetSeconds(input.defaultSeconds)) {
+    throw new RangeError(`기본 길이는 자동 또는 ${TARGET_SECONDS.join("·")}초 중에서 고르세요.`);
+  }
   if (descriptionFooter.length > DESCRIPTION_FOOTER_MAX)
     throw new RangeError(`설명란 끝 문구는 ${DESCRIPTION_FOOTER_MAX}자 이내로 입력하세요.`);
   if (videoNotice.length > VIDEO_NOTICE_MAX) throw new RangeError(`영상 고지 문구는 ${VIDEO_NOTICE_MAX}자 이내로 입력하세요.`);

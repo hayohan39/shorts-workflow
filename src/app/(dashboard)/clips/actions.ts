@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { createDispatcher, createWorkflowDispatcher, dispatchAvailability } from "@/lib/github";
 import { fillSceneWithClip, removeSceneClip } from "@/pipeline/clips/episode";
-import { pickCount, savePicks } from "@/pipeline/clips/picks";
+import { pickRange, savePicks } from "@/pipeline/clips/picks";
+import { parseTargetSeconds } from "@/pipeline/script/schema";
 import { getChannel } from "@/pipeline/channels";
 import { createEpisode, getEpisode, setOutline, setScriptDirection } from "@/pipeline/episodes";
 import { TransitionError } from "@/pipeline/status";
@@ -168,14 +169,14 @@ export async function removeSceneClipAction(_prev: ClipActionState, formData: Fo
 
 // ── 편집형(clips 길) ─────────────────────────────────────────
 
-export type ClipsEpisodeState = { error?: string; topic?: string; related?: string; targetSeconds?: number };
+export type ClipsEpisodeState = { error?: string; topic?: string; related?: string; targetSeconds?: number | null };
 
 /** 편집형: 에피소드를 만들고 주제·연관 단어로 무료 영상을 찾는다(Claude Haiku 키워드 1회, 누르는 것이 확인). */
 export async function createClipsEpisodeAction(_prev: ClipsEpisodeState, formData: FormData): Promise<ClipsEpisodeState> {
   await requireSession();
   const topic = String(formData.get("topic") ?? "");
   const related = String(formData.get("related") ?? "");
-  const targetSeconds = Number(formData.get("targetSeconds"));
+  const targetSeconds = parseTargetSeconds(formData.get("targetSeconds"));
   // 에피소드를 만들기 전에 수집 쪽 길이 제한을 먼저 본다(에피소드만 남지 않게).
   const kept = { topic, related, targetSeconds };
   if (topic.trim().length > TOPIC_MAX) return { error: `주제는 ${TOPIC_MAX}자 이내로 입력하세요.`, ...kept };
@@ -200,7 +201,13 @@ export async function createClipsEpisodeAction(_prev: ClipsEpisodeState, formDat
   redirect(`/episodes/${episodeId}`);
 }
 
-export type PickState = { error?: string; concept?: string; outline?: string; direction?: string; scenes?: Record<string, string> };
+export type PickState = {
+  error?: string;
+  concept?: string;
+  outline?: string;
+  direction?: string;
+  scenes?: Record<string, string>;
+};
 
 /**
  * 소재 찾기 결과에서 장면마다 쓸 클립을 고르고 컨셉·목차를 적는다.
@@ -214,7 +221,7 @@ export async function pickClipsAction(_prev: PickState, formData: FormData): Pro
   const direction = String(formData.get("direction") ?? "");
   const episode = id ? await getEpisode(id) : null;
   if (!episode) return { error: "쇼츠를 찾을 수 없습니다." };
-  const count = pickCount(episode);
+  const { min, max } = pickRange(episode);
   const scenes: Record<string, string> = {};
   const order: number[] = [];
   for (const [key, value] of formData.entries()) {
@@ -222,13 +229,15 @@ export async function pickClipsAction(_prev: PickState, formData: FormData): Pro
     scenes[key] = String(value);
     const sceneNo = Number(value);
     const clipId = positiveId(key.slice("scene-".length));
-    if (!clipId || !Number.isInteger(sceneNo) || sceneNo < 1 || sceneNo > count) return { error: "잘못된 요청입니다." };
+    if (!clipId || !Number.isInteger(sceneNo) || sceneNo < 1 || sceneNo > max) return { error: "잘못된 요청입니다." };
     if (order[sceneNo - 1]) return { error: `장면 ${sceneNo}에 클립이 두 개 골라졌습니다.`, concept, outline, direction, scenes };
     order[sceneNo - 1] = clipId;
   }
   const kept = { concept, outline, direction, scenes };
+  // 1번부터 차례로 채운다(자동 길이면 min~max 개 중 고른 만큼).
+  const count = Math.max(order.length, min);
   const missing = Array.from({ length: count }, (_, i) => i + 1).filter((no) => !order[no - 1]);
-  if (missing.length) return { error: `장면 ${missing.join(", ")}에 쓸 클립을 고르세요.`, ...kept };
+  if (missing.length) return { error: `장면 ${missing.join(", ")}에 쓸 클립을 고르세요(1번부터 차례로).`, ...kept };
   if (!concept && !outline) return { error: "영상 컨셉이나 목차를 적어 주세요.", ...kept };
 
   const availability = dispatchAvailability();

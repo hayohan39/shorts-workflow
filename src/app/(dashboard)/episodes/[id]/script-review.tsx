@@ -1,6 +1,6 @@
 import { scriptCost, type Script } from "@/pipeline/scripts";
 import { formatUsd } from "@/pipeline/script/pricing";
-import { countChars, RULES, type EvidenceLevel, type LengthRules } from "@/pipeline/script/schema";
+import { countChars, narrationRangeLabel, RULES, type EvidenceLevel, type LengthRules } from "@/pipeline/script/schema";
 import { ScriptActions, ScriptEditForm } from "./script-forms";
 
 const EVIDENCE_LABELS: Record<EvidenceLevel, string> = {
@@ -54,7 +54,7 @@ export function ScriptReview({ script, rules, reviewing }: { script: Script; rul
 
       <h3>내레이션</h3>
       <p className={lengthOk ? "muted small" : "warn small"}>
-        공백 제외 {length}자 ({rules.seconds}초 기준 {rules.narrationMin}~{rules.narrationMax}자)
+        공백 제외 {length}자 ({narrationRangeLabel(rules)})
       </p>
       <ol className="scenes">
         {script.scenes.map((scene) => (

@@ -21,7 +21,7 @@ import {
   setUploadPlan,
   setVoiceSelection,
 } from "@/pipeline/episodes";
-import { lengthRules } from "@/pipeline/script/schema";
+import { lengthRules, parseTargetSeconds } from "@/pipeline/script/schema";
 import { latestScript, NOTE_MAX, saveEditedScript, setReviewerNote } from "@/pipeline/scripts";
 import { failProbe, requestProbe } from "@/pipeline/probe";
 import { updateSettings } from "@/pipeline/settings";
@@ -36,7 +36,13 @@ export async function logoutAction(): Promise<void> {
   redirect("/login");
 }
 
-export type NewEpisodeState = { error?: string; topic?: string; outline?: string; direction?: string; targetSeconds?: number };
+export type NewEpisodeState = {
+  error?: string;
+  topic?: string;
+  outline?: string;
+  direction?: string;
+  targetSeconds?: number | null;
+};
 
 /** 새 에피소드를 만들고 바로 대본 생성을 시작한다(프로덕션에서만). */
 export async function createEpisodeAction(_prev: NewEpisodeState, formData: FormData): Promise<NewEpisodeState> {
@@ -44,7 +50,7 @@ export async function createEpisodeAction(_prev: NewEpisodeState, formData: Form
   const topic = String(formData.get("topic") ?? "");
   const outline = String(formData.get("outline") ?? "");
   const direction = String(formData.get("direction") ?? "");
-  const targetSeconds = Number(formData.get("targetSeconds"));
+  const targetSeconds = parseTargetSeconds(formData.get("targetSeconds"));
   const kept = { topic, outline, direction, targetSeconds };
   const channel = await getChannel(String(formData.get("channel") ?? ""));
   if (!channel) return { error: "채널을 찾을 수 없습니다.", ...kept };

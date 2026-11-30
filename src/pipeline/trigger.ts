@@ -1,6 +1,6 @@
 import type { Dispatcher } from "@/lib/github";
 import { failStep, getEpisode, requestStep, type Episode } from "@/pipeline/episodes";
-import { listPicks, pickCount } from "@/pipeline/clips/picks";
+import { listPicks, pickCountOk, pickRangeLabel } from "@/pipeline/clips/picks";
 import { parseLyrics } from "@/pipeline/music/lyrics";
 import { getMusicTrack } from "@/pipeline/music/track";
 import { isBusy, STEP_LABELS, TransitionError, type Status, type Step } from "@/pipeline/status";
@@ -68,8 +68,8 @@ export async function triggerStep(id: number, step: Step, dispatch: Dispatcher, 
   }
   if (current.route === "clips") {
     if (step === "render") throw new TransitionError("이 쇼츠는 고른 클립으로 장면을 채웁니다(장면 생성 없음).");
-    if (step === "script" && (await listPicks(id)).length !== pickCount(current)) {
-      throw new TransitionError(`장면에 쓸 클립 ${pickCount(current)}개를 먼저 고르세요.`);
+    if (step === "script" && !pickCountOk(current, (await listPicks(id)).length)) {
+      throw new TransitionError(`장면에 쓸 클립 ${pickRangeLabel(current)}를 먼저 고르세요.`);
     }
   }
   if (isStale(current, now) && current.step) {

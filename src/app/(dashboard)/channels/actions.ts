@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { parseTargetSeconds } from "@/pipeline/script/schema";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { createDispatcher, createWorkflowDispatcher, dispatchAvailability } from "@/lib/github";
@@ -22,7 +23,7 @@ export async function updateChannelAction(_prev: ChannelSettingsState, formData:
     await updateChannel(String(formData.get("slug") ?? ""), {
       name: String(formData.get("name") ?? ""),
       emoji: String(formData.get("emoji") ?? ""),
-      defaultSeconds: Number(formData.get("defaultSeconds")),
+      defaultSeconds: parseTargetSeconds(formData.get("defaultSeconds")),
       youtubeChannelId: String(formData.get("youtubeChannelId") ?? ""),
       descriptionFooter: String(formData.get("descriptionFooter") ?? ""),
       videoNotice: String(formData.get("videoNotice") ?? ""),
@@ -116,7 +117,7 @@ export async function createFromIdeaAction(_prev: IdeaActionState, formData: For
             outline: `훅: ${idea.hook}\n${outline.trim()}`,
             route: "ai",
             channel: idea.channel,
-            targetSeconds: Number(formData.get("targetSeconds")),
+            targetSeconds: parseTargetSeconds(formData.get("targetSeconds")),
             scriptDirection,
           })
         ).id;

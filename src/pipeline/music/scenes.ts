@@ -26,12 +26,12 @@ export interface ImagePlan {
   costUsd: number | null;
 }
 
-/** 장면 수: 25초 이하 2장, 1분 이하 3장, 그보다 길면 약 20초마다 1장(최대 8장, 3분 곡 약 184크레딧). */
-export const MAX_SCENES = 8;
+/** 장면 수: 음원 15초마다 1장(올림), 최소 2장, 최대 12장(3분 곡 12장 약 276크레딧, 버튼에 표시). */
+export const SECONDS_PER_SCENE = 15;
+export const MIN_SCENES = 2;
+export const MAX_SCENES = 12;
 export function sceneCount(seconds: number): number {
-  if (seconds <= 25) return 2;
-  if (seconds <= 60) return 3;
-  return Math.min(MAX_SCENES, Math.ceil(seconds / 20));
+  return Math.min(MAX_SCENES, Math.max(MIN_SCENES, Math.ceil(seconds / SECONDS_PER_SCENE)));
 }
 
 const round = (seconds: number) => Math.round(seconds * 100) / 100;

@@ -34,7 +34,8 @@ describe.skipIf(!testDatabaseUrl)("채널 (실제 DB)", () => {
       { slug: "music", route: "music", youtubeTokenSecret: "YOUTUBE_REFRESH_TOKEN_MUSIC", youtubeChannelId: null },
     ]);
     expect(channels.map(channelLabel)).toEqual(["🦝 피부건강 라쿤씨", "🐦 새새 열매", "🎤 하박"]);
-    expect(channels.map((channel) => channel.defaultSeconds)).toEqual([30, 30, 30]);
+    // 대본 쇼츠 채널은 길이 자동(null), 하박은 음원 길이를 써서 쓰지 않는 값 그대로
+    expect(channels.map((channel) => channel.defaultSeconds)).toEqual([null, null, 30]);
     expect(await createEpisode({ topic: "기본 채널", outline: "" })).toMatchObject({ channel: "raccoon", targetSeconds: 35 });
     expect((await createEpisode({ topic: "30초", outline: "", targetSeconds: 30 })).targetSeconds).toBe(30);
     await expect(createEpisode({ topic: "1분", outline: "", targetSeconds: 60 })).rejects.toThrow("영상 길이는");
@@ -42,11 +43,18 @@ describe.skipIf(!testDatabaseUrl)("채널 (실제 DB)", () => {
 
   it("채널 설정: 이름·아이콘·기본 길이·유튜브 채널 ID 를 바꾸고(제작 방식은 그대로), 잘못된 값은 이유와 함께 거절한다", async () => {
     const { updateChannel, getChannel } = await import("@/pipeline/channels");
-    const base = { name: "새새 열매", emoji: "🐦", defaultSeconds: 30, youtubeChannelId: "", descriptionFooter: "", videoNotice: "" };
+    const base = {
+      name: "새새 열매",
+      emoji: "🐦",
+      defaultSeconds: 30,
+      youtubeChannelId: "",
+      descriptionFooter: "",
+      videoNotice: "",
+    };
     await expect(updateChannel("saesae", { ...base, name: "  " })).rejects.toThrow("채널 이름을 입력하세요");
     await expect(updateChannel("saesae", { ...base, youtubeChannelId: "my-channel" })).rejects.toThrow("UC 로 시작하는 24자");
     await expect(updateChannel("saesae", { ...base, defaultSeconds: 60 })).rejects.toThrow(
-      "기본 길이는 20·25·30·35·40·45·50·55초 중에서",
+      "기본 길이는 자동 또는 20·25·30·35·40·45·50·55초 중에서",
     );
     await expect(updateChannel("nope", base)).rejects.toThrow("채널을 찾을 수 없습니다");
 

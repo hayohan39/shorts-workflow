@@ -12,7 +12,8 @@ export function ClipsEpisodeForm({
   startsRun,
 }: {
   channel: string;
-  defaultSeconds: number;
+  /** null = 자동 */
+  defaultSeconds: number | null;
   maxLength: number;
   startsRun: boolean;
 }) {
@@ -35,7 +36,7 @@ export function ClipsEpisodeForm({
         <small className="muted">화면에 나왔으면 하는 것들을 쉼표로 적어 주세요. 영어 검색어로 바꿔 찾습니다.</small>
       </label>
       <LengthSelect
-        defaultValue={state.targetSeconds ?? defaultSeconds}
+        defaultValue={state.targetSeconds !== undefined ? state.targetSeconds : defaultSeconds}
         hint="길이에 맞는 수만큼 장면 클립을 고릅니다. 완성 영상은 1분을 넘지 않게 합성 때 다시 확인합니다."
       />
       {state.error ? <p className="error">{state.error}</p> : null}

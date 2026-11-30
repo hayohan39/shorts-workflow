@@ -75,37 +75,70 @@ export function isTargetSeconds(value: unknown): value is (typeof TARGET_SECONDS
   return TARGET_SECONDS.includes(value as (typeof TARGET_SECONDS)[number]);
 }
 
-/** 목표 길이에서 나오는 대본 분량: 장면 수(영상·이미지), 내레이션 글자 수. */
+/** 화면에서 받은 길이: 빈 값이면 자동(null), 아니면 숫자(검사는 저장하는 쪽에서). */
+export function parseTargetSeconds(value: FormDataEntryValue | null): number | null {
+  const text = String(value ?? "").trim();
+  return text === "" || text === "auto" ? null : Number(text);
+}
+
+/** 길이 자동일 때 장면 수 범위(장면 약 8.5초에 하나, 1분 미만이면 최대 7개). */
+export const AUTO_MIN_SCENES = 4;
+export const AUTO_MAX_SCENES = 7;
+/** 길이 자동일 때 프롬프트에 주는 가이드(강제하지 않음): 핵심만, 보통 30~45초. */
+export const AUTO_GUIDE_SECONDS = [30, 45] as const;
+/** 길이 자동일 때 이보다 짧으면 경고만(약 15초). */
+const AUTO_NARRATION_MIN = 60;
+
+/**
+ * 대본 분량: 장면 수 범위, 내레이션 글자 수.
+ * seconds 가 null 이면 자동: 주제·컨셉에 맞게 Claude 가 길이와 장면 수(4~7)를 정하고, 지킬 것은 1분 미만 하나.
+ */
 export interface LengthRules {
-  seconds: number;
-  scenes: number;
-  videoScenes: number;
-  imageScenes: number;
+  seconds: number | null;
+  minScenes: number;
+  maxScenes: number;
   narrationMin: number;
   narrationMax: number;
 }
 
+/** 장면 수에 따른 AI 영상 장면 수: 절반(올림), 최대 3개(크레딧이 큰 쪽). 나머지는 AI 이미지. */
+export function videoScenesFor(scenes: number): number {
+  return Math.min(3, Math.ceil(scenes / 2));
+}
+
+const narrationFor = (seconds: number) => Math.floor((seconds - TAIL_SECONDS) * CHARS_PER_SECOND);
+
 /**
- * 장면은 약 8.5초에 하나(최소 4개), AI 영상 장면은 절반까지 최대 3개(크레딧이 큰 쪽).
- * 내레이션은 (길이 − 끝 여유) × 읽는 속도가 상한, 그 85% 가 하한.
+ * 고정 길이: 장면은 약 8.5초에 하나(최소 4개), 내레이션은 (길이 − 끝 여유) × 읽는 속도가 상한, 그 85% 가 하한.
+ * 자동(null): 장면 4~7개, 내레이션은 1분 미만 상한만. options.scenes 를 주면(편집형: 고른 클립 수) 장면 수를 그 수로 고정한다.
  */
-export function lengthRules(seconds: number): LengthRules {
-  const scenes = Math.max(4, Math.round(seconds / 8.5));
-  const videoScenes = Math.min(3, Math.ceil(scenes / 2));
-  const narrationMax = Math.floor((seconds - TAIL_SECONDS) * CHARS_PER_SECOND);
-  return {
-    seconds,
-    scenes,
-    videoScenes,
-    imageScenes: scenes - videoScenes,
-    narrationMin: Math.round(narrationMax * 0.85),
-    narrationMax,
-  };
+export function lengthRules(seconds: number | null, options: { scenes?: number } = {}): LengthRules {
+  if (seconds === null) {
+    return {
+      seconds: null,
+      minScenes: options.scenes ?? AUTO_MIN_SCENES,
+      maxScenes: options.scenes ?? AUTO_MAX_SCENES,
+      narrationMin: AUTO_NARRATION_MIN,
+      narrationMax: NARRATION_HARD_MAX,
+    };
+  }
+  const scenes = options.scenes ?? Math.max(4, Math.round(seconds / 8.5));
+  const narrationMax = narrationFor(seconds);
+  return { seconds, minScenes: scenes, maxScenes: scenes, narrationMin: Math.round(narrationMax * 0.85), narrationMax };
+}
+
+/** "35초" 또는 "자동". */
+export function lengthLabel(seconds: number | null): string {
+  return seconds === null ? "길이 자동" : `${seconds}초`;
+}
+
+/** 장면 수 "5개" 또는 "4~7개". */
+export function sceneRangeLabel(rules: Pick<LengthRules, "minScenes" | "maxScenes">): string {
+  return rules.minScenes === rules.maxScenes ? `${rules.minScenes}개` : `${rules.minScenes}~${rules.maxScenes}개`;
 }
 
 /** 이 글자 수를 넘으면 완성 영상이 60초를 넘을 수 있다(저장을 막는다). */
 export const NARRATION_HARD_MAX = Math.floor((MAX_VIDEO_SECONDS - TAIL_SECONDS) * CHARS_PER_SECOND);
-
 
 /** submit_script 도구의 입력 스키마 (strict: 모든 객체에 additionalProperties: false). */
 export const SUBMISSION_SCHEMA = {
@@ -204,9 +237,7 @@ export function toDraft(submission: ScriptSubmission, descriptionFooter = ""): S
       narration: compact(scene.narration),
       prompt: compact(scene.prompt),
     }));
-  const tags = ["#shorts", ...submission.tags.map(normalizeTag)].filter(
-    (tag, index, all) => tag && all.indexOf(tag) === index,
-  );
+  const tags = ["#shorts", ...submission.tags.map(normalizeTag)].filter((tag, index, all) => tag && all.indexOf(tag) === index);
   return {
     research,
     scenes,
@@ -228,13 +259,20 @@ export function validateScript(draft: ScriptDraft, rules: LengthRules): { errors
   const warnings: Problem[] = [];
   const { scenes } = draft;
 
-  if (scenes.length !== rules.scenes) {
-    errors.push({ field: "scenes", message: `${rules.seconds}초 영상은 장면이 정확히 ${rules.scenes}개여야 합니다(현재 ${scenes.length}개).` });
+  if (scenes.length < rules.minScenes || scenes.length > rules.maxScenes) {
+    errors.push({
+      field: "scenes",
+      message: `${lengthLabel(rules.seconds)} 영상은 장면이 ${rules.minScenes === rules.maxScenes ? "정확히 " : ""}${sceneRangeLabel(rules)}여야 합니다(현재 ${scenes.length}개).`,
+    });
   }
   const videos = scenes.filter((scene) => scene.kind === "video").length;
   const images = scenes.filter((scene) => scene.kind === "image").length;
-  if (videos !== rules.videoScenes || images !== rules.imageScenes) {
-    errors.push({ field: "scenes", message: `영상 ${rules.videoScenes}개 + 이미지 ${rules.imageScenes}개여야 합니다(현재 영상 ${videos}, 이미지 ${images}).` });
+  const wantVideos = videoScenesFor(scenes.length);
+  if (videos !== wantVideos || images !== scenes.length - wantVideos) {
+    errors.push({
+      field: "scenes",
+      message: `장면 ${scenes.length}개면 영상 ${wantVideos}개 + 이미지 ${scenes.length - wantVideos}개여야 합니다(현재 영상 ${videos}, 이미지 ${images}).`,
+    });
   }
   if (scenes[0] && scenes[0].kind !== "video") {
     errors.push({ field: "scenes", message: "1번 장면(훅)은 영상이어야 합니다." });
@@ -255,10 +293,7 @@ export function validateScript(draft: ScriptDraft, rules: LengthRules): { errors
       message: `내레이션이 공백 제외 ${length}자라 영상이 1분을 넘습니다(${NARRATION_HARD_MAX}자 이하, 이 편 기준 ${rules.narrationMax}자 이하).`,
     });
   } else if (length < rules.narrationMin || length > rules.narrationMax) {
-    warnings.push({
-      field: "narration",
-      message: `내레이션 ${length}자 (${rules.seconds}초 기준 ${rules.narrationMin}~${rules.narrationMax}자, 공백 제외)`,
-    });
+    warnings.push({ field: "narration", message: `내레이션 ${length}자 (${narrationRangeLabel(rules)}, 공백 제외)` });
   }
   if (scenes[0] && !/[?？]\s*$/.test(scenes[0].narration)) {
     warnings.push({ field: "scenes.1", message: "첫 장면이 질문형 훅이 아닙니다." });
@@ -273,4 +308,11 @@ export function validateScript(draft: ScriptDraft, rules: LengthRules): { errors
     warnings.push({ field: "research", message: "출처 링크가 하나도 없습니다(설명란 출처 필수)." });
   }
   return { errors, warnings };
+}
+
+/** 내레이션 글자 수 기준 설명: "35초 기준 128~151자" 또는 "자동: 1분 미만 260자 이하". */
+export function narrationRangeLabel(rules: LengthRules): string {
+  return rules.seconds === null
+    ? `자동: 1분 미만 ${rules.narrationMax}자 이하`
+    : `${rules.seconds}초 기준 ${rules.narrationMin}~${rules.narrationMax}자`;
 }
