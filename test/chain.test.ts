@@ -54,15 +54,22 @@ describe.skipIf(!testDatabaseUrl)("같은 실행에서 이어 갈 단계 (실제
       { text: "둘째 줄", start: 4, end: 6, source: "matched" },
     ]);
 
+    const { takeAutoMake } = await import("@/pipeline/chain");
     // 그냥 "자동 맞추기" 는 맞추기에서 멈춘다
+    expect(await takeAutoMake("align", episode.id)).toBe(false);
     expect(await nextChainedStep("align", (await getEpisode(episode.id))!)).toBeNull();
     expect((await getEpisode(episode.id))!.status).toBe("queued");
 
+    // 자동 만들기: 실행이 시작할 때 표시를 읽고 바로 끈다 → 맞추기가 끝나면 가사 확정 → 이미지
     await setAutoMake(episode.id, true);
-    expect(await nextChainedStep("align", (await getEpisode(episode.id))!)).toBe("render");
-    expect((await getEpisode(episode.id))!.status).toBe("approved");
+    expect(await takeAutoMake("render", episode.id)).toBe(false);
+    const auto = await takeAutoMake("align", episode.id);
+    expect(auto).toBe(true);
     expect((await getMusicTrack(episode.id))!.autoMake).toBe(false);
-    // 다시 맞춰도 또 이어 가지 않는다
-    expect(await nextChainedStep("align", (await getEpisode(episode.id))!)).toBeNull();
+    expect(await nextChainedStep("align", (await getEpisode(episode.id))!, { auto })).toBe("render");
+    expect((await getEpisode(episode.id))!.status).toBe("approved");
+
+    // 맞추기가 실패해 "다시 시도" 하는 실행은 표시가 이미 꺼져 있어 이어 가지 않는다(크레딧이 몰래 나가지 않게)
+    expect(await takeAutoMake("align", episode.id)).toBe(false);
   });
 });

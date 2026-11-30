@@ -47,7 +47,7 @@ import { listClaudeModels, readAnthropicKey } from "@/pipeline/providers/anthrop
 import { createBlobPut, readBlobToken } from "@/pipeline/providers/blob";
 import { createSynthesizer, readGoogleTtsKey } from "@/pipeline/providers/google-tts";
 import { createManyMotionsClient, readManyMotionsKey } from "@/pipeline/providers/manymotions";
-import { nextChainedStep } from "@/pipeline/chain";
+import { nextChainedStep, takeAutoMake } from "@/pipeline/chain";
 import { runStep, type RunResult } from "@/pipeline/runner";
 import { isStep, STATUS_LABELS, STEP_LABELS, TransitionError, type Step } from "@/pipeline/status";
 import { handlers } from "@/pipeline/steps";
@@ -286,13 +286,16 @@ async function main(argv: string[]): Promise<number> {
   if (command === "run") {
     try {
       const runUrl = process.env.RUN_URL || null;
+      // 하박 자동 만들기 표시는 시작할 때 읽고 끈다(이 실행만 이어 간다).
+      const auto = await takeAutoMake(step, id);
       const result = await runStep(id, step, { handlers, runUrl });
       if (result.ok) {
         await summary([title, "", `✅ 완료 → ${STATUS_LABELS[result.episode.status]}`]);
         // 같은 실행에서 이어 갈 단계(pipeline/chain.ts): 장면 생성 → 합성, 하박 "자동 만들기" 가사 맞추기 → 이미지 → 합성.
         let current: RunResult = result;
         let done: Step = step;
-        for (let next = await nextChainedStep(done, current.episode); next; next = await nextChainedStep(done, current.episode)) {
+        const follow = () => nextChainedStep(done, current.episode, { auto });
+        for (let next = await follow(); next; next = await follow()) {
           current = await runStep(id, next, { handlers, runUrl });
           done = next;
           await summary([
