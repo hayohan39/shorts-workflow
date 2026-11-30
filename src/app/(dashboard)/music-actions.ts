@@ -14,6 +14,7 @@ import {
   saveLyricLines,
   saveLyrics,
   saveMusicTrack,
+  saveMusicUploadText,
   saveUploadedSceneImage,
   updateImagePlanText,
 } from "@/pipeline/music/track";
@@ -160,6 +161,26 @@ export async function saveSceneImageAction(input: {
   }
   try {
     await saveUploadedSceneImage(input.episodeId, input.sceneNo, String(input.url));
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+/** 하박 유튜브 제목·설명·태그·합성 콘텐츠 표시 저장(업로드 전까지). */
+export async function saveMusicUploadAction(_prev: MusicActionState, formData: FormData): Promise<MusicActionState> {
+  await requireSession();
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id) || id <= 0) return { error: "잘못된 요청입니다." };
+  try {
+    await saveMusicUploadText(id, {
+      title: String(formData.get("title") ?? ""),
+      description: String(formData.get("description") ?? ""),
+      tags: String(formData.get("tags") ?? ""),
+      synthetic: formData.get("synthetic") === "on",
+    });
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };
     throw error;

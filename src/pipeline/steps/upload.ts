@@ -12,13 +12,16 @@ import {
   type VideoMetadata,
   type YoutubeCredentials,
 } from "@/pipeline/providers/youtube";
+import { MUSIC_MAX_SECONDS } from "@/pipeline/music/rules";
+import { getMusicTrack } from "@/pipeline/music/track";
+import { MUSIC_CATEGORY_ID, musicUploadFields, musicUploadText } from "@/pipeline/music/upload";
 import { MAX_VIDEO_SECONDS } from "@/pipeline/script/schema";
 import { latestScript } from "@/pipeline/scripts";
 import { scenesDone } from "@/pipeline/steps/render";
 import { studioUrl } from "@/pipeline/youtube/links";
 import { buildUploadText, hasAiScenes, type UploadText } from "@/pipeline/youtube/metadata";
 
-// 유튜브 자동 업로드(⑦): 승인된 최신 완성 영상을 대시보드에서 고른 공개 상태로 올린다.
+// 유튜브 자동 업로드(⑦): 승인된 최신 완성 영상을 대시보드에서 고른 공개 상태로 올린다(하박도 같은 길, uploadSource).
 // 크레딧을 쓰지 않는다(YouTube API 는 무료, 하루 업로드 한도만 있음).
 //   제목·설명·태그·합성 콘텐츠 표시는 직접 올리기 도우미와 같은 값(youtube/metadata.ts).
 //   예약 공개: 비공개로 올리고 publishAt 에 공개 시각을 넣는다.
@@ -29,10 +32,11 @@ const CATEGORY_ID = "27";
 export function buildMetadata(
   text: UploadText,
   plan: Pick<Episode, "uploadPrivacy" | "scheduledAt">,
+  categoryId = CATEGORY_ID,
 ): VideoMetadata {
   const scheduled = plan.scheduledAt && plan.uploadPrivacy === "private" ? plan.scheduledAt : null;
   return {
-    snippet: { title: text.title, description: text.description, tags: text.tags, categoryId: CATEGORY_ID, defaultLanguage: "ko" },
+    snippet: { title: text.title, description: text.description, tags: text.tags, categoryId, defaultLanguage: "ko" },
     status: {
       privacyStatus: plan.uploadPrivacy ?? "private",
       ...(scheduled ? { publishAt: scheduled.toISOString() } : {}),
@@ -89,6 +93,34 @@ async function uploadTarget(episode: Pick<Episode, "channel">) {
   return channel;
 }
 
+/** 올릴 완성 영상과 메타데이터. 음악형(하박)은 음원 전체 영상(3분까지) + 화면에서 고친 문구, 카테고리 음악. */
+async function uploadSource(
+  episode: Episode,
+  descriptionFooter: string,
+): Promise<{ final: Asset & { url: string }; metadata: VideoMetadata }> {
+  const assets = await listAssets(episode.id);
+  if (episode.route === "music") {
+    const track = await getMusicTrack(episode.id);
+    if (!track) throw new Error("음원이 없습니다.");
+    const final = assets.find((asset) => asset.kind === "final" && asset.url);
+    if (!final?.url) throw new Error("완성 영상이 없습니다. 영상 합성을 먼저 끝내세요.");
+    const seconds = Number(final.meta.seconds);
+    if (seconds > MUSIC_MAX_SECONDS + 1)
+      throw new Error(`완성 영상이 ${seconds}초라 쇼츠 최대 3분을 넘습니다. 올리지 않았습니다.`);
+    const text = musicUploadText(musicUploadFields(track, episode, descriptionFooter));
+    return { final: { ...final, url: final.url }, metadata: buildMetadata(text, episode, MUSIC_CATEGORY_ID) };
+  }
+  const script = await latestScript(episode.id);
+  if (!script) throw new Error("대본이 없습니다.");
+  const final = latestFinal(assets, script.version);
+  if (!final?.url) throw new Error("완성 영상이 없습니다. 영상 합성을 먼저 끝내세요.");
+  const seconds = Number(final.meta.seconds);
+  if (seconds > MAX_VIDEO_SECONDS) throw new Error(`완성 영상이 ${seconds}초라 1분 미만 기준을 넘습니다. 올리지 않았습니다.`);
+  const scenes = scenesDone(assets, script.version);
+  const text = buildUploadText(script, await sceneClips(scenes), hasAiScenes(scenes));
+  return { final: { ...final, url: final.url }, metadata: buildMetadata(text, episode) };
+}
+
 export async function runUploadStep(
   episode: Episode,
   options: { progress?: (text: string) => Promise<void>; deps?: UploadDeps } = {},
@@ -102,17 +134,9 @@ export async function runUploadStep(
   if (episode.scheduledAt && episode.uploadPrivacy === "private" && episode.scheduledAt.getTime() <= now() + 60_000) {
     throw new Error("예약 공개 시각이 지났습니다. 업로드 탭에서 시각을 다시 고르세요.");
   }
-  const script = await latestScript(episode.id);
-  if (!script) throw new Error("대본이 없습니다.");
-  const assets = await listAssets(episode.id);
-  const final = latestFinal(assets, script.version);
-  if (!final?.url) throw new Error("완성 영상이 없습니다. 영상 합성을 먼저 끝내세요.");
-  const seconds = Number(final.meta.seconds);
-  if (seconds > MAX_VIDEO_SECONDS) throw new Error(`완성 영상이 ${seconds}초라 1분 미만 기준을 넘습니다. 올리지 않았습니다.`);
-
-  const scenes = scenesDone(assets, script.version);
-  const metadata = buildMetadata(buildUploadText(script, await sceneClips(scenes), hasAiScenes(scenes)), episode);
-  const credentials = deps.credentials ?? readYoutubeCredentials(await uploadTarget(episode));
+  const target = await uploadTarget(episode);
+  const { final, metadata } = await uploadSource(episode, target.descriptionFooter);
+  const credentials = deps.credentials ?? readYoutubeCredentials(target);
 
   // 인증·채널 확인을 먼저 한다(다른 채널 토큰이면 영상을 받기 전에 멈춘다).
   const accessToken = await getAccessToken(credentials, fetchImpl);

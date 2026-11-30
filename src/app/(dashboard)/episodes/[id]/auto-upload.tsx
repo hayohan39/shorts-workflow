@@ -18,6 +18,7 @@ export function AutoUpload({
   retry,
   disabled,
   disabledReason,
+  note = "제목·설명(출처 포함)·태그·합성 콘텐츠 표시는 아래 “직접 올리기”와 같은 값으로 올립니다. 아동용 아님, 카테고리 교육.",
 }: {
   episodeId: number;
   /** 올릴 채널(이름과 유튜브 채널 ID). 없으면 올릴 수 없다. */
@@ -27,6 +28,8 @@ export function AutoUpload({
   retry: boolean;
   disabled: boolean;
   disabledReason: string | null;
+  /** 버튼 아래 안내 */
+  note?: string;
 }) {
   const [state, formAction, pending] = useActionState<SimpleState, FormData>(uploadAction, {});
   const [choice, setChoice] = useState<(typeof CHOICES)[number]["value"]>("public");
@@ -65,9 +68,7 @@ export function AutoUpload({
           {pending ? "요청 중…" : retry ? "유튜브 업로드 다시 시도" : "유튜브에 올리기"}
         </button>
         {disabledReason ? <p className="warn small">{disabledReason}</p> : null}
-        <p className="muted small">
-          제목·설명(출처 포함)·태그·합성 콘텐츠 표시는 아래 “직접 올리기”와 같은 값으로 올립니다. 아동용 아님, 카테고리 교육.
-        </p>
+        <p className="muted small">{note}</p>
       </form>
     </section>
   );

@@ -2,22 +2,27 @@ import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { StatusBadge } from "@/components/status-badge";
 import { WorkflowTabs } from "@/components/workflow-steps";
-import { formatClock, formatDateTime, formatElapsed } from "@/lib/format";
+import { formatClock, formatDateTime, formatElapsed, kstInputValue } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
 import { channelLabel, type Channel } from "@/pipeline/channels";
-import type { Episode } from "@/pipeline/episodes";
+import { latestUpload, SCHEDULE_MIN_LEAD_MS, type Episode } from "@/pipeline/episodes";
 import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { isStale, runnableStep } from "@/pipeline/trigger";
 import { listAssets } from "@/pipeline/assets";
 import { canEditMusic, musicSegment } from "@/pipeline/music/rules";
 import { sceneCount, sceneImages } from "@/pipeline/music/scenes";
 import { getMusicTrack } from "@/pipeline/music/track";
+import { musicUploadFields, musicUploadText } from "@/pipeline/music/upload";
+import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
 import { isStage, ROUTE_ICONS, ROUTE_LABELS, ROUTE_STAGES, stageLabel, workflow, type Stage } from "@/pipeline/workflow";
+import { AutoUpload } from "./auto-upload";
 import { ConfirmLyricsButton } from "./image-forms";
 import { LyricsEditor, LyricsForm } from "./lyrics-forms";
 import { MusicImagesPanel } from "./music-images";
 import { MusicUploader } from "./music-forms";
+import { MusicUploadForm } from "./music-upload-form";
 import { RunStepButton } from "./run-step-button";
+import { UploadKit } from "./upload-kit";
 import { VideoReview } from "./video-review";
 
 // 음악형 쇼츠 화면: 음원 → 가사 → 이미지 → 영상 → 업로드.
@@ -31,9 +36,14 @@ const NEXT_ACTION: Partial<Record<Stage, string>> = {
   upload: "제목·설명·태그를 적고 유튜브에 올리세요.",
 };
 
-const COMING: Partial<Record<Stage, string>> = {
-  upload: "영상을 승인하면 제목·설명·태그를 직접 적고 올립니다(다음 업데이트에서 열립니다).",
-};
+const PRIVACY_LABELS = { public: "공개", unlisted: "일부 공개", private: "비공개" } as const;
+
+const isFuture = (date: Date) => date.getTime() > Date.now();
+
+/** 예약으로 고를 수 있는 가장 이른 시각(한국 시간 datetime-local 값). 제출까지 걸리는 시간을 5분 더 둔다. */
+function earliestSchedule(): string {
+  return kstInputValue(new Date(Date.now() + SCHEDULE_MIN_LEAD_MS + 5 * 60_000));
+}
 
 export async function MusicEpisode({ episode, channel, tab: tabParam }: { episode: Episode; channel: Channel; tab: unknown }) {
   const track = await getMusicTrack(episode.id);
@@ -242,9 +252,9 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
               <Empty>이미지가 모두 준비되면 영상을 합성합니다(크레딧 없음). 이미지를 만들면 이어서 자동으로 합성합니다.</Empty>
             )}
           </>
-        ) : (
-          <Empty>{COMING[tab]}</Empty>
-        )}
+        ) : tab === "upload" ? (
+          <MusicUploadTab episode={episode} channel={channel} track={track} finalUrl={finalVideo?.url ?? null} />
+        ) : null}
       </div>
 
       <p className="muted small meta">
@@ -256,4 +266,93 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <p className="empty muted">{children}</p>;
+}
+
+/** 업로드 탭: 올린 영상 · 유튜브 제목·설명·태그 · 자동 올리기 · 직접 올리기. 업로드 큐에서 예약해도 같은 문구로 올라간다. */
+async function MusicUploadTab({
+  episode,
+  channel,
+  track,
+  finalUrl,
+}: {
+  episode: Episode;
+  channel: Channel;
+  track: Awaited<ReturnType<typeof getMusicTrack>>;
+  finalUrl: string | null;
+}) {
+  if (!track || !finalUrl) return <Empty>영상을 합성하고 승인하면 유튜브 제목·설명·태그를 정하고 올립니다.</Empty>;
+  const fields = musicUploadFields(track, episode, channel.descriptionFooter);
+  const text = musicUploadText(fields);
+  const busy = isBusy(episode) && !isStale(episode);
+  const before = !episode.youtubeVideoId && episode.status !== "uploaded";
+  const ready = episode.status === "ready" || (episode.status === "failed" && episode.step === "upload");
+  const availability = dispatchAvailability();
+  const blocked = !availability.ok
+    ? availability.reason
+    : channel.youtubeChannelId
+      ? null
+      : "채널 설정에 유튜브 채널 ID 가 없어 올릴 수 없습니다. 채널 → 채널 설정에서 넣으세요.";
+  const upload = episode.youtubeVideoId ? await latestUpload(episode.id) : null;
+  return (
+    <>
+      {episode.youtubeVideoId ? (
+        <section>
+          <h2>올린 영상</h2>
+          {upload ? (
+            <p className="small">
+              공개 상태: <strong>{PRIVACY_LABELS[upload.privacy]}</strong>
+              {upload.publishedAt && upload.privacy === "private" && isFuture(upload.publishedAt)
+                ? ` · ${formatDateTime(upload.publishedAt)}에 공개 예약`
+                : ""}
+            </p>
+          ) : null}
+          <p className="row">
+            <a href={watchUrl(episode.youtubeVideoId)} target="_blank" rel="noreferrer" className="button">
+              유튜브에서 보기
+            </a>
+            <a href={studioUrl(episode.youtubeVideoId)} target="_blank" rel="noreferrer">
+              YouTube Studio
+            </a>
+          </p>
+        </section>
+      ) : null}
+      {before ? (
+        <section>
+          <MusicUploadForm
+            key={JSON.stringify(fields)}
+            episodeId={episode.id}
+            {...fields}
+            saved={Boolean(track.uploadText)}
+            editable={!busy}
+          />
+        </section>
+      ) : null}
+      {ready && before ? (
+        <AutoUpload
+          episodeId={episode.id}
+          target={channel.youtubeChannelId ? `${channelLabel(channel)} (${channel.youtubeChannelId})` : null}
+          minPublishAt={earliestSchedule()}
+          retry={episode.status === "failed" || isStale(episode)}
+          disabled={Boolean(blocked) || busy}
+          disabledReason={blocked}
+          note="위 제목·설명·태그·합성 콘텐츠 표시로 올립니다(고쳤으면 먼저 저장). 아동용 아님, 카테고리 음악. 업로드 큐에서 날짜를 정해도 같은 문구로 올라갑니다."
+        />
+      ) : before ? (
+        <p className="muted small">영상 탭에서 영상을 승인하면 유튜브에 올릴 수 있습니다. 문구는 미리 고쳐 둘 수 있습니다.</p>
+      ) : null}
+      {episode.status === "ready" || episode.status === "uploaded" ? (
+        <details className="manual" open={episode.status === "uploaded" && !episode.youtubeVideoId}>
+          <summary>직접 올리기 (YouTube 앱에서)</summary>
+          <UploadKit
+            episodeId={episode.id}
+            downloadUrl={`${finalUrl}?download=1`}
+            {...text}
+            canMark={episode.status === "ready" && !busy}
+            category="음악"
+            syntheticReason={text.synthetic ? "AI 음원·AI 이미지를 썼습니다" : "표시하지 않음"}
+          />
+        </details>
+      ) : null}
+    </>
+  );
 }
