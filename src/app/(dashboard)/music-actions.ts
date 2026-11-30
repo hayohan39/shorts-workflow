@@ -16,6 +16,7 @@ import {
   saveMusicTrack,
   saveMusicUploadText,
   saveUploadedSceneImage,
+  setAutoMake,
   updateImagePlanText,
 } from "@/pipeline/music/track";
 import { TransitionError } from "@/pipeline/status";
@@ -69,9 +70,12 @@ export async function saveLyricsAction(_prev: LyricsState, formData: FormData): 
   await requireSession();
   const id = Number(formData.get("id"));
   const lyrics = String(formData.get("lyrics") ?? "");
+  // "자동 만들기" 버튼이면 맞추기가 끝난 뒤 확정 → 이미지(크레딧) → 합성까지 이어서 한다. 버튼에 예상 비용을 보여 준다.
+  const auto = formData.get("mode") === "auto";
   if (!Number.isInteger(id) || id <= 0) return { error: "잘못된 요청입니다." };
   try {
     await saveLyrics(id, lyrics);
+    await setAutoMake(id, auto);
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message, lyrics };
     throw error;

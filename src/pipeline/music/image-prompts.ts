@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { guidanceLines } from "@/pipeline/music/guidance";
 import type { SendMessage } from "@/pipeline/script/generate";
 import { roundCost } from "@/pipeline/script/pricing";
 
@@ -18,12 +19,17 @@ Submit them with the submit_images tool; that submission is the result of this t
 - Keep the same main character or setting across scenes when the lyrics allow, and describe it the same way in each prompt.
 - Never ask for text, letters, signs, captions or logos in the image; lyrics are shown as subtitles on top.
 - Never depict a real person, a real singer, a celebrity look-alike, or a real brand or trademark. If the concept names one, describe a generic equivalent instead.
-- Each prompt: 1-3 sentences, concrete subjects and composition, no camera jargon lists.`;
+- Each prompt: 1-3 sentences, concrete subjects and composition, no camera jargon lists.
+- If a channel guide or a direction for this song is given (written in Korean), follow it for style, mood and subjects, while still obeying the rules above.`;
 
 export interface ImagePromptRequest {
   title: string;
   concept: string;
   scenes: { no: number; start: number; end: number; lyrics: string[] }[];
+  /** 채널 지침(채널 설정, 모든 곡 공통) */
+  guide?: string;
+  /** 이번 곡 제작 방향(가사 탭) */
+  direction?: string;
 }
 
 export interface ImagePrompts {
@@ -45,6 +51,7 @@ export function buildImagePromptsMessage(request: ImagePromptRequest): string {
   return [
     `Song title: ${request.title}`,
     `Concept: ${request.concept.trim() || "(none, infer from the title and lyrics)"}`,
+    ...guidanceLines(request, { guide: "Channel guide", direction: "Direction for this song" }),
     "",
     `Scenes (${request.scenes.length}):`,
     ...request.scenes.map(

@@ -42,8 +42,8 @@ export default async function ChannelSettingsPage({ params }: PageProps<"/channe
   const hasIdeas = categories.length > 0 || stories;
   const [histories, scriptHistory, keywords] = await Promise.all([
     hasIdeas ? Promise.all(prompts.map((prompt) => promptHistory(prompt.key))) : [],
-    // 음악형은 대본이 없다.
-    channel.route === "music" ? [] : promptHistory(scriptPromptKey(channel.slug)),
+    // 음악형은 대본 대신 제목·컨셉·이미지 프롬프트에 같은 "채널 지침"을 쓴다(music/guidance.ts).
+    promptHistory(scriptPromptKey(channel.slug)),
     stories ? listPoolKeywords(channel.slug) : [],
   ]);
   const historyItems = (items: PromptVersion[]) =>
@@ -59,7 +59,24 @@ export default async function ChannelSettingsPage({ params }: PageProps<"/channe
           limits={{ notice: VIDEO_NOTICE_MAX, footer: DESCRIPTION_FOOTER_MAX }}
         />
       </section>
-      {channel.route === "music" ? null : (
+      {channel.route === "music" ? (
+        <section id="script" className="stack">
+          <h2>채널 지침 (Claude)</h2>
+          <p className="muted small">
+            모든 하박 곡에서 Claude 가 가사를 보고 제목·컨셉을 지을 때와 장면 이미지 프롬프트를 쓸 때 같이 받는 지시입니다. 곡마다
+            다른 지시는 쇼츠 가사 탭의 &ldquo;제작 방향&rdquo;에 적으세요. 저장하면 다음 실행부터 적용되고, 새 버전으로 남아
+            되돌릴 수 있습니다.
+          </p>
+          <PromptForm
+            promptKey={scriptPromptKey(channel.slug)}
+            label="채널 지침"
+            hint="예: 제목은 짧고 말장난 위주, 이모지 하나. 이미지는 늘 같은 너구리 캐릭터, 따뜻한 수채화 톤. 사람 얼굴은 그리지 않기."
+            body={scriptHistory[0]?.body ?? ""}
+            history={historyItems(scriptHistory)}
+            max={PROMPT_MAX}
+          />
+        </section>
+      ) : (
         <section id="script" className="stack">
           <h2>대본 지침</h2>
           <p className="muted small">
