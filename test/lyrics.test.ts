@@ -177,6 +177,23 @@ describe.skipIf(!testDatabaseUrl)("가사 맞추기 (실제 DB, 가짜 받아쓰
     await saveLyrics(episode.id, lyricsText);
     const seen: { audio: string; lyrics: string }[] = [];
     const notes: string[] = [];
+    const asked: string[] = [];
+    const send = (async (params: { messages: { content: unknown }[] }) => {
+      asked.push(String(params.messages[0].content));
+      return {
+        model: "claude-haiku-5-5",
+        stop_reason: "tool_use",
+        usage: { input_tokens: 500, output_tokens: 100 },
+        content: [
+          {
+            type: "tool_use",
+            id: "t1",
+            name: "submit_song",
+            input: { title: "떡볶이는 못 참지 🌶️", concept: "분식집 앞 밤거리, 매콤한 랩." },
+          },
+        ],
+      };
+    }) as never;
     const result = await runAlignStep(episode, {
       progress: async (note) => void notes.push(note),
       deps: {
@@ -185,13 +202,32 @@ describe.skipIf(!testDatabaseUrl)("가사 맞추기 (실제 DB, 가짜 받아쓰
           seen.push({ audio: (await readFile(files.audio)).toString("hex"), lyrics: await readFile(files.lyrics, "utf8") });
           await writeFile(files.out, JSON.stringify(transcript));
         },
+        send,
       },
     });
     expect(result).toEqual({ matched: 6, total: 6 });
     expect(seen).toEqual([{ audio: "010203", lyrics: lyricsText.trim() }]);
-    expect(notes.at(-1)).toBe("가사 6줄 중 6줄을 소리에서 찾음");
+    expect(notes.at(-1)).toBe('가사 6줄 중 6줄을 소리에서 찾음 · 제목 "떡볶이는 못 참지 🌶️"');
+    // 제목·컨셉은 가사를 보고 Claude 가 짓는다
+    expect(asked[0]).toContain(lyricsText.trim().split("\n")[0]);
+    const { getEpisode } = await import("@/pipeline/episodes");
+    expect(await getEpisode(episode.id)).toMatchObject({ topic: "떡볶이는 못 참지 🌶️", outline: "분식집 앞 밤거리, 매콤한 랩." });
     const lines = (await getMusicTrack(episode.id))?.lyricLines ?? [];
     lines.forEach((line, i) => expect(Math.abs(line.start - TRUTH[i])).toBeLessThan(0.1));
+
+    // 제목 짓기가 실패해도 가사 맞추기는 성공(제목은 그대로)
+    const failing = (async () => {
+      throw new Error("overloaded");
+    }) as never;
+    const again = await runAlignStep(episode, {
+      deps: {
+        fetchImpl: (async () => new Response(new Uint8Array([1]))) as unknown as typeof fetch,
+        transcribe: async (files) => writeFile(files.out, JSON.stringify(transcript)),
+        send: failing,
+      },
+    });
+    expect(again.matched).toBe(6);
+    expect((await getEpisode(episode.id))?.topic).toBe("떡볶이는 못 참지 🌶️");
 
     // 받아쓰기가 아무것도 못 들으면 실패
     await expect(

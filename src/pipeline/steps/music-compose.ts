@@ -28,7 +28,7 @@ export async function runMusicComposeStep(
   const missing = plan.scenes.filter((scene) => !images.has(scene.no)).map((scene) => scene.no);
   if (missing.length) throw new Error(`장면 ${missing.join("·")}번 이미지가 없습니다. 이미지를 먼저 끝내세요.`);
 
-  const segment = musicSegment(track, episode.targetSeconds);
+  const segment = musicSegment(track);
   const timeline = musicTimeline(plan.scenes, segment);
   const deps = options.deps ?? defaultComposeDeps();
   const dir = await mkdtemp(path.join(os.tmpdir(), `music-compose-${episode.id}-`));

@@ -22,20 +22,13 @@ export function isSceneImagePath(pathname: string): boolean {
 
 /** 이보다 짧은 음원은 받지 않는다. */
 export const MUSIC_MIN_SECONDS = 10;
-/** 이보다 긴 음원은 받지 않는다(DB 검사와 같음). */
-export const MUSIC_MAX_SECONDS = 900;
+/** 이보다 긴 음원은 받지 않는다. 음원 전체가 쇼츠가 되므로 유튜브 쇼츠 최대 길이(3분)에 맞춘다. */
+export const MUSIC_MAX_SECONDS = 180;
 
-export interface TrackTiming {
-  durationSeconds: number;
-  startSeconds: number;
-}
-
-/** 영상에 쓰는 구간. 시작 시각이 곡 끝을 넘으면 끝에 맞춰 당긴다. */
-export function musicSegment(track: TrackTiming, targetSeconds: number): { start: number; end: number; seconds: number } {
-  const seconds = Math.min(targetSeconds, track.durationSeconds);
-  const start = Math.min(Math.max(track.startSeconds, 0), track.durationSeconds - seconds);
-  const round = (value: number) => Math.round(value * 100) / 100;
-  return { start: round(start), end: round(start + seconds), seconds: round(seconds) };
+/** 영상에 쓰는 구간: 음원 전체(쇼츠 길이 = 음원 길이, 2026-11-30 사용자 결정). */
+export function musicSegment(track: { durationSeconds: number }): { start: number; end: number; seconds: number } {
+  const seconds = Math.round(track.durationSeconds * 100) / 100;
+  return { start: 0, end: seconds, seconds };
 }
 
 /** 음원을 바꾸거나 구간을 고를 수 있는가: 음악형이고, 아직 다음 단계로 넘기지 않았고, 도는 작업이 없을 때. */

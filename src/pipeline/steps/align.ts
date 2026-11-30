@@ -3,13 +3,20 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { Episode } from "@/pipeline/episodes";
+import Anthropic from "@anthropic-ai/sdk";
+import { setEpisodeTitle, type Episode } from "@/pipeline/episodes";
 import { alignLyrics, parseLyrics, type Transcript } from "@/pipeline/music/lyrics";
+import { writeSongTitle } from "@/pipeline/music/title";
 import { getMusicTrack, saveLyricLines } from "@/pipeline/music/track";
+import { readAnthropicKey } from "@/pipeline/providers/anthropic";
+import { createSender, type SendMessage } from "@/pipeline/script/generate";
+import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
+import { getSettings } from "@/pipeline/settings";
 
 // 가사 맞추기(align, 하박 음악형). 크레딧·유료 API 를 쓰지 않는다(GitHub Actions 안에서 오픈소스로).
 //   음원 내려받기 → scripts/align/transcribe.py(Demucs 보컬 분리 + faster-whisper 받아쓰기 + 보컬 시작 시각)
 //   → music/lyrics.ts 로 붙여 넣은 가사 줄마다 시작·끝 → music_tracks.lyric_lines. 어긋난 줄은 화면에서 직접 고친다.
+//   끝에 Claude 가 가사를 보고 곡 제목·컨셉을 짓는다(1회, $0.01 미만). 실패해도 가사 맞추기는 성공으로 둔다.
 
 const run = promisify(execFile);
 /** 3~4분 곡도 CPU 로 보통 3~6분. 그보다 훨씬 길면 멈춘 것으로 본다. */
@@ -19,6 +26,8 @@ export interface AlignDeps {
   /** 음원·가사 파일로 받아쓰기 결과(JSON 파일)를 만든다. 테스트에서 바꿔 끼운다. */
   transcribe: (files: { audio: string; lyrics: string; out: string }) => Promise<void>;
   fetchImpl?: typeof fetch;
+  /** 제목·컨셉을 지을 Claude. 없으면 키로 만든다(키가 없으면 제목 짓기만 건너뛴다). */
+  send?: SendMessage;
 }
 
 export function defaultAlignDeps(env: Record<string, string | undefined> = process.env): AlignDeps {
@@ -73,9 +82,30 @@ export async function runAlignStep(
     const aligned = alignLyrics(lines, transcript);
     await saveLyricLines(episode.id, aligned);
     const matched = aligned.filter((line) => line.source === "matched").length;
-    await progress(`가사 ${lines.length}줄 중 ${matched}줄을 소리에서 찾음`);
+    await progress(`가사 ${lines.length}줄 중 ${matched}줄을 소리에서 찾음 · 제목 짓는 중`);
+    const titled = await nameSong(episode, track, deps);
+    await progress(`가사 ${lines.length}줄 중 ${matched}줄을 소리에서 찾음${titled ? ` · 제목 "${titled}"` : ""}`);
     return { matched, total: lines.length };
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** 가사로 곡 제목·컨셉을 짓는다. 실패하면 로그만 남기고 null(가사 맞추기는 그대로 성공). */
+async function nameSong(
+  episode: Episode,
+  track: { lyrics: string; fileName: string; durationSeconds: number },
+  deps: AlignDeps,
+): Promise<string | null> {
+  try {
+    const send = deps.send ?? createSender(new Anthropic({ apiKey: readAnthropicKey() }));
+    const model = (await getSettings()).scriptModel || DEFAULT_SCRIPT_MODEL;
+    const song = await writeSongTitle(track, { model, send });
+    await setEpisodeTitle(episode.id, song.title, song.concept);
+    console.log(`제목 짓기: ${song.model}, $${song.costUsd ?? "?"}`);
+    return song.title;
+  } catch (error) {
+    console.log("제목 짓기 실패(가사 맞추기는 성공):", error instanceof Error ? error.message : String(error));
+    return null;
   }
 }

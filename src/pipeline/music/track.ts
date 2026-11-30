@@ -15,7 +15,6 @@ export interface MusicTrack {
   audioUrl: string;
   fileName: string;
   durationSeconds: number;
-  startSeconds: number;
   /** 붙여 넣은 가사 원문 */
   lyrics: string;
   /** 줄별 시각(가사 맞추기·직접 조정). 아직 없으면 null. 가사나 음원을 바꾸면 비운다. */
@@ -30,14 +29,13 @@ interface TrackRow {
   audio_url: string;
   file_name: string;
   duration_seconds: string;
-  start_seconds: string;
   lyrics: string;
   lyric_lines: LyricLine[] | null;
   image_plan: ImagePlan | null;
   updated_at: Date;
 }
 
-const COLUMNS = "episode_id, audio_url, file_name, duration_seconds, start_seconds, lyrics, lyric_lines, image_plan, updated_at";
+const COLUMNS = "episode_id, audio_url, file_name, duration_seconds, lyrics, lyric_lines, image_plan, updated_at";
 
 function toTrack(row: TrackRow): MusicTrack {
   return {
@@ -45,7 +43,6 @@ function toTrack(row: TrackRow): MusicTrack {
     audioUrl: row.audio_url,
     fileName: row.file_name,
     durationSeconds: Number(row.duration_seconds),
-    startSeconds: Number(row.start_seconds),
     lyrics: row.lyrics,
     lyricLines: row.lyric_lines,
     imagePlan: row.image_plan,
@@ -59,19 +56,17 @@ export async function getMusicTrack(episodeId: number): Promise<MusicTrack | nul
 }
 
 /** 에피소드 행을 잠그고 음원을 고칠 수 있는지 본다. 안 되면 RangeError(화면에 그대로 보여 준다). */
-async function lockEditable(client: PoolClient, episodeId: number): Promise<{ targetSeconds: number }> {
-  const { rows } = await client.query<Pick<Episode, "route" | "status" | "step" | "stepState"> & { targetSeconds: number }>(
-    `select route, status, step, step_state as "stepState", target_seconds as "targetSeconds"
-      from episodes where id = $1 for update`,
+async function lockEditable(client: PoolClient, episodeId: number): Promise<void> {
+  const { rows } = await client.query<Pick<Episode, "route" | "status" | "step" | "stepState">>(
+    `select route, status, step, step_state as "stepState" from episodes where id = $1 for update`,
     [episodeId],
   );
   if (!rows[0]) throw new RangeError("쇼츠를 찾을 수 없습니다.");
   if (rows[0].route !== "music") throw new RangeError("음악형 쇼츠가 아닙니다.");
   if (!canEditMusic(rows[0])) throw new RangeError("지금은 음원을 바꿀 수 없습니다.");
-  return { targetSeconds: rows[0].targetSeconds };
 }
 
-/** 올린 음원을 저장한다(바꾸면 구간은 처음부터, 가사 시각은 비운다). 길이는 브라우저가 읽은 값이고, 합성할 때 파일에서 다시 잰다. */
+/** 올린 음원을 저장한다(바꾸면 가사 시각·이미지 구성은 비운다). 길이는 브라우저가 읽은 값이고, 합성할 때 파일에서 다시 잰다. */
 export async function saveMusicTrack(
   episodeId: number,
   input: { audioUrl: string; fileName: string; durationSeconds: number },
@@ -82,7 +77,9 @@ export async function saveMusicTrack(
   if (!Number.isFinite(duration) || duration < MUSIC_MIN_SECONDS) {
     throw new RangeError(`음원이 너무 짧습니다(${MUSIC_MIN_SECONDS}초 이상).`);
   }
-  if (duration > MUSIC_MAX_SECONDS) throw new RangeError(`음원은 ${MUSIC_MAX_SECONDS / 60}분 이내만 올릴 수 있습니다.`);
+  if (duration > MUSIC_MAX_SECONDS) {
+    throw new RangeError(`음원 전체가 쇼츠가 되어 ${MUSIC_MAX_SECONDS / 60}분(유튜브 쇼츠 최대) 이내만 올릴 수 있습니다.`);
+  }
   return transaction(async (client) => {
     await lockEditable(client, episodeId);
     const { rows } = await client.query<TrackRow>(
@@ -93,30 +90,6 @@ export async function saveMusicTrack(
       [episodeId, input.audioUrl, fileName, duration],
     );
     return toTrack(rows[0]);
-  });
-}
-
-/** 영상에 쓸 구간의 시작 시각(초)을 정한다. 구간이 곡 끝을 넘으면 RangeError. */
-export async function setMusicStart(episodeId: number, startSeconds: number): Promise<MusicTrack> {
-  const start = Math.round(startSeconds * 10) / 10;
-  if (!Number.isFinite(start) || start < 0) throw new RangeError("시작 시각이 올바르지 않습니다.");
-  return transaction(async (client) => {
-    const { targetSeconds } = await lockEditable(client, episodeId);
-    const { rows } = await client.query<TrackRow>(`select ${COLUMNS} from music_tracks where episode_id = $1`, [episodeId]);
-    if (!rows[0]) throw new RangeError("음원을 먼저 올리세요.");
-    const track = toTrack(rows[0]);
-    const seconds = Math.min(targetSeconds, track.durationSeconds);
-    if (start + seconds > track.durationSeconds + 0.05) {
-      throw new RangeError(
-        `곡이 ${track.durationSeconds.toFixed(1)}초라 ${start.toFixed(1)}초부터는 ${seconds}초를 쓸 수 없습니다.`,
-      );
-    }
-    const { rows: updated } = await client.query<TrackRow>(
-      `update music_tracks set start_seconds = $2, image_plan = case when start_seconds = $2 then image_plan else null end,
-          updated_at = now() where episode_id = $1 returning ${COLUMNS}`,
-      [episodeId, start],
-    );
-    return toTrack(updated[0]);
   });
 }
 

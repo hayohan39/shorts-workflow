@@ -15,32 +15,24 @@ import {
   saveLyrics,
   saveMusicTrack,
   saveUploadedSceneImage,
-  setMusicStart,
   updateImagePlanText,
 } from "@/pipeline/music/track";
 import { TransitionError } from "@/pipeline/status";
 import { triggerStep } from "@/pipeline/trigger";
 
-// 음악형 쇼츠(직접 만든 음원). 크레딧·유료 API 를 쓰지 않는다(가사 맞추기도 Actions 안의 무료 오픈소스).
+// 음악형 쇼츠(직접 만든 음원). 가사 맞추기는 Actions 안의 무료 오픈소스 + 끝에 제목·컨셉 짓기(Claude, $0.01 미만).
 
-export type MusicEpisodeState = { error?: string; topic?: string; outline?: string; targetSeconds?: number };
+export type MusicEpisodeState = { error?: string };
 
-/** 음악형 에피소드를 만들고 음원 올리기 화면으로 간다. */
+/** 처음 이름. 가사 맞추기에서 Claude 가 가사를 보고 제목·컨셉을 짓는다. */
+const PLACEHOLDER_TITLE = "새 음원";
+
+/** 음악형 에피소드를 만들고 음원 올리기 화면으로 간다. 제목·컨셉·길이는 묻지 않는다(길이 = 음원 길이). */
 export async function createMusicEpisodeAction(_prev: MusicEpisodeState, formData: FormData): Promise<MusicEpisodeState> {
   await requireSession();
-  const topic = String(formData.get("topic") ?? "");
-  const outline = String(formData.get("outline") ?? "");
-  const targetSeconds = Number(formData.get("targetSeconds"));
-  const kept = { topic, outline, targetSeconds };
   const channel = await getChannel(String(formData.get("channel") ?? ""));
-  if (!channel || channel.route !== "music") return { error: "음악형 채널을 찾을 수 없습니다.", ...kept };
-  let id: number;
-  try {
-    id = (await createEpisode({ topic, outline, route: "music", channel: channel.slug, targetSeconds })).id;
-  } catch (error) {
-    if (error instanceof RangeError) return { error: error.message, ...kept };
-    throw error;
-  }
+  if (!channel || channel.route !== "music") return { error: "음악형 채널을 찾을 수 없습니다." };
+  const { id } = await createEpisode({ topic: PLACEHOLDER_TITLE, outline: "", route: "music", channel: channel.slug });
   redirect(`/episodes/${id}?tab=audio`);
 }
 
@@ -61,21 +53,6 @@ export async function saveMusicAudioAction(input: {
       fileName: String(input.fileName),
       durationSeconds: Number(input.durationSeconds),
     });
-  } catch (error) {
-    if (error instanceof RangeError) return { error: error.message };
-    throw error;
-  }
-  refresh();
-  return { saved: true };
-}
-
-/** 영상에 쓸 구간의 시작 시각. */
-export async function setMusicStartAction(_prev: MusicActionState, formData: FormData): Promise<MusicActionState> {
-  await requireSession();
-  const id = Number(formData.get("id"));
-  if (!Number.isInteger(id) || id <= 0) return { error: "잘못된 요청입니다." };
-  try {
-    await setMusicStart(id, Number(formData.get("start")));
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };
     throw error;

@@ -148,6 +148,14 @@ export async function createEpisode(input: {
   return toEpisode(row);
 }
 
+/** 제목(topic)·컨셉(outline)을 바꾼다. 하박은 가사 맞추기에서 Claude 가 지은 것을 넣는다. */
+export async function setEpisodeTitle(id: number, topic: string, outline: string): Promise<void> {
+  const title = topic.trim();
+  if (!title || title.length > TOPIC_MAX) throw new RangeError(`제목은 1~${TOPIC_MAX}자로 쓰세요.`);
+  if (outline.length > OUTLINE_MAX) throw new RangeError(`컨셉은 ${OUTLINE_MAX}자 이내로 쓰세요.`);
+  await query("update episodes set topic = $2, outline = $3, updated_at = now() where id = $1", [id, title, outline.trim()]);
+}
+
 export async function getEpisode(id: number): Promise<Episode | null> {
   const [row] = await query<EpisodeRow>(`select ${COLUMNS} from episodes where id = $1`, [id]);
   return row ? toEpisode(row) : null;
@@ -176,17 +184,11 @@ export async function uploadedCounts(): Promise<Map<string, number>> {
  * 에피소드 행을 잠그고(select ... for update) 상태를 바꾼다.
  * 대시보드 버튼과 Actions 가 동시에 같은 에피소드를 건드려도 한쪽씩 차례로 판단한다.
  */
-async function updateLocked(
-  id: number,
-  decide: (episode: Episode) => Record<string, unknown> | null,
-): Promise<Episode> {
+async function updateLocked(id: number, decide: (episode: Episode) => Record<string, unknown> | null): Promise<Episode> {
   const client: PoolClient = await getPool().connect();
   try {
     await client.query("begin");
-    const { rows } = await client.query<EpisodeRow>(
-      `select ${COLUMNS} from episodes where id = $1 for update`,
-      [id],
-    );
+    const { rows } = await client.query<EpisodeRow>(`select ${COLUMNS} from episodes where id = $1 for update`, [id]);
     if (!rows[0]) throw new EpisodeNotFoundError(id);
     const changes = decide(toEpisode(rows[0]));
     if (!changes) {
@@ -294,7 +296,11 @@ function checkDirection(input: string): string {
 /** 대본 방향을 고칠 수 있는 상태: 대본 승인 전(대기·검토 중·대본 생성 실패)이고 도는 작업이 없을 때. 다음 대본 생성부터 쓴다. */
 export function canEditDirection(episode: Pick<Episode, "route" | "status" | "step" | "stepState">): boolean {
   if (episode.route === "music" || episode.stepState === "pending" || episode.stepState === "running") return false;
-  return episode.status === "queued" || episode.status === "script_review" || (episode.status === "failed" && episode.step === "script");
+  return (
+    episode.status === "queued" ||
+    episode.status === "script_review" ||
+    (episode.status === "failed" && episode.step === "script")
+  );
 }
 
 export async function setScriptDirection(id: number, input: string): Promise<void> {
@@ -327,8 +333,13 @@ export async function deleteEpisode(id: number): Promise<{ channel: string }> {
 }
 
 /** 유튜브에 예약 공개로 올려 두었고 공개 시각이 아직 오지 않았는가. */
-export function isScheduledAhead(episode: Pick<Episode, "youtubeVideoId" | "uploadPrivacy" | "scheduledAt">, now = Date.now()): boolean {
-  return Boolean(episode.youtubeVideoId && episode.uploadPrivacy === "private" && episode.scheduledAt && episode.scheduledAt.getTime() > now);
+export function isScheduledAhead(
+  episode: Pick<Episode, "youtubeVideoId" | "uploadPrivacy" | "scheduledAt">,
+  now = Date.now(),
+): boolean {
+  return Boolean(
+    episode.youtubeVideoId && episode.uploadPrivacy === "private" && episode.scheduledAt && episode.scheduledAt.getTime() > now,
+  );
 }
 
 /** 이 쇼츠만 쓰는 Blob 폴더(내레이션·장면·완성 영상, 음원). 채택한 무료 클립(clips/…)은 다른 쇼츠와 같이 쓰므로 넣지 않는다. */
@@ -338,18 +349,19 @@ export function episodeBlobFolders(id: number): string[] {
 
 /** 다음 내레이션에 쓸 목소리를 정한다. 값 검증은 부르는 쪽(voices.ts 목록)이 한다. */
 export async function setVoiceSelection(id: number, voiceId: string, voiceModel: string): Promise<void> {
-  await query("update episodes set voice_id = $2, voice_model = $3, updated_at = now() where id = $1", [
-    id,
-    voiceId,
-    voiceModel,
-  ]);
+  await query("update episodes set voice_id = $2, voice_model = $3, updated_at = now() where id = $1", [id, voiceId, voiceModel]);
 }
 
 /**
  * 유튜브 업로드 결과: 에피소드에 영상 ID 를, uploads 에 기록 한 줄을 남긴다.
  * publishAt 은 예약 공개 시각(없으면 지금 올린 것으로 본다).
  */
-export async function saveUpload(id: number, videoId: string, privacy: UploadPrivacy, publishAt: Date | null = null): Promise<void> {
+export async function saveUpload(
+  id: number,
+  videoId: string,
+  privacy: UploadPrivacy,
+  publishAt: Date | null = null,
+): Promise<void> {
   await transaction(async (client) => {
     await client.query("update episodes set youtube_video_id = $2, updated_at = now() where id = $1", [id, videoId]);
     await client.query(
@@ -388,7 +400,13 @@ export interface QueueEntry {
  */
 export async function listUploadQueue(channel: string): Promise<QueueEntry[]> {
   const rows = await query<
-    EpisodeRow & { u_privacy: UploadPrivacy | null; u_url: string | null; u_at: Date | null; category: string | null; seconds: number | null }
+    EpisodeRow & {
+      u_privacy: UploadPrivacy | null;
+      u_url: string | null;
+      u_at: Date | null;
+      category: string | null;
+      seconds: number | null;
+    }
   >(
     `select q.*, u.privacy as u_privacy, u.youtube_url as u_url, u.published_at as u_at, k.name as category,
         (select (a.meta->>'seconds')::float from assets a where a.episode_id = q.id and a.kind = 'final' order by a.id desc limit 1) as seconds
@@ -422,7 +440,12 @@ export async function countReadyToUpload(channel: string): Promise<number> {
 export const SCHEDULE_MIN_LEAD_MS = 30 * 60 * 1000;
 
 /** 자동 업로드의 공개 상태를 정한다. 예약이면 privacy=private, scheduledAt=공개 시각. 업로드 대기에서만. */
-export async function setUploadPlan(id: number, privacy: UploadPrivacy, scheduledAt: Date | null, now = Date.now()): Promise<void> {
+export async function setUploadPlan(
+  id: number,
+  privacy: UploadPrivacy,
+  scheduledAt: Date | null,
+  now = Date.now(),
+): Promise<void> {
   if (scheduledAt && (privacy !== "private" || scheduledAt.getTime() < now + SCHEDULE_MIN_LEAD_MS)) {
     throw new RangeError("예약 공개는 지금부터 30분 뒤 이후로 고르세요.");
   }

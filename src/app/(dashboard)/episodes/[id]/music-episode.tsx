@@ -17,7 +17,7 @@ import { DeleteEpisodeForm } from "./delete-form";
 import { ConfirmLyricsButton } from "./image-forms";
 import { LyricsEditor, LyricsForm } from "./lyrics-forms";
 import { MusicImagesPanel } from "./music-images";
-import { MusicSegmentPicker, MusicUploader } from "./music-forms";
+import { MusicUploader } from "./music-forms";
 import { RunStepButton } from "./run-step-button";
 import { VideoReview } from "./video-review";
 
@@ -25,8 +25,8 @@ import { VideoReview } from "./video-review";
 // 음원 올리기·구간 고르기, 가사 맞추기(자동 + 직접 조정), 이미지(생성·직접 올리기), 영상 합성·승인. 업로드는 다음 PR.
 
 const NEXT_ACTION: Partial<Record<Stage, string>> = {
-  audio: "음원을 올리고 영상에 쓸 구간을 고르세요.",
-  lyrics: "가사를 붙여 넣고 자동 맞추기를 누르세요. 어긋난 줄은 직접 고치면 됩니다.",
+  audio: "음원을 올리세요. 음원 전체 길이가 쇼츠 길이가 됩니다(3분까지).",
+  lyrics: "가사를 붙여 넣고 자동 맞추기를 누르세요. 제목·컨셉은 Claude 가 가사를 보고 짓고, 어긋난 줄은 직접 고치면 됩니다.",
   scenes: "곡에 맞는 이미지를 만들거나 올리세요.",
   video: "영상을 합성하고, 휴대폰으로 확인한 뒤 승인하세요.",
   upload: "제목·설명·태그를 적고 유튜브에 올리세요.",
@@ -39,7 +39,7 @@ const COMING: Partial<Record<Stage, string>> = {
 export async function MusicEpisode({ episode, channel, tab: tabParam }: { episode: Episode; channel: Channel; tab: unknown }) {
   const track = await getMusicTrack(episode.id);
   const editable = canEditMusic(episode);
-  const segment = track ? musicSegment(track, episode.targetSeconds) : null;
+  const segment = track ? musicSegment(track) : null;
   const lines = track?.lyricLines ?? null;
   const busy = isBusy(episode);
   const stale = isStale(episode);
@@ -77,7 +77,8 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
         <StatusBadge episode={episode} />
       </div>
       <p className="muted small route-label">
-        {ROUTE_ICONS.music} {ROUTE_LABELS.music} · {episode.targetSeconds}초 구간
+        {ROUTE_ICONS.music} {ROUTE_LABELS.music}
+        {track ? ` · ${formatClock(track.durationSeconds)} (음원 전체)` : ""}
       </p>
 
       <WorkflowTabs episodeId={episode.id} flow={flow} active={tab} />
@@ -133,6 +134,7 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
             {episode.outline ? (
               <section>
                 <h2>컨셉</h2>
+                <p className="muted small">가사를 맞출 때 Claude 가 가사를 보고 지었습니다. 장면 이미지를 만들 때 씁니다.</p>
                 <p className="prewrap">{episode.outline}</p>
               </section>
             ) : null}
@@ -142,20 +144,8 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
                 <p className="muted small">
                   {track.fileName} · {formatClock(track.durationSeconds)} · {formatDateTime(track.updatedAt)} 올림
                 </p>
-                <MusicSegmentPicker
-                  key={track.audioUrl}
-                  episodeId={episode.id}
-                  audioUrl={track.audioUrl}
-                  duration={track.durationSeconds}
-                  start={segment.start}
-                  seconds={segment.seconds}
-                  editable={editable}
-                />
-                {segment.seconds < episode.targetSeconds ? (
-                  <p className="warn small">
-                    곡이 {episode.targetSeconds}초보다 짧아 곡 전체({segment.seconds}초)를 씁니다.
-                  </p>
-                ) : null}
+                <audio key={track.audioUrl} controls preload="metadata" src={track.audioUrl} />
+                <p className="muted small">음원 전체({formatClock(track.durationSeconds)})가 쇼츠 길이가 됩니다.</p>
               </section>
             ) : null}
             {editable ? (

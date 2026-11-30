@@ -47,8 +47,8 @@ function fakeSend(responses: Message[]) {
 }
 
 describe("하박 장면 나누기", () => {
-  it("25초 이하는 2장, 그보다 길면 3장", () => {
-    expect([15, 20, 25, 30, 55].map(sceneCount)).toEqual([2, 2, 2, 3, 3]);
+  it("25초 이하 2장, 1분 이하 3장, 그보다 길면 약 20초마다 1장(최대 8장)", () => {
+    expect([15, 20, 25, 30, 55, 60, 61, 90, 120, 180].map(sceneCount)).toEqual([2, 2, 2, 3, 3, 3, 4, 5, 6, 8]);
   });
 
   it("고르게 나눈 시각에 가장 가까운 가사 줄 시작에서 나누고, 장면마다 부르는 가사를 붙인다", () => {
@@ -165,10 +165,10 @@ describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·M
     await drop();
   });
 
-  /** 음원·가사 시각까지 있는 하박 쇼츠(20초 구간, 10~30초). */
+  /** 음원·가사 시각까지 있는 하박 쇼츠(33초 음원 전체). */
   async function alignedEpisode() {
     const { createEpisode, getEpisode } = await import("@/pipeline/episodes");
-    const { saveMusicTrack, saveLyrics, saveLyricLines, setMusicStart } = await import("@/pipeline/music/track");
+    const { saveMusicTrack, saveLyrics, saveLyricLines } = await import("@/pipeline/music/track");
     const episode = await createEpisode({
       topic: "떡볶이 랩",
       outline: "분식집 광고 랩",
@@ -181,7 +181,6 @@ describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·M
       fileName: "song.mp3",
       durationSeconds: 33,
     });
-    await setMusicStart(episode.id, 10);
     await saveLyrics(episode.id, lyricsText);
     await saveLyricLines(episode.id, lines);
     return (await getEpisode(episode.id))!;
@@ -220,16 +219,18 @@ describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·M
     const approved = (await getEpisode(episode.id))!;
     expect(approved.status).toBe("approved");
 
-    const { deps, submits } = fakeImageDeps([["snack bar at night", "friends sharing tteokbokki"]]);
-    expect(await runMusicImagesStep(approved, { deps })).toEqual({ created: 2, credits: 46 });
-    expect(submits.map((s) => s.model_id)).toEqual(["seedream/4.5/t2i", "seedream/4.5/t2i"]);
+    // 33초 음원 전체 → 3장면
+    const { deps, submits } = fakeImageDeps([["snack bar at night", "friends sharing tteokbokki", "empty plates at dawn"]]);
+    expect(await runMusicImagesStep(approved, { deps })).toEqual({ created: 3, credits: 69 });
+    expect(submits.map((s) => s.model_id)).toEqual(["seedream/4.5/t2i", "seedream/4.5/t2i", "seedream/4.5/t2i"]);
     expect(submits[0].params.prompt).toBe(`snack bar at night. warm anime. ${PROMPT_SUFFIX}`);
     const plan = (await getMusicTrack(episode.id))!.imagePlan!;
     expect(plan).toMatchObject({ version: 1, style: "warm anime" });
-    expect(plan.scenes.map((s) => [s.no, s.start, s.end])).toEqual([
-      [1, 10, 22.56],
-      [2, 22.56, 30],
-    ]);
+    expect(plan.scenes.map((s) => [s.no, s.start, s.end])).toEqual(
+      planSections(lines, { start: 0, end: 33 }).map((section) => [section.no, section.start, section.end]),
+    );
+    expect(plan.scenes[0].start).toBe(0);
+    expect(plan.scenes.at(-1)!.end).toBe(33);
     const images = sceneImages(await listAssets(episode.id, "image"), 1);
     expect(images.get(1)?.url).toBe(`${BLOB}/music/${episode.id}/scene-1.jpg`);
 
@@ -242,27 +243,29 @@ describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·M
   });
 
   it("직접 올린 이미지는 그 장면의 이미지가 되고, 구간·가사를 바꾸면 구성을 새로 짠다(번호는 올라간다)", async () => {
-    const { confirmLyrics, reopenMusic, saveUploadedSceneImage, setMusicStart, getMusicTrack, clearImagePlan } =
+    const { confirmLyrics, reopenMusic, saveUploadedSceneImage, saveMusicTrack, saveLyricLines, getMusicTrack, clearImagePlan } =
       await import("@/pipeline/music/track");
     const { getEpisode } = await import("@/pipeline/episodes");
     const { runMusicImagesStep } = await import("@/pipeline/steps/music-images");
     const { listAssets } = await import("@/pipeline/assets");
     const episode = await alignedEpisode();
     await confirmLyrics(episode.id);
-    await runMusicImagesStep((await getEpisode(episode.id))!, { deps: fakeImageDeps([["a", "b"]]).deps });
+    await runMusicImagesStep((await getEpisode(episode.id))!, { deps: fakeImageDeps([["a", "b", "c"]]).deps });
 
     await expect(saveUploadedSceneImage(episode.id, 1, "https://evil.example/x.jpg")).rejects.toThrow("주소");
     await saveUploadedSceneImage(episode.id, 1, `${BLOB}/music/${episode.id}/scene-1-mine-abc.jpg`);
     const mine = sceneImages(await listAssets(episode.id, "image"), 1).get(1)!;
     expect(mine).toMatchObject({ credits: 0, meta: { uploaded: true } });
 
-    // 이미지 단계에서는 음원·구간을 못 바꾼다 → 다시 고치기로 풀고 구간을 바꾸면 구성이 비워진다
-    await expect(setMusicStart(episode.id, 5)).rejects.toThrow("지금은 음원을 바꿀 수 없습니다");
+    // 이미지 단계에서는 음원을 못 바꾼다 → 다시 고치기로 풀고 음원을 바꾸면 구성이 비워진다
+    const song = { audioUrl: `${BLOB}/music/${episode.id}/song2.mp3`, fileName: "song2.mp3", durationSeconds: 33 };
+    await expect(saveMusicTrack(episode.id, song)).rejects.toThrow("지금은 음원을 바꿀 수 없습니다");
     await reopenMusic(episode.id);
-    await setMusicStart(episode.id, 5);
+    await saveMusicTrack(episode.id, song);
     expect((await getMusicTrack(episode.id))!.imagePlan).toBeNull();
+    await saveLyricLines(episode.id, lines);
     await confirmLyrics(episode.id);
-    await runMusicImagesStep((await getEpisode(episode.id))!, { deps: fakeImageDeps([["c", "d"]]).deps });
+    await runMusicImagesStep((await getEpisode(episode.id))!, { deps: fakeImageDeps([["c", "d", "e"]]).deps });
     expect((await getMusicTrack(episode.id))!.imagePlan!.version).toBe(2);
 
     await clearImagePlan(episode.id);
