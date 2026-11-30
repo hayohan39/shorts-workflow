@@ -24,8 +24,8 @@ export interface Episode {
   /** 채널 slug(channels.slug). */
   channel: string;
   route: Route;
-  /** 목표 영상 길이(초). 장면 수·내레이션 글자 수가 여기서 나온다(lengthRules). */
-  targetSeconds: number;
+  /** 목표 영상 길이(초). null 이면 자동(주제에 맞게, 1분 미만). 장면 수·내레이션 글자 수가 여기서 나온다(lengthRules). */
+  targetSeconds: number | null;
   topic: string;
   outline: string;
   /** 대본 생성 때 같이 보내는 이 편의 연출 방향(비우면 보내지 않음). */
@@ -56,7 +56,7 @@ interface EpisodeRow {
   id: number;
   channel: string;
   route: Route;
-  target_seconds: number;
+  target_seconds: number | null;
   topic: string;
   outline: string;
   script_direction: string;
@@ -125,8 +125,8 @@ export async function createEpisode(input: {
   route?: Route;
   /** 채널 slug. 없으면 DB 기본값(raccoon). */
   channel?: string;
-  /** 목표 길이(초, TARGET_SECONDS 중 하나). 없으면 DB 기본값. */
-  targetSeconds?: number;
+  /** 목표 길이(초, TARGET_SECONDS 중 하나). null 이면 자동. 주지 않으면(테스트·예전 호출) 35초. */
+  targetSeconds?: number | null;
   /** 대본 연출 방향(선택). */
   scriptDirection?: string;
 }): Promise<Episode> {
@@ -136,14 +136,21 @@ export async function createEpisode(input: {
   if (!topic) throw new RangeError("주제를 입력하세요.");
   if (topic.length > TOPIC_MAX) throw new RangeError(`주제는 ${TOPIC_MAX}자 이내로 입력하세요.`);
   if (outline.length > OUTLINE_MAX) throw new RangeError(`목차는 ${OUTLINE_MAX}자 이내로 입력하세요.`);
-  if (input.targetSeconds !== undefined && !isTargetSeconds(input.targetSeconds)) {
+  if (input.targetSeconds !== undefined && input.targetSeconds !== null && !isTargetSeconds(input.targetSeconds)) {
     throw new RangeError(`영상 길이는 ${TARGET_SECONDS.join("·")}초 중에서 고르세요.`);
   }
   // 채널·길이를 주지 않으면(테스트·예전 호출) 마이그레이션의 기본값과 같은 값을 쓴다.
   const [row] = await query<EpisodeRow>(
     `insert into episodes (topic, outline, route, channel, target_seconds, script_direction)
-      values ($1, $2, $3, coalesce($4, 'raccoon'), coalesce($5, 35), $6) returning ${COLUMNS}`,
-    [topic, outline, input.route ?? "ai", input.channel ?? null, input.targetSeconds ?? null, direction],
+      values ($1, $2, $3, coalesce($4, 'raccoon'), $5, $6) returning ${COLUMNS}`,
+    [
+      topic,
+      outline,
+      input.route ?? "ai",
+      input.channel ?? null,
+      input.targetSeconds === undefined ? 35 : input.targetSeconds,
+      direction,
+    ],
   );
   return toEpisode(row);
 }

@@ -1,14 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { listPicks, pickCount } from "@/pipeline/clips/picks";
+import { listPicks, pickCountOk, pickRangeLabel } from "@/pipeline/clips/picks";
 import type { Episode } from "@/pipeline/episodes";
 import { readAnthropicKey } from "@/pipeline/providers/anthropic";
-import {
-  createSender,
-  describeUsage,
-  generateScript,
-  ScriptGenerationError,
-  type SendMessage,
-} from "@/pipeline/script/generate";
+import { createSender, describeUsage, generateScript, ScriptGenerationError, type SendMessage } from "@/pipeline/script/generate";
 import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
 import { lengthRules } from "@/pipeline/script/schema";
 import { latestScript, recentScripts, saveScript } from "@/pipeline/scripts";
@@ -30,8 +24,8 @@ export async function runScriptStep(
     getChannel(episode.channel),
     currentPrompts([scriptPromptKey(episode.channel)]),
   ]);
-  if (episode.route === "clips" && picks.length !== pickCount(episode)) {
-    throw new Error(`장면에 쓸 클립 ${pickCount(episode)}개를 먼저 고르세요(지금 ${picks.length}개).`);
+  if (episode.route === "clips" && !pickCountOk(episode, picks.length)) {
+    throw new Error(`장면에 쓸 클립 ${pickRangeLabel(episode)}를 먼저 고르세요(지금 ${picks.length}개).`);
   }
   const sender = options.send ?? createSender(new Anthropic({ apiKey: readAnthropicKey() }));
   const model = settings.scriptModel || DEFAULT_SCRIPT_MODEL;
@@ -39,7 +33,8 @@ export async function runScriptStep(
   const result = await generateScript(
     {
       topic: episode.topic,
-      rules: lengthRules(episode.targetSeconds),
+      // 편집형은 고른 클립 수가 장면 수.
+      rules: lengthRules(episode.targetSeconds, episode.route === "clips" ? { scenes: picks.length } : {}),
       outline: episode.outline,
       direction: episode.scriptDirection,
       reviewerNote: previous?.reviewerNote ?? null,

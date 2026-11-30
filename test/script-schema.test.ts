@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { checkGuardrails, findForbidden } from "@/pipeline/script/guardrails";
-import { countChars, lengthRules, NARRATION_HARD_MAX, TARGET_SECONDS, toDraft, validateScript } from "@/pipeline/script/schema";
+import {
+  countChars,
+  lengthRules,
+  NARRATION_HARD_MAX,
+  parseTargetSeconds,
+  TARGET_SECONDS,
+  toDraft,
+  validateScript,
+  videoScenesFor,
+} from "@/pipeline/script/schema";
+import { lengthLine } from "@/pipeline/script/prompt";
 import { validSubmission } from "./helpers/script";
 
 /** 라쿤씨 채널의 설명란 끝 문구(migrations/…_add-channel-script-guide.sql). */
@@ -13,7 +23,9 @@ describe("영상 길이별 분량", () => {
   it("길이에서 장면 수(영상·이미지)와 내레이션 글자 수가 나온다", () => {
     const table = TARGET_SECONDS.map((seconds) => {
       const rules = lengthRules(seconds);
-      return `${seconds}:${rules.videoScenes}+${rules.imageScenes}:${rules.narrationMin}-${rules.narrationMax}`;
+      const videos = videoScenesFor(rules.minScenes);
+      expect(rules.maxScenes).toBe(rules.minScenes);
+      return `${seconds}:${videos}+${rules.minScenes - videos}:${rules.narrationMin}-${rules.narrationMax}`;
     });
     expect(table).toEqual([
       "20:2+2:73-86",
@@ -30,6 +42,47 @@ describe("영상 길이별 분량", () => {
   });
 });
 
+describe("영상 길이 자동", () => {
+  it("자동이면 장면 4~7개, 내레이션은 1분 미만 상한만 지킨다(가이드는 프롬프트에만)", () => {
+    const auto = lengthRules(null);
+    expect(auto).toEqual({ seconds: null, minScenes: 4, maxScenes: 7, narrationMin: 60, narrationMax: NARRATION_HARD_MAX });
+    // 편집형: 고른 클립 수가 장면 수
+    expect(lengthRules(null, { scenes: 5 })).toMatchObject({ minScenes: 5, maxScenes: 5, narrationMax: NARRATION_HARD_MAX });
+    expect([4, 5, 6, 7].map(videoScenesFor)).toEqual([2, 3, 3, 3]);
+    expect(parseTargetSeconds("")).toBeNull();
+    expect(parseTargetSeconds("35")).toBe(35);
+  });
+
+  it("자동 대본은 장면 수가 범위 안이고 영상·이미지 비율이 맞으면 통과, 1분을 넘으면 막는다", () => {
+    const draft = toDraft(validSubmission());
+    // 예시 대본(장면 4개, 152자)은 자동 규칙도 지킨다(글자 수 경고 없음)
+    expect(validateScript(draft, lengthRules(null))).toEqual({ errors: [], warnings: [] });
+    const long = { ...draft, narration: "가".repeat(NARRATION_HARD_MAX + 1) };
+    expect(validateScript(long, lengthRules(null)).errors.map((e) => e.field)).toContain("narration");
+    const tooFew = { ...draft, scenes: draft.scenes.slice(0, 3) };
+    expect(validateScript(tooFew, lengthRules(null)).errors[0].message).toContain("장면이 4~7개여야");
+  });
+
+  it("편집형: 길이 자동이면 클립을 4~7개 중 고른 만큼, 고정 길이면 정확히 그 수", async () => {
+    const { pickCountOk, pickRangeLabel } = await import("@/pipeline/clips/picks");
+    expect([3, 4, 7, 8].map((n) => pickCountOk({ targetSeconds: null }, n))).toEqual([false, true, true, false]);
+    expect(pickRangeLabel({ targetSeconds: null })).toBe("4~7개");
+    expect([4, 5].map((n) => pickCountOk({ targetSeconds: 35 }, n))).toEqual([true, false]);
+  });
+
+  it("프롬프트 분량 줄: 자동은 '핵심만, 보통 30~45초' 가이드와 1분 미만만, 고정은 정확한 수", () => {
+    const auto = lengthLine(lengthRules(null));
+    expect(auto).toContain("길이 자동");
+    expect(auto).toContain("핵심만, 보통 30~45초");
+    expect(auto).toContain(`1분 미만이어야 한다(내레이션 최대 ${NARRATION_HARD_MAX}자)`);
+    expect(auto).toContain("장면 4~7개 중 내용에 맞게");
+    expect(lengthLine(lengthRules(null, { scenes: 5 }))).toContain("장면 5개(고른 클립 수, AI 영상 3개 + AI 이미지 2개)");
+    expect(lengthLine(lengthRules(35))).toBe(
+      "35초 영상 — 장면 4개(AI 영상 2개 + AI 이미지 2개), 내레이션 전체 공백 제외 129~152자",
+    );
+  });
+});
+
 describe("대본 형식", () => {
   it("예시 대본은 규칙을 지킨다", () => {
     const draft = toDraft(validSubmission());
@@ -39,9 +92,9 @@ describe("대본 형식", () => {
 
   it("길이마다 장면 수가 다르고, 1분을 넘길 내레이션은 오류로 막는다", () => {
     const draft = toDraft(validSubmission());
+    // 영상·이미지 비율은 실제 장면 수로 따진다(4개면 2+2 라 장면 수 오류만)
     expect(validateScript(draft, lengthRules(50)).errors.map((e) => e.message)).toEqual([
       "50초 영상은 장면이 정확히 6개여야 합니다(현재 4개).",
-      "영상 3개 + 이미지 3개여야 합니다(현재 영상 2, 이미지 2).",
     ]);
     // 30초면 152자는 길다(경고)
     expect(validateScript(draft, lengthRules(30)).warnings[0].message).toBe("내레이션 152자 (30초 기준 111~130자, 공백 제외)");
@@ -96,7 +149,7 @@ describe("대본 형식", () => {
     submission.scenes[2].seconds = 6;
     const { errors } = validateScript(toDraft(submission), rules35);
     expect(errors.map((e) => e.message)).toEqual([
-      "영상 2개 + 이미지 2개여야 합니다(현재 영상 1, 이미지 3).",
+      "장면 4개면 영상 2개 + 이미지 2개여야 합니다(현재 영상 1, 이미지 3).",
       "1번 장면(훅)은 영상이어야 합니다.",
       "3번 장면은 5초여야 합니다.",
     ]);

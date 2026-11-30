@@ -32,7 +32,8 @@ export const STORIES_SYSTEM_PROMPT = `당신은 한국어 유튜브 쇼츠 채�
 
 export interface StoryRequest {
   channelPrompt: string;
-  defaultSeconds: number;
+  /** null = 자동(주제에 맞게) */
+  defaultSeconds: number | null;
   recentTopics: string[];
   items: StoredClip[];
   count?: number;
@@ -50,8 +51,8 @@ export function buildStoriesPrompt(request: StoryRequest): string {
     "채널:",
     request.channelPrompt,
     "",
-    `만들 후보: ${count}개 · 기본 길이 ${request.defaultSeconds}초`,
-    `길이별 장면 수: ${TARGET_SECONDS.map((seconds) => `${seconds}초 ${lengthRules(seconds).scenes}개`).join(", ")}`,
+    `만들 후보: ${count}개 · 기본 길이 ${request.defaultSeconds === null ? "주제에 맞게(핵심만, 보통 30~45초)" : `${request.defaultSeconds}초`}`,
+    `길이별 장면 수: ${TARGET_SECONDS.map((seconds) => `${seconds}초 ${lengthRules(seconds).minScenes}개`).join(", ")}`,
     "",
     "소재 목록(ID · 종류 · 제목 · 출처 · 검색어):",
     ...request.items.map(
@@ -102,7 +103,7 @@ export function checkStories(submission: Submission, ids: number[], count: numbe
   const used = new Set<number>();
   submission.stories.forEach((story, index) => {
     const label = `${index + 1}번 후보`;
-    const scenes = lengthRules(story.target_seconds).scenes;
+    const scenes = lengthRules(story.target_seconds).minScenes;
     if (story.item_ids.length !== scenes) {
       problems.push(`${label}: ${story.target_seconds}초는 장면 ${scenes}개인데 소재가 ${story.item_ids.length}개다.`);
     }
@@ -124,7 +125,7 @@ export async function generateStories(
 ): Promise<GeneratedIdeas> {
   const count = request.count ?? STORY_COUNT;
   const ids = request.items.map((clip) => clip.id);
-  const minimum = count * lengthRules(TARGET_SECONDS[0]).scenes;
+  const minimum = count * lengthRules(TARGET_SECONDS[0]).minScenes;
   if (ids.length < minimum) {
     throw new IdeaGenerationError(
       `쓸 수 있는 소재가 ${ids.length}개라 후보 ${count}개를 만들 수 없습니다(${minimum}개 이상 필요). 소재 풀을 먼저 채우세요.`,

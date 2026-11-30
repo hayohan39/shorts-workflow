@@ -10,14 +10,14 @@ import { listAssets } from "@/pipeline/assets";
 import { attributionText, hasShareAlike } from "@/pipeline/clips/attribution";
 import { canFillScenes, descriptionWithCredits, sceneClips } from "@/pipeline/clips/episode";
 import { channelLabel, getChannel } from "@/pipeline/channels";
-import { canPick, listPicks } from "@/pipeline/clips/picks";
+import { canPick, listPicks, pickCountOk } from "@/pipeline/clips/picks";
 import { isSelectable } from "@/pipeline/clips/select";
 import { episodeCollection, isJobBusy, listAdoptedClips, listClips } from "@/pipeline/clips/store";
 import { canEditDirection, getEpisode, latestUpload, SCHEDULE_MIN_LEAD_MS } from "@/pipeline/episodes";
 import { latestScript, scriptCostTotal } from "@/pipeline/scripts";
 import { getSettings } from "@/pipeline/settings";
 import { formatUsd } from "@/pipeline/script/pricing";
-import { lengthRules } from "@/pipeline/script/schema";
+import { lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
 import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { estimateSceneCredits, scenesDone } from "@/pipeline/steps/render";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
@@ -102,7 +102,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
   const searching = collection ? isJobBusy(collection.status, collection.updatedAt) : false;
   const adopting = collection ? isJobBusy(collection.adoptStatus, collection.updatedAt) : false;
   const rules = lengthRules(episode.targetSeconds);
-  const picked = picks.length === rules.scenes;
+  const picked = picks.length > 0 && pickCountOk(episode, picks.length);
 
   const busy = isBusy(episode);
   const stale = isStale(episode);
@@ -187,7 +187,8 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
         <StatusBadge episode={episode} />
       </div>
       <p className="muted small route-label">
-        {ROUTE_ICONS[episode.route]} {ROUTE_LABELS[episode.route]} · {episode.targetSeconds}초 · 장면 {rules.scenes}개
+        {ROUTE_ICONS[episode.route]} {ROUTE_LABELS[episode.route]} · {lengthLabel(episode.targetSeconds)} · 장면{" "}
+        {script ? `${script.scenes.length}개` : sceneRangeLabel(rules)}
       </p>
 
       <WorkflowTabs episodeId={episode.id} flow={flow} active={tab} />
@@ -258,7 +259,8 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                 episodeId={episode.id}
                 clips={found.filter(isSelectable)}
                 picked={picks.map((clip) => clip.id)}
-                sceneCount={rules.scenes}
+                minScenes={rules.minScenes}
+                maxScenes={rules.maxScenes}
                 {...splitOutline(episode.outline)}
                 direction={episode.scriptDirection}
                 disabled={!canDispatch}

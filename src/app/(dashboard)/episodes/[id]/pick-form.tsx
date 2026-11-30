@@ -15,7 +15,8 @@ export function PickForm({
   episodeId,
   clips,
   picked,
-  sceneCount,
+  minScenes,
+  maxScenes,
   concept,
   outline,
   direction,
@@ -25,7 +26,9 @@ export function PickForm({
   clips: StoredClip[];
   /** 이미 고른 클립 ID(장면 순서). */
   picked: number[];
-  sceneCount: number;
+  /** 고를 장면 수 범위(고정 길이면 같다, 길이 자동이면 4~7). 1번부터 차례로 채운다. */
+  minScenes: number;
+  maxScenes: number;
   concept: string;
   outline: string;
   direction: string;
@@ -44,8 +47,13 @@ export function PickForm({
       return next;
     });
   const byScene = new Map(Object.entries(scenes).map(([clipId, no]) => [no, clips.find((clip) => clip.id === Number(clipId))]));
-  const sceneNos = Array.from({ length: sceneCount }, (_, i) => i + 1);
-  const ready = sceneNos.every((no) => byScene.get(no));
+  const sceneNos = Array.from({ length: maxScenes }, (_, i) => i + 1);
+  // 1번부터 빈칸 없이 채운 수가 범위 안이면 준비 완료.
+  const filled = sceneNos.findIndex((no) => !byScene.get(no));
+  const count = filled === -1 ? maxScenes : filled;
+  const gap = sceneNos.slice(count).some((no) => byScene.get(no));
+  const ready = !gap && count >= minScenes;
+  const range = minScenes === maxScenes ? `${minScenes}개` : `${minScenes}~${maxScenes}개`;
 
   return (
     <form action={formAction} className="stack">
@@ -55,7 +63,10 @@ export function PickForm({
       ))}
 
       <section>
-        <h2>장면에 쓸 클립 {sceneCount}개</h2>
+        <h2>장면에 쓸 클립 {range}</h2>
+        {minScenes !== maxScenes ? (
+          <p className="muted small">길이 자동: 1번부터 차례로 {range}를 고르면 고른 수만큼 장면이 됩니다(1분 미만).</p>
+        ) : null}
         <ol className="pick-slots">
           {sceneNos.map((no) => {
             const clip = byScene.get(no);
@@ -71,7 +82,9 @@ export function PickForm({
 
       <section>
         <h2>찾은 소재</h2>
-        <p className="muted small">미리 보고, 쓸 영상·사진에 장면 번호를 고르세요. 1번은 첫 2초 훅 장면입니다. 사진은 천천히 확대·이동해 영상처럼 씁니다.</p>
+        <p className="muted small">
+          미리 보고, 쓸 영상·사진에 장면 번호를 고르세요. 1번은 첫 2초 훅 장면입니다. 사진은 천천히 확대·이동해 영상처럼 씁니다.
+        </p>
         <ul className="pick-grid">
           {clips.map((clip) => {
             const sceneNo = scenes[clip.id] ?? 0;
@@ -87,10 +100,7 @@ export function PickForm({
                 </span>
                 <label className="pick-select">
                   <span className="sr-only">장면</span>
-                  <select
-                    value={sceneNo}
-                    onChange={(event) => choose(clip.id, Number(event.target.value))}
-                  >
+                  <select value={sceneNo} onChange={(event) => choose(clip.id, Number(event.target.value))}>
                     <option value={0}>쓰지 않음</option>
                     {sceneNos.map((no) => (
                       <option key={no} value={no}>
@@ -130,7 +140,13 @@ export function PickForm({
         <DirectionField defaultValue={state.direction ?? direction} />
         {state.error ? <p className="error">{state.error}</p> : null}
         <button type="submit" disabled={disabled || pending || !ready}>
-          {pending ? "요청 중…" : ready ? "이 클립으로 대본 만들기" : `장면 ${sceneCount}개를 모두 고르세요`}
+          {pending
+            ? "요청 중…"
+            : ready
+              ? `이 클립 ${count}개로 대본 만들기`
+              : gap
+                ? "1번부터 빈 장면 없이 차례로 고르세요"
+                : `장면 ${range}를 고르세요`}
         </button>
         <p className="muted small">고른 클립만 내려받아 저장하고(무료), 그 화면에 맞춰 Claude 로 대본을 만듭니다(대본 비용).</p>
       </section>

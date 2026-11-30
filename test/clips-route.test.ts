@@ -26,9 +26,16 @@ describe("영상 먼저 찾기(clips 길) 규칙", () => {
     expect(prompt).toContain("분량: 30초 영상 — 장면 4개(AI 영상 2개 + AI 이미지 2개), 내레이션 전체 공백 제외 111~130자");
     expect(prompt).toContain('- 장면 1: ocean waves (검색어 "winter sea", 원본 12초)');
     expect(prompt).toContain('- 장면 2: ice (검색어 "ice")');
-    expect(buildUserPrompt({ topic: "a", rules: lengthRules(30), outline: "", reviewerNote: null, previousNarration: null, recentEpisodes: [] })).not.toContain(
-      "클립",
-    );
+    expect(
+      buildUserPrompt({
+        topic: "a",
+        rules: lengthRules(30),
+        outline: "",
+        reviewerNote: null,
+        previousNarration: null,
+        recentEpisodes: [],
+      }),
+    ).not.toContain("클립");
   });
 
   it("대본 승인 뒤 바로 합성할 수 있다(장면 생성 없이)", () => {
@@ -78,7 +85,7 @@ describe.skipIf(!testDatabaseUrl)("영상 먼저 찾기: 클립 고르기·채�
     expect(canPick(episode)).toBe(true);
     const ids = clips.map((c) => c.id);
 
-    await expect(savePicks(episode, ids.slice(0, 3))).rejects.toThrow("장면 1~4");
+    await expect(savePicks(episode, ids.slice(0, 3))).rejects.toThrow("장면 1번부터 차례로 클립 4개");
     await expect(savePicks(episode, [ids[0], ids[0], ids[1], ids[2]])).rejects.toThrow("같은 클립");
     const other = await store.createSearchCollection("다른 수집");
     await store.startCollection(other.id, null);
@@ -108,7 +115,10 @@ describe.skipIf(!testDatabaseUrl)("영상 먼저 찾기: 클립 고르기·채�
     const dispatch = vi.fn(async () => {});
 
     await expect(triggerStep(episode.id, "script", dispatch)).rejects.toThrow("클립 4개를 먼저 고르세요");
-    await savePicks(episode, clips.slice(0, 4).map((c) => c.id));
+    await savePicks(
+      episode,
+      clips.slice(0, 4).map((c) => c.id),
+    );
     await triggerStep(episode.id, "script", dispatch);
     expect(dispatch).toHaveBeenCalledWith("script", episode.id);
 
@@ -129,7 +139,10 @@ describe.skipIf(!testDatabaseUrl)("영상 먼저 찾기: 클립 고르기·채�
     const { query } = await import("@/lib/db");
     const { episode, collection, clips } = await setup();
     const chosen = [clips[4], clips[1], clips[3], clips[0]];
-    await savePicks(episode, chosen.map((c) => c.id));
+    await savePicks(
+      episode,
+      chosen.map((c) => c.id),
+    );
 
     // 대본 검토 중에는 채우지 않는다
     await saveScript(episode.id, toDraft(validSubmission()), { source: "generated", warnings: [], model: null, usage: null });

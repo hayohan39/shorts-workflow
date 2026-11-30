@@ -28,7 +28,8 @@ export interface IdeaRequest {
   /** 채널 공통 프롬프트(화면에서 고친 값). */
   channelPrompt: string;
   categories: { name: string; prompt: string }[];
-  defaultSeconds: number;
+  /** null = 자동(주제에 맞게) */
+  defaultSeconds: number | null;
   recentTopics: string[];
 }
 
@@ -57,7 +58,7 @@ export function buildIdeasPrompt(request: IdeaRequest): string {
     "채널:",
     request.channelPrompt,
     "",
-    `기본 길이: ${request.defaultSeconds}초 (고를 수 있는 길이: ${TARGET_SECONDS.join("·")}초)`,
+    `기본 길이: ${request.defaultSeconds === null ? "주제에 맞게(핵심만, 보통 30~45초)" : `${request.defaultSeconds}초`} (고를 수 있는 길이: ${TARGET_SECONDS.join("·")}초)`,
     "",
     `카테고리별 요청(카테고리마다 기획안 하나씩, 모두 ${request.categories.length}개):`,
     ...request.categories.map((category) => `- [${category.name}] ${category.prompt}`),

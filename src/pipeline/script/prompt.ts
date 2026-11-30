@@ -1,4 +1,12 @@
-import { RULES, type LengthRules } from "@/pipeline/script/schema";
+import {
+  AUTO_GUIDE_SECONDS,
+  CHARS_PER_SECOND,
+  NARRATION_HARD_MAX,
+  RULES,
+  TAIL_SECONDS,
+  videoScenesFor,
+  type LengthRules,
+} from "@/pipeline/script/schema";
 
 // 대본 생성 프롬프트. 정책 근거는 docs/plan.md 7장 "정책 가드레일".
 // 시스템 프롬프트 = 공통 규칙(근거·형식) + 채널 지침(채널 설정에서 고친다, prompts 의 script:<채널>).
@@ -49,8 +57,7 @@ export function buildUserPrompt(input: PromptInput): string {
   const lines = [
     `주제: ${input.topic}`,
     "",
-    `분량: ${rules.seconds}초 영상 — 장면 ${rules.scenes}개(AI 영상 ${rules.videoScenes}개 + AI 이미지 ${rules.imageScenes}개), ` +
-      `내레이션 전체 공백 제외 ${rules.narrationMin}~${rules.narrationMax}자`,
+    `분량: ${lengthLine(rules)}`,
     "",
     "목차:",
     input.outline || "(목차 없음 — 주제에 맞게 구성)",
@@ -87,4 +94,24 @@ export function buildUserPrompt(input: PromptInput): string {
   }
   lines.push("", "조사를 마친 뒤 submit_script 도구로 대본을 제출하라.");
   return lines.join("\n");
+}
+
+/** 분량 한 줄. 고정 길이는 장면 수·글자 수를 정확히, 자동은 1분 미만만 지키고 나머지는 주제에 맞게(가이드만). */
+export function lengthLine(rules: LengthRules): string {
+  const sceneMix = (count: number) => `AI 영상 ${videoScenesFor(count)}개 + AI 이미지 ${count - videoScenesFor(count)}개`;
+  if (rules.seconds !== null) {
+    return (
+      `${rules.seconds}초 영상 — 장면 ${rules.minScenes}개(${sceneMix(rules.minScenes)}), ` +
+      `내레이션 전체 공백 제외 ${rules.narrationMin}~${rules.narrationMax}자`
+    );
+  }
+  const [low, high] = AUTO_GUIDE_SECONDS.map((seconds) => Math.floor((seconds - TAIL_SECONDS) * CHARS_PER_SECOND));
+  const scenes =
+    rules.minScenes === rules.maxScenes
+      ? `장면 ${rules.minScenes}개(고른 클립 수, ${sceneMix(rules.minScenes)})`
+      : `장면 ${rules.minScenes}~${rules.maxScenes}개 중 내용에 맞게(약 8초에 하나). AI 영상은 장면 수의 절반(올림)·최대 3개, 나머지는 AI 이미지`;
+  return (
+    `길이 자동 — 주제·컨셉에 맞게 정한다. 핵심만, 보통 ${AUTO_GUIDE_SECONDS[0]}~${AUTO_GUIDE_SECONDS[1]}초` +
+    `(내레이션 공백 제외 약 ${low}~${high}자). 1분 미만이어야 한다(내레이션 최대 ${NARRATION_HARD_MAX}자). ${scenes}`
+  );
 }
