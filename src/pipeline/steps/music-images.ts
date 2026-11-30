@@ -33,7 +33,7 @@ export async function runMusicImagesStep(
   const progress = options.progress ?? (async () => {});
   const track = await getMusicTrack(episode.id);
   if (!track?.lyricLines?.length) throw new Error("가사 줄 시각이 없습니다. 가사를 먼저 맞추고 확정하세요.");
-  const segment = musicSegment(track, episode.targetSeconds);
+  const segment = musicSegment(track);
   const assets = await listAssets(episode.id, "image");
 
   let plan = track.imagePlan;

@@ -120,11 +120,10 @@ describe.skipIf(!testDatabaseUrl || !hasFfmpeg)("하박 영상 합성 (실제 DB
     await rm(media, { recursive: true, force: true });
   });
 
-  it("음원 구간 + 이미지 2장(jpg·직접 올린 png) + 가사 → 20초 1080×1920 영상", async () => {
+  it("음원 전체 + 이미지 2장(jpg·직접 올린 png) + 가사 → 33초 1080×1920 영상", async () => {
     const { query } = await import("@/lib/db");
     const { createEpisode, getEpisode } = await import("@/pipeline/episodes");
-    const { saveMusicTrack, saveLyrics, saveLyricLines, setMusicStart, confirmLyrics, saveImagePlan } =
-      await import("@/pipeline/music/track");
+    const { saveMusicTrack, saveLyrics, saveLyricLines, confirmLyrics, saveImagePlan } = await import("@/pipeline/music/track");
     const { listAssets, saveAsset } = await import("@/pipeline/assets");
     const { runMusicComposeStep } = await import("@/pipeline/steps/music-compose");
 
@@ -132,9 +131,8 @@ describe.skipIf(!testDatabaseUrl || !hasFfmpeg)("하박 영상 합성 (실제 DB
     await saveMusicTrack(episode.id, {
       audioUrl: `${BLOB}/music/${episode.id}/song.mp3`,
       fileName: "song.mp3",
-      durationSeconds: 40,
+      durationSeconds: 33,
     });
-    await setMusicStart(episode.id, 10);
     await saveLyrics(episode.id, lines.map((line) => line.text).join("\n"));
     await saveLyricLines(episode.id, lines);
     await confirmLyrics(episode.id);
@@ -155,8 +153,8 @@ describe.skipIf(!testDatabaseUrl || !hasFfmpeg)("하박 영상 합성 (실제 DB
       version: 1,
       style: "s",
       scenes: [
-        { no: 1, start: 10, end: 22.6, prompt: "a" },
-        { no: 2, start: 22.6, end: 30, prompt: "b" },
+        { no: 1, start: 0, end: 12.6, prompt: "a" },
+        { no: 2, start: 12.6, end: 33, prompt: "b" },
       ],
       costUsd: 0,
     });
@@ -182,10 +180,10 @@ describe.skipIf(!testDatabaseUrl || !hasFfmpeg)("하박 영상 합성 (실제 DB
     await query("update episodes set status = 'rendering' where id = $1", [episode.id]);
 
     const result = await runMusicComposeStep((await getEpisode(episode.id))!, { deps });
-    expect(result.seconds).toBeCloseTo(20, 0);
+    expect(result.seconds).toBeCloseTo(33, 0);
     expect(uploads).toEqual([{ pathname: `music/${episode.id}/final.mp4`, bytes: expect.any(Number) }]);
     const [final] = await listAssets(episode.id, "final");
     expect(final).toMatchObject({ credits: 0, url: `${BLOB}/music/${episode.id}/final.mp4` });
-    expect(final.meta).toMatchObject({ planVersion: 1, segmentStart: 10, lyricLines: 4 });
+    expect(final.meta).toMatchObject({ planVersion: 1, segmentStart: 0, lyricLines: 6 });
   }, 180_000);
 });

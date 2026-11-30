@@ -26,9 +26,12 @@ export interface ImagePlan {
   costUsd: number | null;
 }
 
-/** 구간 길이에 따른 장면 수: 25초 이하 2장, 그보다 길면 3장. */
+/** 장면 수: 25초 이하 2장, 1분 이하 3장, 그보다 길면 약 20초마다 1장(최대 8장, 3분 곡 약 184크레딧). */
+export const MAX_SCENES = 8;
 export function sceneCount(seconds: number): number {
-  return seconds <= 25 ? 2 : 3;
+  if (seconds <= 25) return 2;
+  if (seconds <= 60) return 3;
+  return Math.min(MAX_SCENES, Math.ceil(seconds / 20));
 }
 
 const round = (seconds: number) => Math.round(seconds * 100) / 100;

@@ -1,10 +1,9 @@
 "use client";
 
 import { upload } from "@vercel/blob/client";
-import { useActionState, useRef, useState, type ChangeEvent } from "react";
-import { formatClock } from "@/lib/format";
+import { useState, type ChangeEvent } from "react";
 import { AUDIO_MAX_BYTES, MUSIC_MAX_SECONDS, MUSIC_MIN_SECONDS, musicUploadPath } from "@/pipeline/music/rules";
-import { saveMusicAudioAction, setMusicStartAction, type MusicActionState } from "../../music-actions";
+import { saveMusicAudioAction } from "../../music-actions";
 
 /** 브라우저에서 곡 길이를 읽는다(서버는 파일을 받지 않는다. 합성할 때 다시 잰다). */
 function readDuration(file: File): Promise<number> {
@@ -42,7 +41,11 @@ export function MusicUploader({ episodeId, replacing }: { episodeId: number; rep
       setProgress("곡 길이 확인 중");
       const duration = await readDuration(file);
       if (duration < MUSIC_MIN_SECONDS) throw new Error(`곡이 너무 짧습니다(${MUSIC_MIN_SECONDS}초 이상).`);
-      if (duration > MUSIC_MAX_SECONDS) throw new Error(`곡은 ${MUSIC_MAX_SECONDS / 60}분 이내만 올릴 수 있습니다.`);
+      if (duration > MUSIC_MAX_SECONDS) {
+        throw new Error(
+          `음원 전체가 쇼츠가 되어 ${MUSIC_MAX_SECONDS / 60}분(유튜브 쇼츠 최대) 이내만 올릴 수 있습니다. 잘라서 올리세요.`,
+        );
+      }
       const blob = await upload(musicUploadPath(episodeId, file.name), file, {
         access: "public",
         handleUploadUrl: "/api/music/upload",
@@ -77,109 +80,6 @@ export function MusicUploader({ episodeId, replacing }: { episodeId: number; rep
       </label>
       {progress ? <p className="small">{progress}…</p> : null}
       {error ? <p className="error small">{error}</p> : null}
-    </div>
-  );
-}
-
-/** 영상에 쓸 구간 고르기: 시작 지점을 옮기고 그 구간만 들어 본다. */
-export function MusicSegmentPicker({
-  episodeId,
-  audioUrl,
-  duration,
-  start: savedStart,
-  seconds,
-  editable,
-}: {
-  episodeId: number;
-  audioUrl: string;
-  duration: number;
-  start: number;
-  seconds: number;
-  editable: boolean;
-}) {
-  const [state, formAction, pending] = useActionState<MusicActionState, FormData>(setMusicStartAction, {});
-  const [start, setStart] = useState(savedStart);
-  const audioRef = useRef<HTMLAudioElement>(null);
-  // 구간 듣기: 끝 시각에 멈춘다. 사용자가 재생 막대를 직접 옮기면 멈추지 않는다(구간 듣기가 옮긴 것은 빼고).
-  const stopAt = useRef<number | null>(null);
-  const ownSeek = useRef(false);
-  const max = Math.max(0, Math.floor((duration - seconds) * 10) / 10);
-  const clamp = (value: number) => Math.min(Math.max(Math.round(value * 10) / 10, 0), max);
-
-  function playSegment() {
-    const audio = audioRef.current;
-    if (!audio) return;
-    ownSeek.current = true;
-    audio.currentTime = start;
-    stopAt.current = start + seconds;
-    void audio.play();
-  }
-
-  function onSeeking() {
-    if (ownSeek.current) ownSeek.current = false;
-    else stopAt.current = null;
-  }
-
-  function onTimeUpdate() {
-    const audio = audioRef.current;
-    if (audio && stopAt.current !== null && audio.currentTime >= stopAt.current) {
-      audio.pause();
-      stopAt.current = null;
-    }
-  }
-
-  return (
-    <div className="stack">
-      <audio ref={audioRef} src={audioUrl} controls preload="metadata" onTimeUpdate={onTimeUpdate} onSeeking={onSeeking} />
-      <p className="small">
-        쓸 구간:{" "}
-        <strong>
-          {formatClock(start)} ~ {formatClock(start + seconds)}
-        </strong>{" "}
-        ({seconds}초 · 곡 전체 {formatClock(duration)})
-      </p>
-      {editable && max > 0 ? (
-        <form action={formAction} className="stack">
-          <input type="hidden" name="id" value={episodeId} />
-          <input type="hidden" name="start" value={start} />
-          <label className="field">
-            <span>시작 지점</span>
-            <input
-              type="range"
-              min={0}
-              max={max}
-              step={0.1}
-              value={start}
-              onChange={(event) => setStart(clamp(Number(event.currentTarget.value)))}
-            />
-          </label>
-          <div className="row nudges">
-            <button type="button" className="secondary" onClick={() => setStart(clamp(start - 0.5))}>
-              −0.5초
-            </button>
-            <button type="button" className="secondary" onClick={() => setStart(clamp(start + 0.5))}>
-              +0.5초
-            </button>
-            <button type="button" className="secondary" onClick={() => setStart(clamp(audioRef.current?.currentTime ?? start))}>
-              재생 위치로
-            </button>
-          </div>
-          <div className="row nudges">
-            <button type="button" className="secondary" onClick={playSegment}>
-              ▶ 이 구간 듣기
-            </button>
-            <button type="submit" disabled={pending || start === savedStart}>
-              {pending ? "저장 중…" : "구간 저장"}
-            </button>
-          </div>
-          {state.error ? <p className="error small">{state.error}</p> : null}
-          {state.saved && start === savedStart ? <p className="muted small">저장했습니다.</p> : null}
-        </form>
-      ) : (
-        <button type="button" className="secondary" onClick={playSegment}>
-          ▶ 이 구간 듣기
-        </button>
-      )}
     </div>
   );
 }

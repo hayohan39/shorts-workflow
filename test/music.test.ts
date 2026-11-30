@@ -9,9 +9,9 @@ const BLOB = "https://abc123.public.blob.vercel-storage.com";
 
 describe("음악형 음원 규칙", () => {
   it("구간은 시작부터 에피소드 길이만큼, 곡 끝을 넘으면 당기고 곡이 짧으면 곡 전체", () => {
-    expect(musicSegment({ durationSeconds: 120, startSeconds: 42.5 }, 30)).toEqual({ start: 42.5, end: 72.5, seconds: 30 });
-    expect(musicSegment({ durationSeconds: 120, startSeconds: 110 }, 30)).toEqual({ start: 90, end: 120, seconds: 30 });
-    expect(musicSegment({ durationSeconds: 24, startSeconds: 5 }, 30)).toEqual({ start: 0, end: 24, seconds: 24 });
+    // 쇼츠 길이 = 음원 길이(구간을 고르지 않는다)
+    expect(musicSegment({ durationSeconds: 120 })).toEqual({ start: 0, end: 120, seconds: 120 });
+    expect(musicSegment({ durationSeconds: 24.004 })).toEqual({ start: 0, end: 24, seconds: 24 });
   });
 
   it("업로드 경로는 에피소드 폴더 아래 영문 파일 이름으로, 토큰은 그 형식에만 준다", () => {
@@ -110,13 +110,12 @@ describe.skipIf(!testDatabaseUrl)("음악형 에피소드 (실제 DB)", () => {
     expect(episode).toMatchObject({ route: "music", channel: "music", status: "queued" });
   });
 
-  it("음원을 저장하고 구간을 고른다. 바꾸면 구간은 처음부터", async () => {
+  it("음원을 저장한다(3분까지). 바꾸면 새 음원으로", async () => {
     const { createEpisode } = await import("@/pipeline/episodes");
-    const { getMusicTrack, saveMusicTrack, setMusicStart } = await import("@/pipeline/music/track");
+    const { getMusicTrack, saveMusicTrack } = await import("@/pipeline/music/track");
     const episode = await createEpisode({ topic: "랩", outline: "", route: "music", channel: "music", targetSeconds: 30 });
     const url = `${BLOB}/music/${episode.id}/song-x1.mp3`;
 
-    await expect(setMusicStart(episode.id, 10)).rejects.toThrow("음원을 먼저");
     await expect(
       saveMusicTrack(episode.id, { audioUrl: `${BLOB}/music/999/a.mp3`, fileName: "a.mp3", durationSeconds: 90 }),
     ).rejects.toThrow("주소");
@@ -129,17 +128,15 @@ describe.skipIf(!testDatabaseUrl)("음악형 에피소드 (실제 DB)", () => {
       audioUrl: url,
       fileName: "떡볶이.mp3",
       durationSeconds: 92.35,
-      startSeconds: 0,
     });
-
-    await setMusicStart(episode.id, 42.46);
-    expect((await getMusicTrack(episode.id))?.startSeconds).toBe(42.5);
-    await expect(setMusicStart(episode.id, 70)).rejects.toThrow("30초를 쓸 수 없습니다");
-    await expect(setMusicStart(episode.id, -1)).rejects.toThrow("올바르지");
+    // 음원 전체가 쇼츠라 유튜브 쇼츠 최대(3분)를 넘는 음원은 받지 않는다
+    await expect(saveMusicTrack(episode.id, { audioUrl: url, fileName: "long.mp3", durationSeconds: 181 })).rejects.toThrow(
+      "3분(유튜브 쇼츠 최대)",
+    );
 
     const replaced = `${BLOB}/music/${episode.id}/song2-x2.mp3`;
     await saveMusicTrack(episode.id, { audioUrl: replaced, fileName: "v2.mp3", durationSeconds: 60 });
-    expect(await getMusicTrack(episode.id)).toMatchObject({ audioUrl: replaced, startSeconds: 0, durationSeconds: 60 });
+    expect(await getMusicTrack(episode.id)).toMatchObject({ audioUrl: replaced, durationSeconds: 60 });
   });
 
   it("다른 길의 에피소드나 다음 단계로 넘어간 에피소드에는 저장하지 않는다", async () => {

@@ -8,7 +8,7 @@ import { saveLyricLinesAction, saveLyricsAction, type LyricsState, type MusicAct
 /** 탭은 듣고 누르기까지 늦게 눌리는 만큼(초) 앞당겨 적는다. */
 const TAP_LATENCY = 0.15;
 
-/** 가사 붙여 넣기 → 저장하고 자동 맞추기(Actions, 무료). */
+/** 가사 붙여 넣기 → 저장하고 자동 맞추기(Actions, 받아쓰기 무료) + 제목·컨셉 짓기(Claude). 누르는 것이 실행 확인이다. */
 export function LyricsForm({
   episodeId,
   lyrics,
@@ -42,7 +42,9 @@ export function LyricsForm({
       </label>
       {state.error ? <p className="error small">{state.error}</p> : null}
       <button type="submit" disabled={disabled || pending}>
-        {pending ? "저장 중…" : aligned ? "저장하고 다시 맞추기 (무료, 3~6분)" : "저장하고 자동 맞추기 (무료, 3~6분)"}
+        {pending
+          ? "저장 중…"
+          : `${aligned ? "저장하고 다시 맞추기" : "저장하고 자동 맞추기"} (3~6분 · 받아쓰기 무료 + 제목 짓기 Claude $0.01 미만)`}
       </button>
     </form>
   );

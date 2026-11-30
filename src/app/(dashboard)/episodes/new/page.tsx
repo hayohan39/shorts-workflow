@@ -48,12 +48,7 @@ export default async function NewEpisodePage({ searchParams }: PageProps<"/episo
           <p className="muted small">
             {ROUTE_ICONS.music} {ROUTE_HINTS.music} ({ROUTE_STAGES.music.map((stage) => stageLabel("music", stage)).join(" → ")})
           </p>
-          <MusicEpisodeForm
-            channel={channel.slug}
-            defaultSeconds={channel.defaultSeconds}
-            topicMax={TOPIC_MAX}
-            outlineMax={OUTLINE_MAX}
-          />
+          <MusicEpisodeForm channel={channel.slug} />
         </section>
       ) : (
         <>
