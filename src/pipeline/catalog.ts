@@ -25,6 +25,8 @@ export interface ModelCatalog {
   image: ModelOption[];
   /** 음성·오디오 (내레이션). */
   audio: ModelOption[];
+  /** 참고 이미지 + 글로 만드는 이미지(편집·참고 모델). 채널 대표 캐릭터를 넣는 장면에 쓴다. 예전 저장분에는 없다. */
+  imageRef?: ModelOption[];
   /** 위에 들지 않는 목록 {응답 키: 선택지}. */
   other: Record<string, ModelOption[]>;
 }
@@ -85,6 +87,18 @@ function imageOptions(entries: unknown[]): ModelOption[] {
   return options;
 }
 
+/** 참고 이미지를 받는 이미지 모델(편집 카테고리). 가상 피팅·업스케일은 뺀다. */
+function imageRefOptions(entries: unknown[]): ModelOption[] {
+  const options: ModelOption[] = [];
+  for (const raw of entries) {
+    const entry = (raw ?? {}) as Entry;
+    const id = str(entry.id);
+    if (!id || entry.category !== "edit") continue;
+    options.push(base(entry, id, [entry.multi_ref === true ? "여러 장 참고" : ""]));
+  }
+  return options;
+}
+
 function genericOptions(entries: unknown[]): ModelOption[] {
   const options: ModelOption[] = [];
   for (const raw of entries) {
@@ -98,13 +112,15 @@ function genericOptions(entries: unknown[]): ModelOption[] {
 const AUDIO_KEY = /audio|voice|speech|tts|music|sound/i;
 
 export function parseModelCatalog(listings: Record<string, unknown> | null): ModelCatalog {
-  const catalog: ModelCatalog = { video: [], image: [], audio: [], other: {} };
+  const catalog: ModelCatalog = { video: [], image: [], audio: [], other: {}, imageRef: [] };
   const root = (listings?.list_models ?? {}) as Entry;
   for (const [key, value] of Object.entries(root)) {
     if (!Array.isArray(value)) continue;
     if (/^video/i.test(key)) catalog.video.push(...videoOptions(value));
-    else if (/^image/i.test(key)) catalog.image.push(...imageOptions(value));
-    else if (AUDIO_KEY.test(key)) catalog.audio.push(...genericOptions(value));
+    else if (/^image/i.test(key)) {
+      catalog.image.push(...imageOptions(value));
+      catalog.imageRef!.push(...imageRefOptions(value));
+    } else if (AUDIO_KEY.test(key)) catalog.audio.push(...genericOptions(value));
     else catalog.other[key] = genericOptions(value);
   }
   return catalog;

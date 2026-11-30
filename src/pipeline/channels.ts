@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX, isCharacterBlobUrl, type ChannelCharacter } from "@/pipeline/character";
 import type { Route } from "@/pipeline/episodes";
 import { isTargetSeconds, TARGET_SECONDS } from "@/pipeline/script/schema";
 
@@ -23,6 +24,8 @@ export interface Channel {
   descriptionFooter: string;
   /** 영상 위쪽에 계속 띄우는 짧은 고지. 비우면 띄우지 않는다. */
   videoNotice: string;
+  /** 대표 캐릭터(참고 이미지). 장면 생성에 쓰는 규칙은 pipeline/character.ts */
+  character: ChannelCharacter;
 }
 
 interface ChannelRow {
@@ -37,10 +40,14 @@ interface ChannelRow {
   youtube_token_secret: string;
   description_footer: string;
   video_notice: string;
+  character_image_url: string | null;
+  character_name: string;
+  character_description: string;
+  character_enabled: boolean;
 }
 
 const COLUMNS = `slug, name, emoji, route, default_seconds, ideas_auto, ideas_every_days, youtube_channel_id, youtube_token_secret,
-  description_footer, video_notice`;
+  description_footer, video_notice, character_image_url, character_name, character_description, character_enabled`;
 
 export const CHANNEL_NAME_MAX = 40;
 export const DESCRIPTION_FOOTER_MAX = 300;
@@ -60,6 +67,12 @@ function toChannel(row: ChannelRow): Channel {
     youtubeTokenSecret: row.youtube_token_secret,
     descriptionFooter: row.description_footer,
     videoNotice: row.video_notice,
+    character: {
+      imageUrl: row.character_image_url,
+      name: row.character_name,
+      description: row.character_description,
+      enabled: row.character_enabled,
+    },
   };
 }
 
@@ -126,6 +139,37 @@ export async function updateIdeaSettings(slug: string, input: { auto: boolean; e
   const [row] = await query<ChannelRow>(
     `update channels set ideas_auto = $2, ideas_every_days = $3, updated_at = now() where slug = $1 returning ${COLUMNS}`,
     [slug, input.auto, input.everyDays],
+  );
+  if (!row) throw new RangeError("채널을 찾을 수 없습니다.");
+  return toChannel(row);
+}
+
+/** 대표 캐릭터의 이름·설명·사용 여부. 이미지 없이 켜도 되지만 장면 생성에는 이미지가 있을 때만 쓴다. */
+export async function updateCharacter(
+  slug: string,
+  input: { name: string; description: string; enabled: boolean },
+): Promise<Channel> {
+  const name = input.name.trim();
+  const description = input.description.trim();
+  if (name.length > CHARACTER_NAME_MAX) throw new RangeError(`캐릭터 이름은 ${CHARACTER_NAME_MAX}자 이내로 입력하세요.`);
+  if (description.length > CHARACTER_DESCRIPTION_MAX) {
+    throw new RangeError(`캐릭터 설명은 ${CHARACTER_DESCRIPTION_MAX}자 이내로 입력하세요.`);
+  }
+  const [row] = await query<ChannelRow>(
+    `update channels set character_name = $2, character_description = $3, character_enabled = $4, updated_at = now()
+      where slug = $1 returning ${COLUMNS}`,
+    [slug, name, description, input.enabled],
+  );
+  if (!row) throw new RangeError("채널을 찾을 수 없습니다.");
+  return toChannel(row);
+}
+
+/** 참고 이미지 주소를 바꾸거나(이 채널 폴더의 Blob 만) 지운다(null). */
+export async function setCharacterImage(slug: string, url: string | null): Promise<Channel> {
+  if (url !== null && !isCharacterBlobUrl(url, slug)) throw new RangeError("이미지 주소가 올바르지 않습니다. 다시 올리세요.");
+  const [row] = await query<ChannelRow>(
+    `update channels set character_image_url = $2, updated_at = now() where slug = $1 returning ${COLUMNS}`,
+    [slug, url],
   );
   if (!row) throw new RangeError("채널을 찾을 수 없습니다.");
   return toChannel(row);

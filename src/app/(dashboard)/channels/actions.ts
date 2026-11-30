@@ -5,7 +5,7 @@ import { parseTargetSeconds } from "@/pipeline/script/schema";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { createDispatcher, createWorkflowDispatcher, dispatchAvailability } from "@/lib/github";
-import { getChannel, updateChannel, updateIdeaSettings } from "@/pipeline/channels";
+import { getChannel, setCharacterImage, updateChannel, updateCharacter, updateIdeaSettings } from "@/pipeline/channels";
 import { setPoolKeywords } from "@/pipeline/clips/pool";
 import { failAdopt, requestAdopt } from "@/pipeline/clips/store";
 import { createEpisode } from "@/pipeline/episodes";
@@ -37,6 +37,36 @@ export async function updateChannelAction(_prev: ChannelSettingsState, formData:
 }
 
 // ── 추천(기획안) ─────────────────────────────────────────
+
+/** 채널 대표 캐릭터의 이름·설명·사용 여부. */
+export async function updateCharacterAction(_prev: ChannelSettingsState, formData: FormData): Promise<ChannelSettingsState> {
+  await requireSession();
+  try {
+    await updateCharacter(String(formData.get("slug") ?? ""), {
+      name: String(formData.get("name") ?? ""),
+      description: String(formData.get("description") ?? ""),
+      enabled: formData.get("enabled") === "on",
+    });
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+/** 브라우저가 Blob 에 올린 캐릭터 참고 이미지 주소를 저장하거나(이 채널 폴더만) 지운다(null). */
+export async function saveCharacterImageAction(input: { slug: string; url: string | null }): Promise<ChannelSettingsState> {
+  await requireSession();
+  try {
+    await setCharacterImage(String(input.slug), input.url === null ? null : String(input.url));
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
 
 export type IdeaActionState = { error?: string; saved?: boolean };
 
