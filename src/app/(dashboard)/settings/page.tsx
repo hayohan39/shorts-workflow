@@ -13,6 +13,8 @@ import { scriptCostSince } from "@/pipeline/scripts";
 import { getSettings } from "@/pipeline/settings";
 import { DEFAULT_VOICE_ID, DEFAULT_VOICE_MODEL, VOICE_MODELS, VOICES, voiceLabel } from "@/pipeline/voices";
 import { AutoProbe, ProbeButton } from "./probe-button";
+import { VoiceSamplesButton } from "./voice-samples-button";
+import { listVoiceSamples, missingSamples, SAMPLE_TEXT } from "@/pipeline/voice-samples";
 import { SettingsForm } from "./settings-form";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +35,8 @@ const COST_TYPE_LABELS: Record<string, string> = {
 
 export default async function SettingsPage() {
   await requireSession();
+  const samples = await listVoiceSamples();
+  const missingVoices = missingSamples(samples);
   const [settings, probe, lastSuccess, costStatus, costDays, actual, calculated, account] = await Promise.all([
     getSettings(),
     latestProbe(),
@@ -135,6 +139,33 @@ export default async function SettingsPage() {
         ) : null}
       </section>
 
+      <section id="voice-samples">
+        <h2>목소리 미리 듣기 (Google Chirp 3 HD)</h2>
+        <p className="muted small">모든 목소리가 같은 문장을 읽습니다: &ldquo;{SAMPLE_TEXT}&rdquo;</p>
+        {missingVoices.length ? (
+          <>
+            <VoiceSamplesButton
+              disabled={!availability.ok}
+              label={`샘플 만들기 (${missingVoices.length}개 · ${(missingVoices.length * SAMPLE_TEXT.length).toLocaleString("ko-KR")}자, Google 무료 한도 안)`}
+            />
+            {availability.ok ? null : <p className="warn small">{availability.reason}</p>}
+          </>
+        ) : null}
+        {samples.size ? (
+          <details>
+            <summary>목소리 {samples.size}개 들어 보기</summary>
+            <ul className="narrations">
+              {VOICES.filter((voice) => samples.has(voice.id)).map((voice) => (
+                <li key={voice.id}>
+                  <div className="small">{voiceLabel(voice)}</div>
+                  <audio controls preload="none" src={samples.get(voice.id)!.url} />
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </section>
+
       <section id="manymotions-credits">
         <h2>ManyMotions 크레딧</h2>
         {account?.credits != null ? (
@@ -145,13 +176,15 @@ export default async function SettingsPage() {
               : ""}
             <br />
             <span className="muted small">
-              {account.fetchedAt ? `${formatDateTime(account.fetchedAt)} 조회` : ""} · 응답의 <code>{account.creditsField}</code> 값 ·
-              모델 목록과 함께 매일 갱신. 아래 &quot;이번 달 사용&quot; 은 이 파이프라인이 쓴 크레딧만 센 값입니다.
+              {account.fetchedAt ? `${formatDateTime(account.fetchedAt)} 조회` : ""} · 응답의 <code>{account.creditsField}</code>{" "}
+              값 · 모델 목록과 함께 매일 갱신. 아래 &quot;이번 달 사용&quot; 은 이 파이프라인이 쓴 크레딧만 센 값입니다.
             </span>
           </p>
         ) : (
           <p className="muted small">
-            {account ? "잔여 크레딧을 아직 알아내지 못했습니다." : "아직 조회한 적이 없습니다. 아래 \"지금 새로 가져오기\" 를 누르세요."}
+            {account
+              ? "잔여 크레딧을 아직 알아내지 못했습니다."
+              : '아직 조회한 적이 없습니다. 아래 "지금 새로 가져오기" 를 누르세요.'}
           </p>
         )}
         {account?.message ? (

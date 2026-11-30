@@ -34,6 +34,7 @@ import {
   type Stage,
 } from "@/pipeline/workflow";
 import { googleCharsThisMonth } from "@/pipeline/steps/voice";
+import { listVoiceSamples } from "@/pipeline/voice-samples";
 import {
   DEFAULT_VOICE_MODEL,
   GOOGLE_FREE_CHARS,
@@ -359,6 +360,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                 canRun={narrationBlocked === null}
                 blockedReason={narrationBlocked}
                 googleUsage={{ used: await googleCharsThisMonth(), limit: GOOGLE_FREE_CHARS }}
+                samples={Object.fromEntries([...(await listVoiceSamples())].map(([id, sample]) => [id, sample.url]))}
               />
             ) : (
               <Empty>대본을 승인하면 목소리를 골라 내레이션을 만들 수 있습니다.</Empty>
