@@ -99,9 +99,8 @@ export async function deleteEpisodeAction(_prev: SimpleState, formData: FormData
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id) || id <= 0) return { error: "잘못된 요청입니다." };
   if (formData.get("confirm") !== "on") return { error: "되돌릴 수 없다는 것을 확인해 주세요." };
-  let channel: string;
   try {
-    ({ channel } = await deleteEpisode(id));
+    await deleteEpisode(id);
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };
     throw error;
@@ -114,7 +113,8 @@ export async function deleteEpisodeAction(_prev: SimpleState, formData: FormData
       );
     }
   }
-  redirect(`/channels/${channel}`);
+  refresh();
+  return {};
 }
 
 /** 대본 탭의 대본 방향 저장(다음 대본 생성부터 반영). */
