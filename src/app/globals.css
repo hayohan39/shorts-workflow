@@ -1334,3 +1334,14 @@ button.danger {
   grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
   gap: 0.75rem;
 }
+
+/* 채널 대표 캐릭터 참고 이미지 */
+.character-image {
+  display: block;
+  width: 100%;
+  max-width: 12rem;
+  height: auto;
+  border-radius: 0.4rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}

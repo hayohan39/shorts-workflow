@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { activeCharacter } from "@/pipeline/character";
 import { listPicks, pickCountOk, pickRangeLabel } from "@/pipeline/clips/picks";
 import type { Episode } from "@/pipeline/episodes";
 import { readAnthropicKey } from "@/pipeline/providers/anthropic";
@@ -45,6 +46,8 @@ export async function runScriptStep(
         sceneKinds: script.scenes.map((scene) => scene.kind).join("·"),
       })),
       clips: picks.map((clip) => ({ title: clip.title, keyword: clip.keyword, seconds: clip.durationSec, media: clip.media })),
+      // 편집형은 장면을 AI 로 만들지 않아 캐릭터를 쓰지 않는다.
+      character: episode.route === "clips" ? null : activeCharacter(channel?.character),
     },
     {
       model,

@@ -20,7 +20,8 @@ Submit them with the submit_images tool; that submission is the result of this t
 - Never ask for text, letters, signs, captions or logos in the image; lyrics are shown as subtitles on top.
 - Never depict a real person, a real singer, a celebrity look-alike, or a real brand or trademark. If the concept names one, describe a generic equivalent instead.
 - Each prompt: 1-3 sentences, concrete subjects and composition, no camera jargon lists.
-- If a channel guide or a direction for this song is given (written in Korean), follow it for style, mood and subjects, while still obeying the rules above.`;
+- If a channel guide or a direction for this song is given (written in Korean), follow it for style, mood and subjects, while still obeying the rules above.
+- characters: one boolean per scene, in order. If a channel character is given, set true for scenes where the character should appear (usually most scenes, but only where it fits); those images are made from the character's reference image, so describe only the character's action, expression, pose and setting, never its looks, and refer to it as "the character from the reference image". If no channel character is given, set all to false.`;
 
 export interface ImagePromptRequest {
   title: string;
@@ -30,11 +31,15 @@ export interface ImagePromptRequest {
   guide?: string;
   /** 이번 곡 제작 방향(가사 탭) */
   direction?: string;
+  /** 채널 대표 캐릭터(참고 이미지가 있고 사용으로 켠 채널만) */
+  character?: { name: string; description: string } | null;
 }
 
 export interface ImagePrompts {
   style: string;
   prompts: string[];
+  /** 장면마다 캐릭터 참고 이미지를 쓸지(캐릭터가 없으면 모두 false) */
+  characters: boolean[];
   model: string;
   costUsd: number | null;
 }
@@ -52,6 +57,12 @@ export function buildImagePromptsMessage(request: ImagePromptRequest): string {
     `Song title: ${request.title}`,
     `Concept: ${request.concept.trim() || "(none, infer from the title and lyrics)"}`,
     ...guidanceLines(request, { guide: "Channel guide", direction: "Direction for this song" }),
+    ...(request.character
+      ? [
+          "",
+          `Channel character: ${request.character.name.trim() || "the channel mascot"}${request.character.description.trim() ? ` (described in Korean: ${request.character.description.trim()})` : ""}`,
+        ]
+      : ["", "Channel character: none (set all characters to false)"]),
     "",
     `Scenes (${request.scenes.length}):`,
     ...request.scenes.map(
@@ -70,8 +81,9 @@ const submitTool: Anthropic.Beta.Messages.BetaTool = {
     properties: {
       style: { type: "string" },
       prompts: { type: "array", items: { type: "string" } },
+      characters: { type: "array", items: { type: "boolean" } },
     },
-    required: ["style", "prompts"],
+    required: ["style", "prompts", "characters"],
     additionalProperties: false,
   },
 };
@@ -124,7 +136,7 @@ export async function writeImagePrompts(
       messages.push({ role: "user", content: "Submit with the submit_images tool now." });
       continue;
     }
-    const input = call.input as { style: string; prompts: string[] };
+    const input = call.input as { style: string; prompts: string[]; characters?: boolean[] };
     const problems = checkImagePrompts(input, count);
     if (problems.length && !corrected) {
       corrected = true;
@@ -137,7 +149,15 @@ export async function writeImagePrompts(
       continue;
     }
     if (problems.length) throw fail(`이미지 프롬프트 형식 오류: ${problems.join(" / ")}`);
-    return { style: input.style.trim(), prompts: input.prompts.map((prompt) => prompt.trim()), model: response.model, costUsd };
+    // 캐릭터가 없으면 표시를 무시하고, 있으면 장면 수에 맞춘다(모자라면 false).
+    const characters = input.prompts.map((_, i) => Boolean(request.character) && input.characters?.[i] === true);
+    return {
+      style: input.style.trim(),
+      prompts: input.prompts.map((prompt) => prompt.trim()),
+      characters,
+      model: response.model,
+      costUsd,
+    };
   }
   throw fail(`이미지 프롬프트를 ${MAX_ROUNDS}번 안에 받지 못했습니다.`);
 }

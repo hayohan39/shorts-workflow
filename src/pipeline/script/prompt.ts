@@ -48,6 +48,8 @@ export interface PromptInput {
   previousNarration: string | null;
   /** 최근 다른 편의 훅과 장면 구성(겹치지 않게). */
   recentEpisodes: { title: string; hook: string; sceneKinds: string }[];
+  /** 채널 대표 캐릭터(참고 이미지가 있고 사용으로 켠 채널만). 없으면 character 는 모두 false. */
+  character?: { name: string; description: string } | null;
   /** 무료 영상 클립을 먼저 고른 편(clips 길)이면 장면 순서대로의 클립. 없으면 AI 로 장면을 만든다. */
   clips?: { title: string; keyword: string; seconds: number | null; media?: "video" | "image" }[];
 }
@@ -74,6 +76,7 @@ export function buildUserPrompt(input: PromptInput): string {
       lines.push(`- 장면 ${index + 1}: ${clip.title} (검색어 "${clip.keyword}"${kind})`);
     });
   }
+  lines.push("", ...characterLines(input.character ?? null));
   const direction = input.direction?.trim();
   if (direction) {
     lines.push(
@@ -114,4 +117,15 @@ export function lengthLine(rules: LengthRules): string {
     `길이 자동 — 주제·컨셉에 맞게 정한다. 핵심만, 보통 ${AUTO_GUIDE_SECONDS[0]}~${AUTO_GUIDE_SECONDS[1]}초` +
     `(내레이션 공백 제외 약 ${low}~${high}자). 1분 미만이어야 한다(내레이션 최대 ${NARRATION_HARD_MAX}자). ${scenes}`
   );
+}
+
+/** 채널 대표 캐릭터 안내. 캐릭터가 나오는 이미지 장면만 참고 이미지로 만든다(영상 장면은 기존대로). */
+export function characterLines(character: { name: string; description: string } | null): string[] {
+  if (!character) return ["이 채널은 대표 캐릭터를 쓰지 않는다. 모든 장면의 character 는 false 로 한다."];
+  const name = character.name.trim() || "채널 대표 캐릭터";
+  return [
+    `채널 대표 캐릭터: ${name}${character.description.trim() ? ` — ${character.description.trim()}` : ""}`,
+    "캐릭터가 나오면 어울리는 AI 이미지 장면(kind image)만 character 를 true 로 한다(보통 1~2개, 억지로 넣지 않는다). 영상 장면은 false.",
+    "character 가 true 인 장면의 prompt 에는 캐릭터의 행동·표정·자세·배경만 쓰고 생김새는 쓰지 않는다(참고 이미지로 생김새를 맞춘다). 'the character from the reference image' 로 가리킨다.",
+  ];
 }

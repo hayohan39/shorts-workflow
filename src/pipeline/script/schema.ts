@@ -21,6 +21,8 @@ export interface Scene {
   prompt: string;
   /** 실사풍 사람이 나오는가 → AI 합성 콘텐츠 공개 표시. */
   realistic_person: boolean;
+  /** 채널 대표 캐릭터가 나오는 이미지 장면인가 → 참고 이미지로 만든다. 예전 대본에는 없다(false). */
+  character?: boolean;
 }
 
 /** Claude 가 제출하는 형태. */
@@ -178,8 +180,12 @@ export const SUBMISSION_SCHEMA = {
           narration: { type: "string", description: "이 장면의 내레이션(자막으로도 그대로 쓰임)" },
           prompt: { type: "string", description: "영상·이미지 생성 프롬프트(영어 가능). 화면에 글자·숫자·로고 금지" },
           realistic_person: { type: "boolean", description: "실사풍 사람이 등장하면 true" },
+          character: {
+            type: "boolean",
+            description: "채널 대표 캐릭터가 나오는 이미지 장면이면 true(캐릭터가 없으면 모두 false)",
+          },
         },
-        required: ["no", "kind", "seconds", "narration", "prompt", "realistic_person"],
+        required: ["no", "kind", "seconds", "narration", "prompt", "realistic_person", "character"],
         additionalProperties: false,
       },
     },
@@ -236,6 +242,8 @@ export function toDraft(submission: ScriptSubmission, descriptionFooter = ""): S
       no: index + 1,
       narration: compact(scene.narration),
       prompt: compact(scene.prompt),
+      // 캐릭터 참고는 이미지 장면만(영상 장면은 아직 참고 이미지를 쓰지 않는다).
+      character: scene.kind === "image" && scene.character === true,
     }));
   const tags = ["#shorts", ...submission.tags.map(normalizeTag)].filter((tag, index, all) => tag && all.indexOf(tag) === index);
   return {

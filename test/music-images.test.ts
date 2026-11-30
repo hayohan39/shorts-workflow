@@ -108,6 +108,24 @@ describe("하박 장면 나누기", () => {
 });
 
 describe("하박 이미지 프롬프트", () => {
+  it("채널 캐릭터가 있으면 장면마다 캐릭터 여부를 받고, 없으면 모두 false", async () => {
+    const scenes = planSections(lines, { start: 10, end: 30 });
+    const base = { title: "떡볶이 랩", concept: "", scenes };
+    const withChar = fakeSend([reply({ style: "s", prompts: ["a", "b"], characters: [true, false] })]);
+    const result = await writeImagePrompts(
+      { ...base, character: { name: "하박이", description: "" } },
+      { model: "m", send: withChar.send },
+    );
+    expect(result.characters).toEqual([true, false]);
+    expect(buildImagePromptsMessage({ ...base, character: { name: "하박이", description: "곰" } })).toContain(
+      "Channel character: 하박이",
+    );
+    // 캐릭터가 없으면 Claude 가 true 를 보내도 쓰지 않는다
+    const none = fakeSend([reply({ style: "s", prompts: ["a", "b"], characters: [true, true] })]);
+    expect((await writeImagePrompts(base, { model: "m", send: none.send })).characters).toEqual([false, false]);
+    expect(buildImagePromptsMessage(base)).toContain("Channel character: none");
+  });
+
   const request = {
     title: "떡볶이 랩",
     concept: "분식집 광고 랩",

@@ -12,6 +12,7 @@ import {
   type PromptVersion,
 } from "@/pipeline/prompts";
 import { ChannelSettingsForm } from "./channel-settings-form";
+import { CharacterForm } from "./character-form";
 import { IdeaSettingsForm, PoolKeywordsForm, PromptForm } from "./idea-settings-forms";
 import { KEYWORDS_PER_RUN, listPoolKeywords, POOL_KEYWORD_MAX } from "@/pipeline/clips/pool";
 
@@ -57,6 +58,25 @@ export default async function ChannelSettingsPage({ params }: PageProps<"/channe
           channel={channel}
           nameMax={CHANNEL_NAME_MAX}
           limits={{ notice: VIDEO_NOTICE_MAX, footer: DESCRIPTION_FOOTER_MAX }}
+        />
+      </section>
+      <section id="character" className="stack">
+        <h2>대표 캐릭터</h2>
+        <p className="muted small">
+          {channel.route === "clips"
+            ? "이 채널은 무료 영상 클립으로 장면을 채워 지금은 캐릭터를 쓰지 않습니다. 미리 올려 두면 AI 장면을 만들 때 쓸 수 있습니다."
+            : "참고 이미지를 올리고 켜 두면, Claude 가 캐릭터가 나오면 좋을 장면을 고르고 그 장면은 참고 이미지 모델(Seedream 4.5 Edit 등)로 캐릭터를 맞춰 만듭니다. 꺼 두거나 이미지가 없으면 지금처럼 만듭니다."}
+        </p>
+        <CharacterForm
+          slug={channel.slug}
+          character={channel.character}
+          usage={
+            channel.route === "music"
+              ? "하박 장면 이미지"
+              : channel.route === "clips"
+                ? "AI 장면이 생기면"
+                : "AI 이미지 장면, 영상 장면은 아직 제외"
+          }
         />
       </section>
       {channel.route === "music" ? (

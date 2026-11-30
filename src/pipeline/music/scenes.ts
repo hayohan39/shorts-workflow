@@ -14,6 +14,8 @@ export interface MusicScene {
   end: number;
   /** 이미지 생성 프롬프트(영어, 화면에서 고칠 수 있다). */
   prompt: string;
+  /** 채널 대표 캐릭터 참고 이미지로 만드는 장면인가(예전 구성에는 없다). */
+  character?: boolean;
 }
 
 export interface ImagePlan {

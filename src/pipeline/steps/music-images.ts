@@ -13,7 +13,15 @@ import { effectiveModels } from "@/pipeline/recommended";
 import { createSender, type SendMessage } from "@/pipeline/script/generate";
 import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
 import { getSettings } from "@/pipeline/settings";
-import { defaultRenderDeps, generateToBlob, SCENE_CREDITS, type RenderStepDeps } from "@/pipeline/steps/render";
+import {
+  defaultRenderDeps,
+  generateToBlob,
+  SCENE_CREDITS,
+  withCharacterModel,
+  type RenderStepDeps,
+} from "@/pipeline/steps/render";
+import { activeCharacter } from "@/pipeline/character";
+import { getChannel } from "@/pipeline/channels";
 
 // 하박 이미지 만들기(음악형의 render 단계). ManyMotions 크레딧(장면마다 약 23)과 Claude(프롬프트, $0.01 미만)를 쓴다.
 //   1. 구성이 없으면: 구간을 가사 줄 경계로 2~3 장면으로 나누고(music/scenes.ts) Claude 가 장면별 프롬프트를 쓴다.
@@ -47,8 +55,11 @@ export async function runMusicImagesStep(
   }
 
   const [settings, probe] = await Promise.all([getSettings(), latestSuccessfulProbe()]);
-  const modelId = effectiveModels(settings, probe?.catalog ?? { video: [], image: [], audio: [], other: {} }).image;
+  const models = effectiveModels(settings, probe?.catalog ?? { video: [], image: [], audio: [], other: {} });
+  const modelId = models.image;
   if (!modelId) throw new Error("이미지 모델이 없습니다. 설정에서 모델 목록을 새로 가져오세요.");
+  // 채널 대표 캐릭터: 켜져 있고 참고 이미지·참고 모델이 있으면, 캐릭터 장면을 참고 이미지로 만든다. 없으면 기존대로.
+  const character = withCharacterModel(activeCharacter((await getChannel(episode.channel))?.character), models.imageRef);
   const estimate = missing.length * SCENE_CREDITS.image;
   const credits = await monthlyCredits();
   if (credits.used + estimate > credits.limit) {
@@ -63,7 +74,13 @@ export async function runMusicImagesStep(
     const model = settings.scriptModel || DEFAULT_SCRIPT_MODEL;
     await progress(`장면 ${sections.length}개로 나누고 이미지 프롬프트 쓰는 중 (${model})`);
     const written = await writeImagePrompts(
-      { title: episode.topic, concept: episode.outline, scenes: sections, ...(await musicGuidance(episode)) },
+      {
+        title: episode.topic,
+        concept: episode.outline,
+        scenes: sections,
+        ...(await musicGuidance(episode)),
+        character: character ? { name: character.name, description: character.description } : null,
+      },
       { model, send: deps.send },
     );
     const versions = assets.map((asset) => Number(asset.meta.planVersion)).filter(Number.isFinite);
@@ -75,6 +92,7 @@ export async function runMusicImagesStep(
         start: section.start,
         end: section.end,
         prompt: written.prompts[i],
+        character: written.characters[i],
       })),
       costUsd: written.costUsd,
     } satisfies ImagePlan;
@@ -89,21 +107,28 @@ export async function runMusicImagesStep(
   await progress(`이미지 ${todo.map((scene) => scene.no).join("·")}번 만드는 중`);
   const makeScene = async (scene: MusicScene) => {
     const prompt = fullPrompt(scene.prompt, current.style);
+    const withRef = scene.character === true && character !== null;
     const made = await generateToBlob(deps, {
       kind: "image",
-      modelId,
-      params: { prompt, aspect_ratio: "9:16", count: 1 },
+      modelId: withRef ? character.modelId : modelId,
+      params: { prompt, aspect_ratio: "9:16", count: 1, ...(withRef ? { image_urls: [character.imageUrl] } : {}) },
       pathname: `music/${episode.id}/scene-${scene.no}.jpg`,
     });
     await saveAsset({
       episodeId: episode.id,
       kind: "image",
       sceneNo: scene.no,
-      model: modelId,
+      model: withRef ? character.modelId : modelId,
       mmJobId: made.jobId,
       credits: made.credits,
       url: made.url,
-      meta: { planVersion: current.version, prompt, sourceUrl: made.sourceUrl, attempts: made.attempts },
+      meta: {
+        planVersion: current.version,
+        prompt,
+        sourceUrl: made.sourceUrl,
+        attempts: made.attempts,
+        ...(withRef ? { character: true } : {}),
+      },
     });
     finished++;
     spent += made.credits;

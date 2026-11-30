@@ -7,7 +7,17 @@ import { validSubmission } from "./helpers/script";
 const listings = {
   list_models: {
     video: [{ name: "Kling 3.0 Standard", t2v_id: "kling/v3/standard/t2v", durations: [5, 10], aspect_ratios: ["9:16"] }],
-    image: [{ id: "seedream/4.5/t2i", name: "Seedream 4.5", category: "generate", aspect_ratios: ["9:16"], requires_image: false }],
+    image: [
+      { id: "seedream/4.5/t2i", name: "Seedream 4.5", category: "generate", aspect_ratios: ["9:16"], requires_image: false },
+      {
+        id: "seedream/4.5/edit",
+        name: "Seedream 4.5 Edit",
+        category: "edit",
+        multi_ref: true,
+        aspect_ratios: ["9:16"],
+        requires_image: true,
+      },
+    ],
   },
 };
 
@@ -71,7 +81,8 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Media Forge�
         uploads.push(pathname);
         return { url: `https://blob.example/${pathname}` };
       },
-      fetchImpl: (async () => new Response(new Uint8Array([1]), { headers: { "content-type": "image/jpeg" } })) as unknown as typeof fetch,
+      fetchImpl: (async () =>
+        new Response(new Uint8Array([1]), { headers: { "content-type": "image/jpeg" } })) as unknown as typeof fetch,
       headersFor: (url) => (url.startsWith("https://manymotions.com") ? { Authorization: "Bearer k" } : undefined),
       poll: { initialDelayMs: 0, sleep: async () => {} },
     };
@@ -93,20 +104,67 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Media Forge�
     const video = submits.find((s) => s.type === "video")!;
     expect(video).toMatchObject({ model_id: "kling/v3/standard/t2v", params: { duration: 5, aspect_ratio: "9:16" } });
     expect(submits.find((s) => s.type === "image")).toMatchObject({ model_id: "seedream/4.5/t2i", params: { count: 1 } });
-    expect(uploads.sort()).toEqual([1, 2, 3, 4].map((no) => expect.stringMatching(new RegExp(`^episodes/${episode.id}/scene-${no}\\.`))));
+    expect(uploads.sort()).toEqual(
+      [1, 2, 3, 4].map((no) => expect.stringMatching(new RegExp(`^episodes/${episode.id}/scene-${no}\\.`))),
+    );
     expect(notes.at(-1)).toBe("장면 4/4 완료 · 256크레딧");
 
     const assets = await listAssets(episode.id);
     expect(assets.map((a) => a.sceneNo).sort()).toEqual([1, 2, 3, 4]);
     expect(assets.find((a) => a.sceneNo === 1)?.meta).toMatchObject({ scriptVersion: 1, attempts: 2 });
     // 이미지 결과는 ManyMotions 상대 경로 → 절대 주소로 받아 온다.
-    expect(assets.find((a) => a.kind === "image")?.meta.sourceUrl).toMatch(/^https:\/\/manymotions\.com\/api\/media-forge\/asset\//);
+    expect(assets.find((a) => a.kind === "image")?.meta.sourceUrl).toMatch(
+      /^https:\/\/manymotions\.com\/api\/media-forge\/asset\//,
+    );
     expect((await monthlyCredits()).used).toBe(256);
 
     // 다시 돌려도 이미 만든 장면은 만들지 않는다.
     const again = fakeDeps(() => "ok");
     expect(await runRenderStep(episode, { deps: again.deps })).toEqual({ created: 0, credits: 0 });
     expect(again.submits).toHaveLength(0);
+  });
+
+  it("채널 캐릭터가 켜져 있으면 캐릭터 장면만 참고 이미지 모델로, 꺼져 있으면 기존대로", async () => {
+    const { query } = await import("@/lib/db");
+    const { createEpisode, getEpisode } = await import("@/pipeline/episodes");
+    const { saveScript } = await import("@/pipeline/scripts");
+    const { toDraft } = await import("@/pipeline/script/schema");
+    const { setCharacterImage, updateCharacter } = await import("@/pipeline/channels");
+    const { runRenderStep } = await import("@/pipeline/steps/render");
+    const { listAssets } = await import("@/pipeline/assets");
+    const imageUrl = "https://abc123.public.blob.vercel-storage.com/channels/raccoon/character-x.png";
+    await setCharacterImage("raccoon", imageUrl);
+    await updateCharacter("raccoon", { name: "라쿤씨", description: "", enabled: true });
+
+    const make = async (topic: string) => {
+      const submission = validSubmission();
+      submission.scenes[1].character = true;
+      const episode = await createEpisode({ topic, outline: "", channel: "raccoon" });
+      await saveScript(episode.id, toDraft(submission), { source: "generated", warnings: [], model: null, usage: null });
+      await query("update episodes set status = 'approved' where id = $1", [episode.id]);
+      return (await getEpisode(episode.id))!;
+    };
+    const episode = await make("캐릭터");
+    const { deps, submits } = fakeDeps(() => "ok");
+    await runRenderStep(episode, { deps });
+    const images = submits.filter((s) => s.type === "image");
+    expect(images.find((s) => s.params.prompt === validSubmission().scenes[1].prompt)).toMatchObject({
+      model_id: "seedream/4.5/edit",
+      params: { image_urls: [imageUrl], aspect_ratio: "9:16" },
+    });
+    // 캐릭터 장면이 아닌 이미지 장면은 기존 모델, 참고 이미지 없음
+    const plain = images.find((s) => s.params.prompt === validSubmission().scenes[3].prompt)!;
+    expect(plain.model_id).toBe("seedream/4.5/t2i");
+    expect(plain.params.image_urls).toBeUndefined();
+    expect((await listAssets(episode.id)).find((a) => a.sceneNo === 2)?.meta).toMatchObject({ character: true });
+
+    // 꺼 두면 캐릭터 장면 표시가 있어도 기존대로
+    await updateCharacter("raccoon", { name: "라쿤씨", description: "", enabled: false });
+    const off = fakeDeps(() => "ok");
+    await runRenderStep(await make("캐릭터 끔"), { deps: off.deps });
+    expect(off.submits.filter((s) => s.type === "image").every((s) => s.model_id === "seedream/4.5/t2i")).toBe(true);
+    await expect(setCharacterImage("raccoon", "https://evil.example/x.png")).rejects.toThrow("주소");
+    await setCharacterImage("raccoon", null);
   });
 
   it("일부가 실패하면 끝난 장면만 저장하고, 다시 시도하면 나머지만 만든다", async () => {

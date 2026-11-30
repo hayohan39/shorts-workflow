@@ -71,8 +71,8 @@ describe("모델 목록 분류", () => {
   });
 
   it("응답이 없거나 형태가 달라도 깨지지 않는다", () => {
-    expect(parseModelCatalog(null)).toEqual({ video: [], image: [], audio: [], other: {} });
-    expect(parseModelCatalog({ list_models: { error: "401" } })).toEqual({ video: [], image: [], audio: [], other: {} });
+    expect(parseModelCatalog(null)).toEqual({ video: [], image: [], audio: [], other: {}, imageRef: [] });
+    expect(parseModelCatalog({ list_models: { error: "401" } })).toEqual({ video: [], image: [], audio: [], other: {}, imageRef: [] });
   });
 });
 
@@ -91,6 +91,7 @@ describe("추천 모델", () => {
       video: "kling/v3/standard/text-to-video",
       image: "openai/gpt-image-2.5/flare/text-to-image",
       voice: "elevenlabs/v3/tts",
+      imageRef: expect.anything(),
     });
     expect(
       recommendedOption("image", [option("a", "GPT Image"), option("b", "Seedream 4.5"), option("c", "Seedream 5.0")])?.id,
@@ -98,7 +99,7 @@ describe("추천 모델", () => {
     // 세로를 못 하면 이름이 맞아도 고르지 않는다.
     expect(recommendedOption("image", [option("b", "Seedream 4.5", false), option("a", "Other")])?.id).toBe("a");
     expect(recommendedOption("video", [option("v", "Kling 3.0 Pro", true, false)])).toBeNull();
-    expect(recommendedModels(parseModelCatalog(null))).toEqual({ video: null, image: null, voice: null });
+    expect(recommendedModels(parseModelCatalog(null))).toEqual({ video: null, image: null, voice: null, imageRef: null });
   });
 
   it("설정에 저장된 값이 있으면 그것을, 없으면 추천 모델을 쓴다", () => {
@@ -108,6 +109,7 @@ describe("추천 모델", () => {
       video: "my/video",
       image: "openai/gpt-image-2.5/flare/text-to-image",
       voice: "elevenlabs/v3/tts",
+      imageRef: expect.anything(),
     });
   });
 });
