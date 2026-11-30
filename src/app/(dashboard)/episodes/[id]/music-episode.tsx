@@ -12,6 +12,7 @@ import { listAssets } from "@/pipeline/assets";
 import { canEditMusic, musicSegment } from "@/pipeline/music/rules";
 import { sceneCount, sceneImages } from "@/pipeline/music/scenes";
 import { getMusicTrack } from "@/pipeline/music/track";
+import { SCENE_CREDITS } from "@/pipeline/steps/render";
 import { musicUploadFields, musicUploadText } from "@/pipeline/music/upload";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
 import { isStage, ROUTE_ICONS, ROUTE_LABELS, ROUTE_STAGES, stageLabel, workflow, type Stage } from "@/pipeline/workflow";
@@ -197,6 +198,9 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
                     lyrics={track.lyrics}
                     aligned={Boolean(lines?.length)}
                     disabled={!editable}
+                    autoLabel={`자동 만들기 (가사 → 이미지 ${sceneCount(track.durationSeconds)}장 → 영상 · 약 ${(
+                      sceneCount(track.durationSeconds) * SCENE_CREDITS.image
+                    ).toLocaleString("ko-KR")}크레딧 + Claude $0.02 미만 · 10분 안팎)`}
                   />
                 ) : (
                   <pre className="raw prewrap">{track.lyrics}</pre>

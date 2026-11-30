@@ -14,12 +14,15 @@ export function LyricsForm({
   lyrics,
   aligned,
   disabled,
+  autoLabel,
 }: {
   episodeId: number;
   lyrics: string;
   /** 이미 맞춘 줄이 있는가 */
   aligned: boolean;
   disabled: boolean;
+  /** "자동 만들기" 버튼 글(예상 비용 포함). 없으면 버튼을 보이지 않는다. */
+  autoLabel?: string | null;
 }) {
   const [state, action, pending] = useActionState<LyricsState, FormData>(saveLyricsAction, {});
   return (
@@ -46,6 +49,17 @@ export function LyricsForm({
           ? "저장 중…"
           : `${aligned ? "저장하고 다시 맞추기" : "저장하고 자동 맞추기"} (3~6분 · 받아쓰기 무료 + 제목 짓기 Claude $0.01 미만)`}
       </button>
+      {autoLabel ? (
+        <>
+          <button type="submit" name="mode" value="auto" className="secondary" disabled={disabled || pending}>
+            {pending ? "저장 중…" : autoLabel}
+          </button>
+          <small className="muted">
+            가사 맞추기 → 가사 확정 → 이미지 → 영상 합성을 한 번에 이어서 하고, 영상 검토에서 멈춥니다. 어긋난 가사·이미지는
+            영상을 본 뒤 고쳐 다시 합성할 수 있습니다.
+          </small>
+        </>
+      ) : null}
     </form>
   );
 }

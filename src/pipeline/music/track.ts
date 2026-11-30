@@ -25,6 +25,8 @@ export interface MusicTrack {
   imagePlan: ImagePlan | null;
   /** 화면에서 고친 유튜브 제목·설명·태그. 없으면 기본값(music/upload.ts). */
   uploadText: MusicUploadFields | null;
+  /** "자동 만들기": 가사 맞추기가 끝나면 확정 → 이미지 → 합성을 이어서 한다(pipeline/chain.ts). */
+  autoMake: boolean;
   updatedAt: Date;
 }
 
@@ -37,10 +39,12 @@ interface TrackRow {
   lyric_lines: LyricLine[] | null;
   image_plan: ImagePlan | null;
   upload_text: MusicUploadFields | null;
+  auto_make: boolean;
   updated_at: Date;
 }
 
-const COLUMNS = "episode_id, audio_url, file_name, duration_seconds, lyrics, lyric_lines, image_plan, upload_text, updated_at";
+const COLUMNS =
+  "episode_id, audio_url, file_name, duration_seconds, lyrics, lyric_lines, image_plan, upload_text, auto_make, updated_at";
 
 function toTrack(row: TrackRow): MusicTrack {
   return {
@@ -52,6 +56,7 @@ function toTrack(row: TrackRow): MusicTrack {
     lyricLines: row.lyric_lines,
     imagePlan: row.image_plan,
     uploadText: row.upload_text,
+    autoMake: row.auto_make,
     updatedAt: row.updated_at,
   };
 }
@@ -277,4 +282,9 @@ export async function saveMusicUploadText(episodeId: number, input: MusicUploadF
     );
     if (!rowCount) throw new RangeError("음원을 먼저 올리세요.");
   });
+}
+
+/** "자동 만들기" 표시를 켜거나 끈다. */
+export async function setAutoMake(episodeId: number, on: boolean): Promise<void> {
+  await query("update music_tracks set auto_make = $2 where episode_id = $1", [episodeId, on]);
 }
