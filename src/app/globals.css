@@ -1214,13 +1214,30 @@ details.manual > summary {
 }
 
 /* 쇼츠 삭제: 화면 맨 아래, 접어 둔다 */
-.danger-zone {
-  margin-top: 2rem;
+/* 쇼츠 목록: 카드 옆 삭제 버튼 */
+.card-item {
+  display: flex;
+  gap: 0.4rem;
+  align-items: stretch;
 }
 
-.danger-zone > summary {
+.card-item > .card {
+  flex: 1;
+  min-width: 0;
+}
+
+button.card-delete {
+  flex: none;
+  width: 2.6rem;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+button.card-delete:hover:not(:disabled) {
   color: var(--error);
-  font-weight: 600;
+  border-color: var(--error);
 }
 
 button.danger {

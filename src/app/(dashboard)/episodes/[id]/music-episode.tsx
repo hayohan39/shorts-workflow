@@ -5,7 +5,7 @@ import { WorkflowTabs } from "@/components/workflow-steps";
 import { formatClock, formatDateTime, formatElapsed } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
 import { channelLabel, type Channel } from "@/pipeline/channels";
-import { isScheduledAhead, type Episode } from "@/pipeline/episodes";
+import type { Episode } from "@/pipeline/episodes";
 import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { isStale, runnableStep } from "@/pipeline/trigger";
 import { listAssets } from "@/pipeline/assets";
@@ -13,7 +13,6 @@ import { canEditMusic, musicSegment } from "@/pipeline/music/rules";
 import { sceneCount, sceneImages } from "@/pipeline/music/scenes";
 import { getMusicTrack } from "@/pipeline/music/track";
 import { isStage, ROUTE_ICONS, ROUTE_LABELS, ROUTE_STAGES, stageLabel, workflow, type Stage } from "@/pipeline/workflow";
-import { DeleteEpisodeForm } from "./delete-form";
 import { ConfirmLyricsButton } from "./image-forms";
 import { LyricsEditor, LyricsForm } from "./lyrics-forms";
 import { MusicImagesPanel } from "./music-images";
@@ -247,13 +246,6 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
           <Empty>{COMING[tab]}</Empty>
         )}
       </div>
-
-      <DeleteEpisodeForm
-        episodeId={episode.id}
-        uploaded={Boolean(episode.youtubeVideoId)}
-        scheduled={isScheduledAhead(episode)}
-        busy={isBusy(episode) && !isStale(episode)}
-      />
 
       <p className="muted small meta">
         만든 시각 {formatDateTime(episode.createdAt)} · 마지막 변경 {formatDateTime(episode.updatedAt)}
