@@ -24,7 +24,7 @@ export function defaultComposeDeps(): ComposeDeps {
   return { put: createBlobPut(readBlobToken()) };
 }
 
-async function download(url: string, file: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function download(url: string, file: string, fetchImpl: typeof fetch = fetch): Promise<void> {
   const response = await fetchImpl(url);
   if (!response.ok) throw new Error(`파일을 내려받지 못했습니다(${response.status}): ${url}`);
   await writeFile(file, Buffer.from(await response.arrayBuffer()));

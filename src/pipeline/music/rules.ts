@@ -45,11 +45,17 @@ export function canEditMusic(episode: Pick<Episode, "route" | "status" | "step" 
   return episode.status === "queued" || (episode.status === "failed" && episode.step === "align");
 }
 
-/** 이미지 장면을 고칠 수 있는가: 가사를 확정한 뒤(이미지 단계), 이미지 만들기가 실패했을 때, 도는 작업이 없을 때. */
+/**
+ * 이미지 장면을 고칠 수 있는가: 가사를 확정한 뒤(이미지 단계)·합성한 영상을 검토하는 중·이미지 만들기나 합성이 실패했을 때,
+ * 도는 작업이 없을 때. 영상 검토 중에 이미지를 바꾸면 다시 합성한다.
+ */
 export function canEditImages(episode: Pick<Episode, "route" | "status" | "step" | "stepState">): boolean {
   if (episode.route !== "music" || isBusy(episode)) return false;
   return (
-    episode.status === "approved" || episode.status === "rendering" || (episode.status === "failed" && episode.step === "render")
+    episode.status === "approved" ||
+    episode.status === "rendering" ||
+    episode.status === "video_review" ||
+    (episode.status === "failed" && (episode.step === "render" || episode.step === "compose"))
   );
 }
 

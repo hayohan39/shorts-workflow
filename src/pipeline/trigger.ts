@@ -53,9 +53,13 @@ export async function triggerStep(id: number, step: Step, dispatch: Dispatcher, 
   if (current.route === "music" && (step === "script" || step === "voice")) {
     throw new TransitionError("음악형 쇼츠는 대본·내레이션 없이 올린 음원으로 만듭니다.");
   }
-  if (current.route === "music" && step === "render") {
+  if (step === "render" && current.status === "video_review" && current.route !== "music") {
+    throw new TransitionError("합성한 영상이 있습니다. 장면을 다시 만들려면 장면 탭에서 다시 만들기를 쓰세요.");
+  }
+  if (current.route === "music" && (step === "render" || step === "compose")) {
     const track = await getMusicTrack(id);
     if (!track?.lyricLines?.length) throw new TransitionError("가사를 먼저 맞추고 확정하세요.");
+    if (step === "compose" && !track.imagePlan) throw new TransitionError("이미지를 먼저 만드세요.");
   }
   if (step === "align") {
     const track = current.route === "music" ? await getMusicTrack(id) : null;

@@ -3,6 +3,7 @@ import { refreshManyMotionsAccount } from "@/pipeline/accounts";
 import { readManyMotionsKey } from "@/pipeline/providers/manymotions";
 import { runAlignStep } from "@/pipeline/steps/align";
 import { runComposeStep } from "@/pipeline/steps/compose";
+import { runMusicComposeStep } from "@/pipeline/steps/music-compose";
 import { runMusicImagesStep } from "@/pipeline/steps/music-images";
 import { runRenderStep } from "@/pipeline/steps/render";
 import { runScriptStep } from "@/pipeline/steps/script";
@@ -33,7 +34,8 @@ export const handlers: StepHandlers = {
         : runRenderStep(episode, { progress: context.progress }),
     ),
   compose: async (episode, context) => {
-    await runComposeStep(episode, { progress: context.progress });
+    if (episode.route === "music") await runMusicComposeStep(episode, { progress: context.progress });
+    else await runComposeStep(episode, { progress: context.progress });
   },
   upload: async (episode, context) => {
     await runUploadStep(episode, { progress: context.progress });
