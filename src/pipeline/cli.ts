@@ -26,6 +26,7 @@ import { adoptClips } from "@/pipeline/clips/adopt";
 import { fillScenesFromPicks } from "@/pipeline/clips/picks";
 import { collectClips } from "@/pipeline/clips/collect";
 import { createAdapters } from "@/pipeline/clips/sources";
+import { freshPixabayPhotoUrl } from "@/pipeline/clips/sources/pixabay";
 import {
   createDailyCollection,
   failAdopt,
@@ -160,9 +161,15 @@ async function clips(command: string | undefined, step: "clips" | "clips-adopt",
   }
   try {
     if (adopt) {
+      const pixabayKey = process.env.PIXABAY_API_KEY || null;
       const count = await adoptClips(id, {
         put: createBlobPut(readBlobToken()),
         progress: async (text) => console.log(`채택 ${text}`),
+        // Pixabay 사진 주소는 잠시만 쓸 수 있어 사진 ID 로 새 주소를 받는다(키가 없으면 저장된 주소로 시도).
+        freshUrl: async (clip) =>
+          clip.source === "pixabay" && clip.media === "image" && pixabayKey
+            ? freshPixabayPhotoUrl(clip.sourceId, pixabayKey)
+            : null,
       });
       await finishAdopt(id);
       // 에피소드에서 고른 클립이면, 대본이 이미 승인됐을 때 바로 장면을 채운다(아니면 승인할 때 채운다).

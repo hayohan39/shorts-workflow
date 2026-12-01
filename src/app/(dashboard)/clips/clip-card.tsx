@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { clipDisplayUrl } from "@/pipeline/clips/display";
 import { clipSegment } from "@/pipeline/clips/select";
 import type { StoredClip } from "@/pipeline/clips/store";
 import { orientationOf, SOURCE_LABELS, type Orientation } from "@/pipeline/clips/types";
@@ -38,7 +39,7 @@ export function ClipMeta({ clip }: { clip: StoredClip }) {
 }
 
 export function ClipMedia({ clip, className = "scene-media" }: { clip: StoredClip; className?: string }) {
-  const src = clip.blobUrl ?? clip.previewUrl;
+  const src = clipDisplayUrl(clip);
   if (!src) return null;
   if (clip.media === "image") {
     // 원본 소스·Blob 주소를 그대로 보여 준다(이미지 최적화 비용 없음).

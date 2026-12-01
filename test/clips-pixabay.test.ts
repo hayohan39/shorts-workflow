@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createPixabayAdapter, type PixabayResponse } from "@/pipeline/clips/sources/pixabay";
+import { createPixabayAdapter, freshPixabayPhotoUrl, type PixabayResponse } from "@/pipeline/clips/sources/pixabay";
+import { clipDisplayUrl, isTemporaryPixabayUrl } from "@/pipeline/clips/display";
 
-const fixture = JSON.parse(readFileSync(path.join("test", "fixtures", "clips", "pixabay-videos.json"), "utf8")) as PixabayResponse;
+const fixture = JSON.parse(
+  readFileSync(path.join("test", "fixtures", "clips", "pixabay-videos.json"), "utf8"),
+) as PixabayResponse;
 
 const images = {
   total: 1,
@@ -45,7 +48,12 @@ describe("Pixabay 어댑터", () => {
     await createPixabayAdapter({ PIXABAY_API_KEY: "secret" }).search("ocean waves", { limit: 500, fetchImpl });
     const url = new URL(String(fetchImpl.mock.calls[0][0]));
     expect(url.origin + url.pathname).toBe("https://pixabay.com/api/videos/");
-    expect(Object.fromEntries(url.searchParams)).toEqual({ key: "secret", q: "ocean waves", safesearch: "true", per_page: "200" });
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      key: "secret",
+      q: "ocean waves",
+      safesearch: "true",
+      per_page: "200",
+    });
     const photos = new URL(String(fetchImpl.mock.calls[1][0]));
     expect(photos.origin + photos.pathname).toBe("https://pixabay.com/api/");
     expect(photos.searchParams.get("image_type")).toBe("photo");
@@ -73,7 +81,12 @@ describe("Pixabay 어댑터", () => {
         code: "pixabay",
         name: "Pixabay Content License",
         url: "https://pixabay.com/service/license-summary/",
-        raw: { license: "Pixabay Content License", pageURL: "https://pixabay.com/videos/id-125/", user: "Coverr-Free-Footage", user_id: 1281706 },
+        raw: {
+          license: "Pixabay Content License",
+          pageURL: "https://pixabay.com/videos/id-125/",
+          user: "Coverr-Free-Footage",
+          user_id: 1281706,
+        },
       },
     });
   });
@@ -99,7 +112,8 @@ describe("Pixabay 어댑터", () => {
         media: "image",
         sourceId: "photo-7",
         downloadUrl: "https://pixabay.com/get/7_1280.jpg",
-        previewUrl: "https://pixabay.com/get/7_640.jpg",
+        // webformatURL(pixabay.com/get/…)은 곧 만료되어 고정 주소인 작은 미리보기를 쓴다
+        previewUrl: "https://cdn.pixabay.com/photo/7_150.jpg",
         width: 853,
         height: 1280,
         durationSec: null,
@@ -107,6 +121,30 @@ describe("Pixabay 어댑터", () => {
         license: expect.objectContaining({ code: "pixabay" }),
       }),
     ]);
+  });
+
+  it("채택 직전: 사진 ID 로 새 큰 사진 주소를 받는다(없으면 이유와 함께 실패)", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      Response.json({ total: 1, totalHits: 1, hits: [{ id: 7, largeImageURL: "https://pixabay.com/get/fresh_1280.jpg" }] }),
+    );
+    expect(await freshPixabayPhotoUrl("photo-7", "k", fetchImpl)).toBe("https://pixabay.com/get/fresh_1280.jpg");
+    expect(String(fetchImpl.mock.calls[0][0])).toContain("id=7");
+    const empty = vi.fn<typeof fetch>(async () => Response.json({ total: 0, totalHits: 0, hits: [] }));
+    await expect(freshPixabayPhotoUrl("photo-8", "k", empty)).rejects.toThrow("찾을 수 없습니다");
+    await expect(freshPixabayPhotoUrl("31377", "k", empty)).rejects.toThrow("사진 ID 가 아닙니다");
+  });
+
+  it("화면: 채택한 것은 Blob, 만료되는 Pixabay 사진 주소는 고정 작은 미리보기로", () => {
+    const old = {
+      blobUrl: null,
+      previewUrl: "https://pixabay.com/get/g1_640.jpg",
+      thumbnailUrl: "https://cdn.pixabay.com/photo/a_150.jpg",
+    };
+    expect(isTemporaryPixabayUrl(old.previewUrl)).toBe(true);
+    expect(clipDisplayUrl(old)).toBe(old.thumbnailUrl);
+    expect(clipDisplayUrl({ ...old, blobUrl: "https://blob.example/c.jpg" })).toBe("https://blob.example/c.jpg");
+    const wiki = { blobUrl: null, previewUrl: "https://thumb.wikimedia.org/x/1920px-a.jpg", thumbnailUrl: "t" };
+    expect(clipDisplayUrl(wiki)).toBe(wiki.previewUrl);
   });
 
   it("실패 응답에 키를 드러내지 않는다", async () => {
