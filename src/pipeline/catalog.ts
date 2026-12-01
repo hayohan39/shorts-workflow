@@ -16,6 +16,8 @@ export interface ModelOption {
   fiveSeconds: boolean | null;
   /** 짧은 부가 정보(카테고리·길이 등). */
   detail: string;
+  /** 참고 이미지를 여러 장 받는가(참고 이미지 모델만, 모르면 없음). */
+  multiRef?: boolean;
 }
 
 export interface ModelCatalog {
@@ -94,7 +96,7 @@ function imageRefOptions(entries: unknown[]): ModelOption[] {
     const entry = (raw ?? {}) as Entry;
     const id = str(entry.id);
     if (!id || entry.category !== "edit") continue;
-    options.push(base(entry, id, [entry.multi_ref === true ? "여러 장 참고" : ""]));
+    options.push({ ...base(entry, id, [entry.multi_ref === true ? "여러 장 참고" : ""]), multiRef: entry.multi_ref === true });
   }
   return options;
 }

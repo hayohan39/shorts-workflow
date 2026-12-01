@@ -1335,7 +1335,15 @@ button.danger {
   gap: 0.75rem;
 }
 
-/* 채널 대표 캐릭터 참고 이미지 */
+/* 채널 대표 캐릭터 참고 이미지(여러 장) */
+.character-images {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: 0.75rem;
+}
+
 .character-image {
   display: block;
   width: 100%;

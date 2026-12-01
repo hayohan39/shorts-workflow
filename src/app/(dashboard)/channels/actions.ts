@@ -5,7 +5,7 @@ import { parseTargetSeconds } from "@/pipeline/script/schema";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { createDispatcher, createWorkflowDispatcher, dispatchAvailability } from "@/lib/github";
-import { getChannel, setCharacterImage, updateChannel, updateCharacter, updateIdeaSettings } from "@/pipeline/channels";
+import { changeCharacterImages, getChannel, updateChannel, updateCharacter, updateIdeaSettings } from "@/pipeline/channels";
 import { setPoolKeywords } from "@/pipeline/clips/pool";
 import { failAdopt, requestAdopt } from "@/pipeline/clips/store";
 import { createEpisode } from "@/pipeline/episodes";
@@ -55,11 +55,16 @@ export async function updateCharacterAction(_prev: ChannelSettingsState, formDat
   return { saved: true };
 }
 
-/** 브라우저가 Blob 에 올린 캐릭터 참고 이미지 주소를 저장하거나(이 채널 폴더만) 지운다(null). */
-export async function saveCharacterImageAction(input: { slug: string; url: string | null }): Promise<ChannelSettingsState> {
+/** 캐릭터 참고 이미지: 브라우저가 Blob 에 올린 이미지 추가(add)·지우기(remove)·대표로(primary). 이 채널 폴더의 주소만. */
+export async function changeCharacterImageAction(input: {
+  slug: string;
+  op: "add" | "remove" | "primary";
+  url: string;
+}): Promise<ChannelSettingsState> {
   await requireSession();
+  if (!["add", "remove", "primary"].includes(input.op)) return { error: "잘못된 요청입니다." };
   try {
-    await setCharacterImage(String(input.slug), input.url === null ? null : String(input.url));
+    await changeCharacterImages(String(input.slug), input.op, String(input.url));
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };
     throw error;

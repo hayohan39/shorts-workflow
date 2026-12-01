@@ -33,6 +33,8 @@ export interface RecommendedModels {
   voice: string | null;
   /** 캐릭터 참고 이미지 장면용(설정에서 고르지 않고 추천을 쓴다). */
   imageRef: string | null;
+  /** 그 모델이 참고 이미지를 여러 장 받는가. */
+  imageRefMulti: boolean;
 }
 
 export function recommendedModels(catalog: ModelCatalog): RecommendedModels {
@@ -41,6 +43,7 @@ export function recommendedModels(catalog: ModelCatalog): RecommendedModels {
     image: recommendedOption("image", catalog.image)?.id ?? null,
     voice: recommendedOption("audio", catalog.audio)?.id ?? null,
     imageRef: recommendedOption("imageRef", catalog.imageRef ?? [])?.id ?? null,
+    imageRefMulti: recommendedOption("imageRef", catalog.imageRef ?? [])?.multiRef === true,
   };
 }
 
@@ -52,5 +55,6 @@ export function effectiveModels(settings: Settings, catalog: ModelCatalog): Reco
     image: settings.imageModel ?? recommended.image,
     voice: settings.voiceModel ?? recommended.voice,
     imageRef: recommended.imageRef,
+    imageRefMulti: recommended.imageRefMulti,
   };
 }

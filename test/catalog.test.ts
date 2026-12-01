@@ -92,6 +92,7 @@ describe("추천 모델", () => {
       image: "openai/gpt-image-2.5/flare/text-to-image",
       voice: "elevenlabs/v3/tts",
       imageRef: expect.anything(),
+      imageRefMulti: expect.any(Boolean),
     });
     expect(
       recommendedOption("image", [option("a", "GPT Image"), option("b", "Seedream 4.5"), option("c", "Seedream 5.0")])?.id,
@@ -99,7 +100,7 @@ describe("추천 모델", () => {
     // 세로를 못 하면 이름이 맞아도 고르지 않는다.
     expect(recommendedOption("image", [option("b", "Seedream 4.5", false), option("a", "Other")])?.id).toBe("a");
     expect(recommendedOption("video", [option("v", "Kling 3.0 Pro", true, false)])).toBeNull();
-    expect(recommendedModels(parseModelCatalog(null))).toEqual({ video: null, image: null, voice: null, imageRef: null });
+    expect(recommendedModels(parseModelCatalog(null))).toEqual({ video: null, image: null, voice: null, imageRef: null, imageRefMulti: false });
   });
 
   it("설정에 저장된 값이 있으면 그것을, 없으면 추천 모델을 쓴다", () => {
@@ -110,6 +111,7 @@ describe("추천 모델", () => {
       image: "openai/gpt-image-2.5/flare/text-to-image",
       voice: "elevenlabs/v3/tts",
       imageRef: expect.anything(),
+      imageRefMulti: expect.any(Boolean),
     });
   });
 });
