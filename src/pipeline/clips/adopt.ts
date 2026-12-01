@@ -29,6 +29,8 @@ export interface AdoptDeps {
   /** 원본 사진 → JPEG(긴 쪽 폭 최대 2160px). 테스트에서 바꿔 끼운다. */
   convertImage?: (url: string, output: string) => Promise<void>;
   progress?: (text: string) => Promise<void>;
+  /** 내려받기 직전에 새 주소가 필요한 소재(Pixabay 사진)면 새 주소, 아니면 null(저장된 주소를 쓴다). */
+  freshUrl?: (clip: StoredClip) => Promise<string | null>;
 }
 
 export function buildConvertArgs(source: ConvertSource, output: string): string[] {
@@ -118,8 +120,9 @@ export async function adoptClips(collectionId: number, deps: AdoptDeps): Promise
       const image = clip.media === "image";
       const output = path.join(dir, image ? `${clip.id}.jpg` : `${clip.id}.mp4`);
       try {
-        if (image) await convertImage(clip.downloadUrl!, output);
-        else await convert({ url: clip.downloadUrl!, ...clipSegment(clip.durationSec!) }, output);
+        const source = (await deps.freshUrl?.(clip)) ?? clip.downloadUrl!;
+        if (image) await convertImage(source, output);
+        else await convert({ url: source, ...clipSegment(clip.durationSec!) }, output);
         const file = await readFile(output);
         const { url } = image
           ? await deps.put(`clips/${collectionId}/${clip.id}.jpg`, file, "image/jpeg")

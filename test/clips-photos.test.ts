@@ -234,8 +234,15 @@ describe.skipIf(!testDatabaseUrl)("사진 소재 (실제 DB)", () => {
     }));
     const convert = vi.fn(async (_source: unknown, output: string) => writeFile(output, "mp4"));
     const convertImage = vi.fn(async (_url: string, output: string) => writeFile(output, "jpg"));
-    expect(await adoptClips(collection.id, { put, convert, convertImage })).toBe(2);
-    expect(convertImage).toHaveBeenCalledWith("https://example.org/12/original.jpg", expect.stringMatching(/\.jpg$/));
+    // 새 주소가 필요한 소재(Pixabay 사진처럼 주소가 만료되는 것)는 내려받기 직전에 받은 주소를 쓴다. null 이면 저장된 주소.
+    const freshUrl = vi.fn(async (c: { media: string }) => (c.media === "image" ? "https://fresh.example/12.jpg" : null));
+    expect(await adoptClips(collection.id, { put, convert, convertImage, freshUrl })).toBe(2);
+    expect(freshUrl).toHaveBeenCalledTimes(2);
+    expect(convertImage).toHaveBeenCalledWith("https://fresh.example/12.jpg", expect.stringMatching(/\.jpg$/));
+    expect(convert).toHaveBeenCalledWith(
+      expect.objectContaining({ url: expect.not.stringContaining("fresh") }),
+      expect.any(String),
+    );
     expect(put.mock.calls.map(([pathname, , type]) => [pathname.split(".").pop(), type]).sort()).toEqual([
       ["jpg", "image/jpeg"],
       ["mp4", "video/mp4"],

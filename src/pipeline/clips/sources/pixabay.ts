@@ -8,6 +8,8 @@ import { SOURCE_LABELS, type ClipCandidate, type SearchOptions, type SourceAdapt
 //   방향·길이 필터가 없어 받은 뒤 선별에서 거른다. 제목이 없어 태그를 제목으로 쓴다.
 //   라이선스: Pixabay Content License(상업적 이용·수정 가능, 원본 그대로 재배포 금지). 출처 표기는 필수는 아니지만 남긴다.
 // 필드명은 공식 문서 기준이고, 2026-10-22 첫 실제 수집(Actions)에서 그대로 동작하는 것을 확인했다.
+// 사진의 webformatURL·largeImageURL(pixabay.com/get/…)은 잠시만 쓸 수 있는 주소다(2026-12-01: 하루가 안 돼 400).
+// 그래서 화면에는 고정 주소인 previewURL(cdn.pixabay.com, 긴 변 150px)을 보여 주고, 채택할 때 사진 ID 로 새 주소를 받아 내려받는다.
 
 const ENDPOINT = "https://pixabay.com/api/videos/";
 const IMAGE_ENDPOINT = "https://pixabay.com/api/";
@@ -65,7 +67,8 @@ const LICENSE = (hit: { pageURL: string; user: string; user_id: number }) => ({
   raw: { license: "Pixabay Content License", pageURL: hit.pageURL, user: hit.user, user_id: hit.user_id },
 });
 
-const authorUrl = (hit: { user: string; user_id: number }) => (hit.user ? `https://pixabay.com/users/${hit.user}-${hit.user_id}/` : null);
+const authorUrl = (hit: { user: string; user_id: number }) =>
+  hit.user ? `https://pixabay.com/users/${hit.user}-${hit.user_id}/` : null;
 
 const MISSING_KEY = "PIXABAY_API_KEY 가 없습니다. https://pixabay.com/api/docs/ 에서 키를 받아 GitHub Secrets 에 넣으세요.";
 
@@ -94,7 +97,10 @@ async function searchPixabay(query: string, options: SearchOptions, key: string)
   const videos = await fetchSourceJson<PixabayResponse>(`${ENDPOINT}?${params}`, request);
   params.set("image_type", "photo");
   const images = await fetchSourceJson<PixabayImageResponse>(`${IMAGE_ENDPOINT}?${params}`, request);
-  return [...videos.hits.flatMap((hit) => toCandidate(hit, query) ?? []), ...images.hits.map((hit) => toImageCandidate(hit, query))];
+  return [
+    ...videos.hits.flatMap((hit) => toCandidate(hit, query) ?? []),
+    ...images.hits.map((hit) => toImageCandidate(hit, query)),
+  ];
 }
 
 /** 사진: largeImageURL(긴 변 1280px)을 받는다. 크기는 원본 비율로 계산한다. */
@@ -108,7 +114,8 @@ function toImageCandidate(hit: PixabayImageHit, keyword: string): ClipCandidate 
     title: hit.tags,
     pageUrl: hit.pageURL,
     thumbnailUrl: hit.previewURL || null,
-    previewUrl: hit.webformatURL || null,
+    // webformatURL 은 곧 만료된다. 고정 주소인 작은 미리보기를 쓴다.
+    previewUrl: hit.previewURL || null,
     downloadUrl: hit.largeImageURL || null,
     width: Math.round(hit.imageWidth * scale) || null,
     height: Math.round(hit.imageHeight * scale) || null,
@@ -144,4 +151,15 @@ function toCandidate(hit: PixabayHit, keyword: string): ClipCandidate | null {
     authorUrl: authorUrl(hit),
     license: LICENSE(hit),
   };
+}
+
+/** 사진 ID(source_id "photo-<숫자>")로 지금 받을 수 있는 큰 사진 주소(largeImageURL)를 새로 받는다. 채택 직전에 부른다. */
+export async function freshPixabayPhotoUrl(sourceId: string, key: string, fetchImpl?: typeof fetch): Promise<string> {
+  const id = /^photo-(\d+)$/.exec(sourceId)?.[1];
+  if (!id) throw new Error(`Pixabay 사진 ID 가 아닙니다: ${sourceId}`);
+  const params = new URLSearchParams({ key, id });
+  const found = await fetchSourceJson<PixabayImageResponse>(`${IMAGE_ENDPOINT}?${params}`, { source: "pixabay", fetchImpl });
+  const url = found.hits[0]?.largeImageURL;
+  if (!url) throw new Error("Pixabay 에서 이 사진을 찾을 수 없습니다(삭제됐을 수 있습니다). 다른 소재를 고르세요.");
+  return url;
 }
