@@ -7,14 +7,15 @@ import {
   CHARACTER_DESCRIPTION_MAX,
   CHARACTER_IMAGE_MAX_BYTES,
   CHARACTER_IMAGE_TYPES,
+  CHARACTER_IMAGES_MAX,
   CHARACTER_NAME_MAX,
   characterUploadPath,
   type ChannelCharacter,
 } from "@/pipeline/character";
-import { saveCharacterImageAction, updateCharacterAction, type ChannelSettingsState } from "../../actions";
+import { changeCharacterImageAction, updateCharacterAction, type ChannelSettingsState } from "../../actions";
 
 /**
- * 채널 대표 캐릭터: 참고 이미지 올리기·바꾸기·지우기, 이름·설명, 장면 생성에 쓸지.
+ * 채널 대표 캐릭터: 참고 이미지 여러 장(첫 장이 대표) 올리기·대표로·지우기, 이름·설명, 장면 생성에 쓸지.
  * 켜져 있고 이미지가 있으면 AI 이미지 장면 중 캐릭터가 나오는 장면을 참고 이미지 모델로 만든다. 아니면 지금처럼 만든다.
  */
 export function CharacterForm({ slug, character, usage }: { slug: string; character: ChannelCharacter; usage: string }) {
@@ -40,7 +41,7 @@ export function CharacterForm({ slug, character, usage }: { slug: string; charac
         onUploadProgress: ({ percentage }) => setProgress(`올리는 중 ${Math.round(percentage)}%`),
       });
       setProgress("저장 중");
-      const result = await saveCharacterImageAction({ slug, url: blob.url });
+      const result = await changeCharacterImageAction({ slug, op: "add", url: blob.url });
       if (result.error) setError(result.error);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);
@@ -50,37 +51,54 @@ export function CharacterForm({ slug, character, usage }: { slug: string; charac
     }
   }
 
-  const remove = () =>
+  const change = (op: "remove" | "primary", url: string) =>
     startRemove(async () => {
-      if (!window.confirm("캐릭터 참고 이미지를 지울까요? 지우면 장면은 캐릭터 참고 없이 만듭니다.")) return;
-      const result = await saveCharacterImageAction({ slug, url: null });
+      if (op === "remove" && !window.confirm("이 참고 이미지를 지울까요? 모두 지우면 장면은 캐릭터 참고 없이 만듭니다.")) return;
+      const result = await changeCharacterImageAction({ slug, op, url });
       if (result.error) setError(result.error);
     });
+  const images = character.imageUrls;
+  const full = images.length >= CHARACTER_IMAGES_MAX;
 
   return (
     <div className="stack">
-      {character.imageUrl ? (
-        <div className="stack">
-          <Image
-            className="character-image"
-            src={character.imageUrl}
-            alt="캐릭터 참고 이미지"
-            width={512}
-            height={512}
-            unoptimized
-          />
-          <button type="button" className="secondary" onClick={remove} disabled={removing}>
-            {removing ? "지우는 중…" : "참고 이미지 지우기"}
-          </button>
-        </div>
+      {images.length ? (
+        <ul className="character-images">
+          {images.map((url, index) => (
+            <li key={url} className="stack">
+              <Image
+                className="character-image"
+                src={url}
+                alt={`캐릭터 참고 이미지 ${index + 1}`}
+                width={256}
+                height={256}
+                unoptimized
+              />
+              {index === 0 ? (
+                <span className="small">대표</span>
+              ) : (
+                <button type="button" className="link small" onClick={() => change("primary", url)} disabled={removing}>
+                  대표로
+                </button>
+              )}
+              <button type="button" className="link small" onClick={() => change("remove", url)} disabled={removing}>
+                지우기
+              </button>
+            </li>
+          ))}
+        </ul>
       ) : (
         <p className="muted small">아직 참고 이미지가 없습니다. 이미지가 없으면 장면은 지금처럼 캐릭터 없이 만듭니다.</p>
       )}
       <label className="field">
-        <span>{character.imageUrl ? "참고 이미지 바꾸기" : "참고 이미지 올리기"}</span>
-        <input type="file" accept={CHARACTER_IMAGE_TYPES.join(",")} onChange={onChange} disabled={progress !== null} />
+        <span>
+          참고 이미지 추가 ({images.length}/{CHARACTER_IMAGES_MAX})
+        </span>
+        <input type="file" accept={CHARACTER_IMAGE_TYPES.join(",")} onChange={onChange} disabled={progress !== null || full} />
         <small className="muted">
-          배경이 단순하고 캐릭터 전신이나 얼굴이 잘 보이는 한 장이 좋습니다(jpg·png·webp, 10MB 까지).
+          {full
+            ? `${CHARACTER_IMAGES_MAX}장까지입니다. 하나를 지운 뒤 올리세요.`
+            : "정면·옆모습·전신처럼 여러 각도를 올리면 생김새를 더 잘 맞춥니다. 첫 장이 대표이고, 한 장만 받는 모델에는 대표만 보냅니다(jpg·png·webp, 10MB 까지)."}
         </small>
       </label>
       {progress ? <p className="small">{progress}…</p> : null}

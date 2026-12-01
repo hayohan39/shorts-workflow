@@ -1,5 +1,11 @@
 import { query } from "@/lib/db";
-import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX, isCharacterBlobUrl, type ChannelCharacter } from "@/pipeline/character";
+import {
+  CHARACTER_DESCRIPTION_MAX,
+  CHARACTER_IMAGES_MAX,
+  CHARACTER_NAME_MAX,
+  isCharacterBlobUrl,
+  type ChannelCharacter,
+} from "@/pipeline/character";
 import type { Route } from "@/pipeline/episodes";
 import { isTargetSeconds, TARGET_SECONDS } from "@/pipeline/script/schema";
 
@@ -40,14 +46,14 @@ interface ChannelRow {
   youtube_token_secret: string;
   description_footer: string;
   video_notice: string;
-  character_image_url: string | null;
+  character_image_urls: string[];
   character_name: string;
   character_description: string;
   character_enabled: boolean;
 }
 
 const COLUMNS = `slug, name, emoji, route, default_seconds, ideas_auto, ideas_every_days, youtube_channel_id, youtube_token_secret,
-  description_footer, video_notice, character_image_url, character_name, character_description, character_enabled`;
+  description_footer, video_notice, character_image_urls, character_name, character_description, character_enabled`;
 
 export const CHANNEL_NAME_MAX = 40;
 export const DESCRIPTION_FOOTER_MAX = 300;
@@ -68,7 +74,7 @@ function toChannel(row: ChannelRow): Channel {
     descriptionFooter: row.description_footer,
     videoNotice: row.video_notice,
     character: {
-      imageUrl: row.character_image_url,
+      imageUrls: row.character_image_urls,
       name: row.character_name,
       description: row.character_description,
       enabled: row.character_enabled,
@@ -164,13 +170,22 @@ export async function updateCharacter(
   return toChannel(row);
 }
 
-/** 참고 이미지 주소를 바꾸거나(이 채널 폴더의 Blob 만) 지운다(null). */
-export async function setCharacterImage(slug: string, url: string | null): Promise<Channel> {
-  if (url !== null && !isCharacterBlobUrl(url, slug)) throw new RangeError("이미지 주소가 올바르지 않습니다. 다시 올리세요.");
+/**
+ * 참고 이미지 바꾸기: add 는 맨 뒤에 붙이고(최대 장수까지, 이 채널 폴더의 Blob 만), remove 는 지우고,
+ * primary 는 맨 앞(대표)으로 옮긴다. 잘못되면 RangeError(화면에 그대로 보여 준다).
+ */
+export async function changeCharacterImages(slug: string, op: "add" | "remove" | "primary", url: string): Promise<Channel> {
+  if (!isCharacterBlobUrl(url, slug)) throw new RangeError("이미지 주소가 올바르지 않습니다. 다시 올리세요.");
+  const channel = await getChannel(slug);
+  if (!channel) throw new RangeError("채널을 찾을 수 없습니다.");
+  const current = channel.character.imageUrls.filter((item) => item !== url);
+  if (op === "add" && current.length >= CHARACTER_IMAGES_MAX) {
+    throw new RangeError(`참고 이미지는 ${CHARACTER_IMAGES_MAX}장까지입니다. 하나를 지운 뒤 올리세요.`);
+  }
+  const next = op === "add" ? [...current, url] : op === "primary" ? [url, ...current] : current;
   const [row] = await query<ChannelRow>(
-    `update channels set character_image_url = $2, updated_at = now() where slug = $1 returning ${COLUMNS}`,
-    [slug, url],
+    `update channels set character_image_urls = $2, updated_at = now() where slug = $1 returning ${COLUMNS}`,
+    [slug, next],
   );
-  if (!row) throw new RangeError("채널을 찾을 수 없습니다.");
   return toChannel(row);
 }

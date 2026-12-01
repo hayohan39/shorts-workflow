@@ -4,7 +4,7 @@ import { CHARACTER_IMAGE_MAX_BYTES, CHARACTER_IMAGE_TYPES, parseCharacterUploadP
 import { getChannel } from "@/pipeline/channels";
 
 // 채널 대표 캐릭터 참고 이미지 업로드 토큰(Vercel Blob 클라이언트 업로드). 로그인한 사용자에게만, 있는 채널의 폴더로만 준다.
-// 업로드가 끝나면 브라우저가 saveCharacterImageAction 으로 주소를 저장한다.
+// 업로드가 끝나면 브라우저가 changeCharacterImageAction(add)으로 주소를 저장한다.
 
 export async function POST(request: Request): Promise<Response> {
   if (!(await isLoggedIn())) return Response.json({ error: "로그인이 필요합니다." }, { status: 401 });

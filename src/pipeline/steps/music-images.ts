@@ -59,7 +59,7 @@ export async function runMusicImagesStep(
   const modelId = models.image;
   if (!modelId) throw new Error("이미지 모델이 없습니다. 설정에서 모델 목록을 새로 가져오세요.");
   // 채널 대표 캐릭터: 켜져 있고 참고 이미지·참고 모델이 있으면, 캐릭터 장면을 참고 이미지로 만든다. 없으면 기존대로.
-  const character = withCharacterModel(activeCharacter((await getChannel(episode.channel))?.character), models.imageRef);
+  const character = withCharacterModel(activeCharacter((await getChannel(episode.channel))?.character), models);
   const estimate = missing.length * SCENE_CREDITS.image;
   const credits = await monthlyCredits();
   if (credits.used + estimate > credits.limit) {
@@ -111,7 +111,7 @@ export async function runMusicImagesStep(
     const made = await generateToBlob(deps, {
       kind: "image",
       modelId: withRef ? character.modelId : modelId,
-      params: { prompt, aspect_ratio: "9:16", count: 1, ...(withRef ? { image_urls: [character.imageUrl] } : {}) },
+      params: { prompt, aspect_ratio: "9:16", count: 1, ...(withRef ? { image_urls: character.imageUrls } : {}) },
       pathname: `music/${episode.id}/scene-${scene.no}.jpg`,
     });
     await saveAsset({

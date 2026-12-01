@@ -129,11 +129,15 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Media Forge�
     const { createEpisode, getEpisode } = await import("@/pipeline/episodes");
     const { saveScript } = await import("@/pipeline/scripts");
     const { toDraft } = await import("@/pipeline/script/schema");
-    const { setCharacterImage, updateCharacter } = await import("@/pipeline/channels");
+    const { changeCharacterImages, getChannel, updateCharacter } = await import("@/pipeline/channels");
     const { runRenderStep } = await import("@/pipeline/steps/render");
     const { listAssets } = await import("@/pipeline/assets");
-    const imageUrl = "https://abc123.public.blob.vercel-storage.com/channels/raccoon/character-x.png";
-    await setCharacterImage("raccoon", imageUrl);
+    const front = "https://abc123.public.blob.vercel-storage.com/channels/raccoon/character-front.png";
+    const side = "https://abc123.public.blob.vercel-storage.com/channels/raccoon/character-side.png";
+    await changeCharacterImages("raccoon", "add", side);
+    await changeCharacterImages("raccoon", "add", front);
+    await changeCharacterImages("raccoon", "primary", front);
+    expect((await getChannel("raccoon"))?.character.imageUrls).toEqual([front, side]);
     await updateCharacter("raccoon", { name: "라쿤씨", description: "", enabled: true });
 
     const make = async (topic: string) => {
@@ -150,7 +154,8 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Media Forge�
     const images = submits.filter((s) => s.type === "image");
     expect(images.find((s) => s.params.prompt === validSubmission().scenes[1].prompt)).toMatchObject({
       model_id: "seedream/4.5/edit",
-      params: { image_urls: [imageUrl], aspect_ratio: "9:16" },
+      // 여러 장 참고 모델이라 대표부터 모두 보낸다
+      params: { image_urls: [front, side], aspect_ratio: "9:16" },
     });
     // 캐릭터 장면이 아닌 이미지 장면은 기존 모델, 참고 이미지 없음
     const plain = images.find((s) => s.params.prompt === validSubmission().scenes[3].prompt)!;
@@ -163,8 +168,14 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Media Forge�
     const off = fakeDeps(() => "ok");
     await runRenderStep(await make("캐릭터 끔"), { deps: off.deps });
     expect(off.submits.filter((s) => s.type === "image").every((s) => s.model_id === "seedream/4.5/t2i")).toBe(true);
-    await expect(setCharacterImage("raccoon", "https://evil.example/x.png")).rejects.toThrow("주소");
-    await setCharacterImage("raccoon", null);
+    await expect(changeCharacterImages("raccoon", "add", "https://evil.example/x.png")).rejects.toThrow("주소");
+    for (const n of [1, 2]) await changeCharacterImages("raccoon", "add", front.replace("front", `more-${n}`));
+    await expect(changeCharacterImages("raccoon", "add", front.replace("front", "fifth"))).rejects.toThrow("4장까지");
+    // 같은 이미지를 다시 올리면 늘지 않고 맨 뒤로
+    await changeCharacterImages("raccoon", "add", front);
+    expect((await getChannel("raccoon"))?.character.imageUrls).toHaveLength(4);
+    for (const url of (await getChannel("raccoon"))!.character.imageUrls) await changeCharacterImages("raccoon", "remove", url);
+    expect((await getChannel("raccoon"))?.character.imageUrls).toEqual([]);
   });
 
   it("일부가 실패하면 끝난 장면만 저장하고, 다시 시도하면 나머지만 만든다", async () => {

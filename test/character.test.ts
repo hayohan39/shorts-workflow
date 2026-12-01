@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { parseModelCatalog } from "@/pipeline/catalog";
-import { activeCharacter, characterUploadPath, isCharacterBlobUrl, parseCharacterUploadPath } from "@/pipeline/character";
+import {
+  activeCharacter,
+  characterUploadPath,
+  isCharacterBlobUrl,
+  parseCharacterUploadPath,
+  referenceUrls,
+} from "@/pipeline/character";
 import { recommendedModels } from "@/pipeline/recommended";
 import { characterLines } from "@/pipeline/script/prompt";
 import { toDraft } from "@/pipeline/script/schema";
@@ -8,17 +14,27 @@ import { withCharacterModel } from "@/pipeline/steps/render";
 import { validSubmission } from "./helpers/script";
 
 const BLOB = "https://abc123.public.blob.vercel-storage.com";
-const on = { imageUrl: `${BLOB}/channels/raccoon/character-x.png`, name: "라쿤씨", description: "안경 쓴 너구리", enabled: true };
+const front = `${BLOB}/channels/raccoon/character-front.png`;
+const side = `${BLOB}/channels/raccoon/character-side.png`;
+const on = { imageUrls: [front, side], name: "라쿤씨", description: "안경 쓴 너구리", enabled: true };
 
 describe("채널 대표 캐릭터", () => {
   it("켜져 있고 참고 이미지가 있을 때만 장면 생성에 쓴다(아니면 기존대로)", () => {
-    expect(activeCharacter(on)).toMatchObject({ name: "라쿤씨", imageUrl: on.imageUrl });
+    expect(activeCharacter(on)).toMatchObject({ name: "라쿤씨", imageUrls: [front, side] });
     expect(activeCharacter({ ...on, enabled: false })).toBeNull();
-    expect(activeCharacter({ ...on, imageUrl: null })).toBeNull();
+    expect(activeCharacter({ ...on, imageUrls: [] })).toBeNull();
     expect(activeCharacter(null)).toBeNull();
     // 참고 이미지 모델이 없으면(목록에 편집 모델이 없음) 기존대로
-    expect(withCharacterModel(activeCharacter(on), null)).toBeNull();
-    expect(withCharacterModel(activeCharacter(on), "seedream/4.5/edit")).toMatchObject({ modelId: "seedream/4.5/edit" });
+    expect(withCharacterModel(activeCharacter(on), { imageRef: null, imageRefMulti: true })).toBeNull();
+    // 여러 장 받는 모델이면 전부, 한 장만 받는 모델이면 대표(첫 장)만
+    expect(withCharacterModel(activeCharacter(on), { imageRef: "seedream/4.5/edit", imageRefMulti: true })).toMatchObject({
+      modelId: "seedream/4.5/edit",
+      imageUrls: [front, side],
+    });
+    expect(withCharacterModel(activeCharacter(on), { imageRef: "flux/kontext", imageRefMulti: false })?.imageUrls).toEqual([
+      front,
+    ]);
+    expect(referenceUrls(["a", "b", "c", "d", "e"], true)).toEqual(["a", "b", "c", "d"]);
   });
 
   it("업로드 경로는 채널 폴더, 주소는 우리 Blob 의 그 채널 폴더만", () => {
@@ -27,8 +43,8 @@ describe("채널 대표 캐릭터", () => {
     expect(parseCharacterUploadPath("channels/raccoon/character-raccoon-face.jpg")).toBe("raccoon");
     expect(parseCharacterUploadPath("channels/raccoon/../x.jpg")).toBeNull();
     expect(parseCharacterUploadPath("music/3/character-a.jpg")).toBeNull();
-    expect(isCharacterBlobUrl(on.imageUrl, "raccoon")).toBe(true);
-    expect(isCharacterBlobUrl(on.imageUrl, "saesae")).toBe(false);
+    expect(isCharacterBlobUrl(front, "raccoon")).toBe(true);
+    expect(isCharacterBlobUrl(front, "saesae")).toBe(false);
     expect(isCharacterBlobUrl("https://evil.example/channels/raccoon/character-x.png", "raccoon")).toBe(false);
   });
 
@@ -52,7 +68,7 @@ describe("채널 대표 캐릭터", () => {
     });
     expect(catalog.image.map((o) => o.id)).toEqual(["seedream/4.5/t2i"]);
     expect(catalog.imageRef?.map((o) => o.id)).toEqual(["flux/kontext", "seedream/4.5/edit"]);
-    expect(recommendedModels(catalog).imageRef).toBe("seedream/4.5/edit");
+    expect(recommendedModels(catalog)).toMatchObject({ imageRef: "seedream/4.5/edit", imageRefMulti: true });
   });
 
   it("대본: 캐릭터 장면 표시는 이미지 장면만 남고, 프롬프트에 캐릭터 안내가 들어간다", () => {

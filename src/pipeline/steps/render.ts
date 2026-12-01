@@ -1,5 +1,5 @@
 import type { Episode } from "@/pipeline/episodes";
-import { activeCharacter } from "@/pipeline/character";
+import { activeCharacter, referenceUrls } from "@/pipeline/character";
 import { getChannel } from "@/pipeline/channels";
 import { listAssets, saveAsset, type Asset } from "@/pipeline/assets";
 import { monthlyCredits } from "@/pipeline/credits";
@@ -109,7 +109,7 @@ export async function runRenderStep(
   };
   todo.forEach((scene) => modelFor(scene.kind));
   // 채널 대표 캐릭터: 켜져 있고 참고 이미지·참고 모델이 있으면, 대본에서 캐릭터 장면으로 표시한 이미지 장면에 쓴다.
-  const character = withCharacterModel(activeCharacter((await getChannel(episode.channel))?.character), models.imageRef);
+  const character = withCharacterModel(activeCharacter((await getChannel(episode.channel))?.character), models);
 
   const estimate = estimateSceneCredits(todo);
   const credits = await monthlyCredits();
@@ -131,7 +131,7 @@ export async function runRenderStep(
     const params =
       scene.kind === "video"
         ? { prompt: scene.prompt, duration: scene.seconds, aspect_ratio: "9:16" }
-        : { prompt: scene.prompt, aspect_ratio: "9:16", count: 1, ...(withRef ? { image_urls: [character.imageUrl] } : {}) };
+        : { prompt: scene.prompt, aspect_ratio: "9:16", count: 1, ...(withRef ? { image_urls: character.imageUrls } : {}) };
     const made = await generateToBlob(deps, {
       kind: scene.kind,
       modelId,
@@ -173,10 +173,11 @@ export async function runRenderStep(
   return { created: todo.length, credits: spent };
 }
 
-/** 캐릭터 참고에 쓸 모델까지 정해진 캐릭터. 캐릭터나 참고 모델이 없으면 null(기존대로 만든다). */
-export function withCharacterModel<T extends { imageUrl: string }>(
+/** 캐릭터 참고에 쓸 모델과 보낼 참고 이미지(여러 장 모델이면 전부, 아니면 대표)까지 정한 캐릭터. 없으면 null(기존대로). */
+export function withCharacterModel<T extends { imageUrls: string[] }>(
   character: T | null,
-  imageRefModel: string | null,
+  models: { imageRef: string | null; imageRefMulti: boolean },
 ): (T & { modelId: string }) | null {
-  return character && imageRefModel ? { ...character, modelId: imageRefModel } : null;
+  if (!character || !models.imageRef) return null;
+  return { ...character, modelId: models.imageRef, imageUrls: referenceUrls(character.imageUrls, models.imageRefMulti) };
 }
