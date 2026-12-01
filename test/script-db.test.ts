@@ -98,6 +98,30 @@ describe.skipIf(!testDatabaseUrl)("대본 단계 (실제 DB)", () => {
     expect(systems[1]).toContain("채널 지침\n새 이야기만 한다(고친 지침).");
     expect(systems[1]).not.toContain("화장품");
     expect((await latestScript(bird.id))!.description).not.toContain("의학적 조언");
+    // 공통 지침이 없으면 넣지 않는다
+    expect(systems[1]).not.toContain("공통 지침 (모든 채널)");
+  });
+
+  it("설정의 공통 지침은 모든 채널 대본에 채널 지침 앞에 들어간다", async () => {
+    const { createEpisode, getEpisode } = await import("@/pipeline/episodes");
+    const { runScriptStep } = await import("@/pipeline/steps/script");
+    const { savePrompt, SCRIPT_COMMON_PROMPT_KEY } = await import("@/pipeline/prompts");
+    const { isEditablePromptKey } = await import("@/pipeline/ideas/store");
+    expect(await isEditablePromptKey(SCRIPT_COMMON_PROMPT_KEY)).toBe(true);
+    await savePrompt(SCRIPT_COMMON_PROMPT_KEY, "문장은 짧게.");
+    const systems: string[] = [];
+    const send: SendMessage = async (params) => {
+      systems.push(String(params.system));
+      return reply(validSubmission());
+    };
+    for (const channel of ["raccoon", "saesae"]) {
+      const episode = await createEpisode({ topic: "공통", outline: "", channel });
+      await runScriptStep((await getEpisode(episode.id))!, { send });
+    }
+    for (const system of systems) {
+      expect(system).toContain("공통 지침 (모든 채널)\n문장은 짧게.");
+      expect(system.indexOf("공통 지침 (모든 채널)")).toBeLessThan(system.indexOf("채널 지침\n"));
+    }
   });
 
   it("직접 수정은 새 버전으로 저장하고 다시 검사한다", async () => {

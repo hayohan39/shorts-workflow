@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import { requireSession } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { CHANNEL_NAME_MAX, DESCRIPTION_FOOTER_MAX, getChannel, VIDEO_NOTICE_MAX } from "@/pipeline/channels";
@@ -101,7 +102,8 @@ export default async function ChannelSettingsPage({ params }: PageProps<"/channe
           <h2>대본 지침</h2>
           <p className="muted small">
             대본을 쓸 때 Claude 에게 주는 이 채널의 성격·근거 기준·피할 표현입니다. 분량·장면·훅·출처 같은 공통 형식은 앱이 따로
-            붙입니다. 저장하면 다음 대본부터 적용되고, 새 버전으로 남아 되돌릴 수 있습니다.
+            붙이고, 모든 채널에 같이 줄 지시는 <Link href="/settings#script-common">설정의 대본 공통 지침</Link>에 적습니다.
+            저장하면 다음 대본부터 적용되고, 새 버전으로 남아 되돌릴 수 있습니다.
           </p>
           <PromptForm
             promptKey={scriptPromptKey(channel.slug)}

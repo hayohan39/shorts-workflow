@@ -9,7 +9,7 @@ import { lengthRules } from "@/pipeline/script/schema";
 import { latestScript, recentScripts, saveScript } from "@/pipeline/scripts";
 import { getSettings } from "@/pipeline/settings";
 import { getChannel } from "@/pipeline/channels";
-import { currentPrompts, scriptPromptKey } from "@/pipeline/prompts";
+import { currentPrompts, SCRIPT_COMMON_PROMPT_KEY, scriptPromptKey } from "@/pipeline/prompts";
 
 /** 대본 생성 단계: 이전 버전의 반려 메모와 최근 편을 참고해 새 버전을 만든다. */
 export async function runScriptStep(
@@ -23,7 +23,7 @@ export async function runScriptStep(
     getSettings(),
     episode.route === "clips" ? listPicks(episode.id) : [],
     getChannel(episode.channel),
-    currentPrompts([scriptPromptKey(episode.channel)]),
+    currentPrompts([scriptPromptKey(episode.channel), SCRIPT_COMMON_PROMPT_KEY]),
   ]);
   if (episode.route === "clips" && !pickCountOk(episode, picks.length)) {
     throw new Error(`장면에 쓸 클립 ${pickRangeLabel(episode)}를 먼저 고르세요(지금 ${picks.length}개).`);
@@ -55,6 +55,7 @@ export async function runScriptStep(
       onProgress: progress,
       channel: {
         guide: prompts.get(scriptPromptKey(episode.channel))?.body ?? "",
+        commonGuide: prompts.get(SCRIPT_COMMON_PROMPT_KEY)?.body ?? "",
         descriptionFooter: channel?.descriptionFooter ?? "",
       },
     },

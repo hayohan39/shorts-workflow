@@ -157,3 +157,15 @@ describe("대본 생성 (가짜 API)", () => {
     expect(result.warnings.some((w) => w.message.includes("피부 재생"))).toBe(true);
   });
 });
+
+describe("대본 공통 규칙", () => {
+  it("근거 없는 주장은 반박하지 말고 빼고, 장면 사이 흐름을 잇게 한다", async () => {
+    const { buildSystemPrompt } = await import("@/pipeline/script/prompt");
+    const system = buildSystemPrompt("");
+    expect(system).toContain("소개했다가 부정하지 말고 아예 빼고");
+    expect(system).toContain("내레이션 흐름");
+    expect(system).not.toContain('"근거 없음", "아직 잘 모른다"처럼 그대로 말한다');
+    expect(system).not.toContain("공통 지침 (모든 채널)");
+    expect(buildSystemPrompt("채널", "공통")).toMatch(/공통 지침 \(모든 채널\)\n공통\n\n채널 지침\n채널$/);
+  });
+});
