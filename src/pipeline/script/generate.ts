@@ -62,9 +62,10 @@ const SUBMIT_TOOL: Anthropic.Beta.Messages.BetaTool = {
   input_schema: SUBMISSION_SCHEMA as unknown as Anthropic.Beta.Messages.BetaTool["input_schema"],
 };
 
-/** 채널마다 다른 대본 지침과 설명란 끝 문구(채널 설정). */
+/** 채널마다 다른 대본 지침과 설명란 끝 문구(채널 설정), 모든 채널 공통 지침(설정). */
 export interface ScriptChannel {
   guide: string;
+  commonGuide?: string;
   descriptionFooter: string;
 }
 
@@ -77,12 +78,12 @@ export interface GenerateOptions {
 }
 
 /** 모델에 맞는 요청 옵션(도구 버전·effort·대체 모델). */
-export function requestOptions(model: string, channelGuide = ""): Omit<Params, "messages"> {
+export function requestOptions(model: string, channelGuide = "", commonGuide = ""): Omit<Params, "messages"> {
   const profile = modelProfile(model);
   return {
     model,
     max_tokens: 64_000,
-    system: buildSystemPrompt(channelGuide),
+    system: buildSystemPrompt(channelGuide, commonGuide),
     tools: [
       { type: profile.webSearch, name: "web_search", max_uses: 12 },
       { type: profile.webFetch, name: "web_fetch", max_uses: 8 },
@@ -131,7 +132,7 @@ async function generateLoop(
   usage: ScriptUsage,
 ): Promise<GeneratedScript> {
   const progress = options.onProgress ?? (async () => {});
-  const base = requestOptions(options.model, options.channel?.guide);
+  const base = requestOptions(options.model, options.channel?.guide, options.channel?.commonGuide);
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: buildUserPrompt(input) }];
   let corrections = 0;
   let reminded = false;

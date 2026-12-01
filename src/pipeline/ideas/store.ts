@@ -1,4 +1,5 @@
 import { query, transaction } from "@/lib/db";
+import { SCRIPT_COMMON_PROMPT_KEY } from "@/pipeline/prompts";
 import { redact } from "@/lib/health";
 
 // 채널 추천(기획안)과 그 실행 기록. 생성은 ideas/run.ts, 화면은 /channels/<채널>/ideas.
@@ -126,6 +127,7 @@ const toRun = (row: RunRow): IdeaRun => ({
 
 /** 화면에서 고칠 수 있는 프롬프트 key 인가(있는 채널의 추천·대본 지침, 또는 있는 카테고리의 추천 프롬프트). */
 export async function isEditablePromptKey(key: string): Promise<boolean> {
+  if (key === SCRIPT_COMMON_PROMPT_KEY) return true;
   const channel = /^(?:ideas|script):([a-z][a-z0-9-]*)$/.exec(key);
   const category = /^ideas:category:(\d+)$/.exec(key);
   if (channel) return (await query("select 1 from channels where slug = $1", [channel[1]])).length > 0;

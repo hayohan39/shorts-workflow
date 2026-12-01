@@ -16,6 +16,8 @@ import { AutoProbe, ProbeButton } from "./probe-button";
 import { VoiceSamplesButton } from "./voice-samples-button";
 import { listVoiceSamples, missingSamples, SAMPLE_TEXT } from "@/pipeline/voice-samples";
 import { SettingsForm } from "./settings-form";
+import { PromptForm } from "../channels/[slug]/settings/idea-settings-forms";
+import { PROMPT_MAX, promptHistory, SCRIPT_COMMON_PROMPT_KEY } from "@/pipeline/prompts";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +39,7 @@ export default async function SettingsPage() {
   await requireSession();
   const samples = await listVoiceSamples();
   const missingVoices = missingSamples(samples);
-  const [settings, probe, lastSuccess, costStatus, costDays, actual, calculated, account] = await Promise.all([
+  const [settings, probe, lastSuccess, costStatus, costDays, actual, calculated, account, commonGuide] = await Promise.all([
     getSettings(),
     latestProbe(),
     latestSuccessfulProbe(),
@@ -46,6 +48,7 @@ export default async function SettingsPage() {
     monthlyActualCost(),
     scriptCostSince(utcMonthStart()),
     getManyMotionsAccount(),
+    promptHistory(SCRIPT_COMMON_PROMPT_KEY),
   ]);
   const busy = isProbeBusy(probe);
   const availability = dispatchAvailability();
@@ -137,6 +140,27 @@ export default async function SettingsPage() {
         {!Array.isArray(claude) && claude?.error ? (
           <p className="warn small">Claude 모델 목록을 가져오지 못했습니다: {claude.error}</p>
         ) : null}
+      </section>
+
+      <section id="script-common" className="stack">
+        <h2>대본 공통 지침 (모든 채널)</h2>
+        <p className="muted small">
+          모든 채널의 대본(내레이션)을 쓸 때 Claude 에게 함께 주는 지시입니다. 채널마다 다른 것은 각 채널 설정의 &ldquo;대본
+          지침&rdquo;에, 쇼츠마다 다른 것은 &ldquo;제작 방향&rdquo;에 적으세요. 근거 있는 내용만 쓰기·근거 없는 주장은 반박하지
+          말고 빼기·장면 사이 흐름 잇기 같은 기본 규칙은 앱에 이미 들어 있습니다. 하박(음악) 채널에는 들어가지 않습니다.
+        </p>
+        <PromptForm
+          promptKey={SCRIPT_COMMON_PROMPT_KEY}
+          label="공통 지침"
+          hint="예: 한 문장은 짧게, 존댓말(~해요)로. 마지막 장면은 시청자에게 남길 한 줄 정리로 끝내기."
+          body={commonGuide[0]?.body ?? ""}
+          history={commonGuide.map((item) => ({
+            version: item.version,
+            body: item.body,
+            savedAt: formatDateTime(item.createdAt),
+          }))}
+          max={PROMPT_MAX}
+        />
       </section>
 
       <section id="voice-samples">
