@@ -24,30 +24,45 @@ export function CharacterForm({ slug, character, usage }: { slug: string; charac
   const [error, setError] = useState<string | null>(null);
   const [removing, startRemove] = useTransition();
 
+  const images = character.imageUrls;
+  const full = images.length >= CHARACTER_IMAGES_MAX;
+
+  /** 고른 파일을 남은 칸만큼 차례로 올린다. 형식·크기가 맞지 않는 파일은 건너뛰고 이유를 모아 보여 준다. */
   async function onChange(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
-    const file = input.files?.[0];
+    const picked = Array.from(input.files ?? []);
     input.value = "";
-    if (!file) return;
+    if (!picked.length) return;
     setError(null);
-    if (!CHARACTER_IMAGE_TYPES.includes(file.type)) return setError("jpg·png·webp 이미지만 올릴 수 있습니다.");
-    if (file.size > CHARACTER_IMAGE_MAX_BYTES)
-      return setError(`이미지가 ${CHARACTER_IMAGE_MAX_BYTES / 1024 / 1024}MB 를 넘습니다.`);
+    const problems: string[] = [];
+    const room = CHARACTER_IMAGES_MAX - images.length;
+    if (picked.length > room) problems.push(`${CHARACTER_IMAGES_MAX}장까지라 앞의 ${room}장만 올립니다.`);
+    const files = picked.slice(0, room).filter((file) => {
+      if (!CHARACTER_IMAGE_TYPES.includes(file.type)) problems.push(`${file.name}: jpg·png·webp 이미지만 올릴 수 있습니다.`);
+      else if (file.size > CHARACTER_IMAGE_MAX_BYTES)
+        problems.push(`${file.name}: ${CHARACTER_IMAGE_MAX_BYTES / 1024 / 1024}MB 를 넘습니다.`);
+      else return true;
+      return false;
+    });
     try {
-      const blob = await upload(characterUploadPath(slug, file.name), file, {
-        access: "public",
-        handleUploadUrl: "/api/channels/character/upload",
-        contentType: file.type,
-        onUploadProgress: ({ percentage }) => setProgress(`올리는 중 ${Math.round(percentage)}%`),
-      });
-      setProgress("저장 중");
-      const result = await changeCharacterImageAction({ slug, op: "add", url: blob.url });
-      if (result.error) setError(result.error);
+      for (const [index, file] of files.entries()) {
+        const step = files.length > 1 ? `${index + 1}/${files.length} ` : "";
+        const blob = await upload(characterUploadPath(slug, file.name), file, {
+          access: "public",
+          handleUploadUrl: "/api/channels/character/upload",
+          contentType: file.type,
+          onUploadProgress: ({ percentage }) => setProgress(`${step}올리는 중 ${Math.round(percentage)}%`),
+        });
+        setProgress(`${step}저장 중`);
+        const result = await changeCharacterImageAction({ slug, op: "add", url: blob.url });
+        if (result.error) problems.push(`${file.name}: ${result.error}`);
+      }
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);
-      setError(/client token/i.test(message) ? "업로드를 준비하지 못했습니다. 다시 로그인했는지 확인하세요." : message);
+      problems.push(/client token/i.test(message) ? "업로드를 준비하지 못했습니다. 다시 로그인했는지 확인하세요." : message);
     } finally {
       setProgress(null);
+      if (problems.length) setError(problems.join("\n"));
     }
   }
 
@@ -57,8 +72,6 @@ export function CharacterForm({ slug, character, usage }: { slug: string; charac
       const result = await changeCharacterImageAction({ slug, op, url });
       if (result.error) setError(result.error);
     });
-  const images = character.imageUrls;
-  const full = images.length >= CHARACTER_IMAGES_MAX;
 
   return (
     <div className="stack">
@@ -94,15 +107,21 @@ export function CharacterForm({ slug, character, usage }: { slug: string; charac
         <span>
           참고 이미지 추가 ({images.length}/{CHARACTER_IMAGES_MAX})
         </span>
-        <input type="file" accept={CHARACTER_IMAGE_TYPES.join(",")} onChange={onChange} disabled={progress !== null || full} />
+        <input
+          type="file"
+          multiple
+          accept={CHARACTER_IMAGE_TYPES.join(",")}
+          onChange={onChange}
+          disabled={progress !== null || full}
+        />
         <small className="muted">
           {full
             ? `${CHARACTER_IMAGES_MAX}장까지입니다. 하나를 지운 뒤 올리세요.`
-            : "정면·옆모습·전신처럼 여러 각도를 올리면 생김새를 더 잘 맞춥니다. 첫 장이 대표이고, 한 장만 받는 모델에는 대표만 보냅니다(jpg·png·webp, 10MB 까지)."}
+            : "여러 장을 한 번에 골라도 됩니다. 정면·옆모습·전신처럼 여러 각도를 올리면 생김새를 더 잘 맞춥니다. 첫 장이 대표이고, 한 장만 받는 모델에는 대표만 보냅니다(jpg·png·webp, 한 장 10MB 까지)."}
         </small>
       </label>
       {progress ? <p className="small">{progress}…</p> : null}
-      {error ? <p className="error small">{error}</p> : null}
+      {error ? <p className="error small prewrap">{error}</p> : null}
 
       <form action={formAction} className="stack">
         <input type="hidden" name="slug" value={slug} />
