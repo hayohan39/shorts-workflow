@@ -128,6 +128,7 @@ jobs:
           YOUTUBE_REFRESH_TOKEN_RACCOON: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_REFRESH_TOKEN_RACCOON || '' }}
           YOUTUBE_REFRESH_TOKEN_SAESAE: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_REFRESH_TOKEN_SAESAE || '' }}
           YOUTUBE_REFRESH_TOKEN_MUSIC: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_REFRESH_TOKEN_MUSIC || '' }}
+          YOUTUBE_REFRESH_TOKEN_TTUNGI: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_REFRESH_TOKEN_TTUNGI || '' }}
         run: npm run pipeline -- run "$STEP" "$TARGET_ID"
 
       # 매일 실행에서만. 꺼져 있으면 DB 만 보고 바로 끝난다. probe 가 실패해도 수집은 시도한다.

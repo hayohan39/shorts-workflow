@@ -66,7 +66,8 @@ GitHub → `shorts-workflow` → Settings → Secrets and variables → Actions 
 | --- | --- |
 | 🦝 피부건강 라쿤씨 | `YOUTUBE_REFRESH_TOKEN_RACCOON` |
 | 🐦 새새 열매 | `YOUTUBE_REFRESH_TOKEN_SAESAE` |
-| 🎤 음악 채널 | `YOUTUBE_REFRESH_TOKEN_MUSIC` |
+| 🎤 하박 | `YOUTUBE_REFRESH_TOKEN_MUSIC` |
+| 🤰 산모건강 뚱이씨 | `YOUTUBE_REFRESH_TOKEN_TTUNGI` |
 
 새 채널을 추가하면 Secret 이름(`YOUTUBE_REFRESH_TOKEN_<구분자>`)을 `pipeline.yml` 의 업로드 단계에도 넘겨야 한다
 (`test/workflow-secrets.test.ts` 가 빠진 것을 잡는다).
