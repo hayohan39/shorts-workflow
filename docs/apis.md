@@ -48,4 +48,4 @@
 | **Vercel 배포 · Claude 리뷰** | merge 후 배포, PR 리뷰·자동 수정·`@claude` (Claude 구독 사용, API 요금 없음) | `VERCEL_TOKEN` 등, `CLAUDE_CODE_OAUTH_TOKEN` (GitHub) |
 | 대시보드 로그인 | 비밀번호 1개 + 서명 쿠키 | `DASHBOARD_PASSWORD`, `SESSION_SECRET` (Vercel) |
 | **가사 맞추기 (오픈소스)** | 하박 가사 줄별 시각: Demucs(보컬 분리) + faster-whisper(받아쓰기). Actions 안에서 CPU 로, 무료. 모델은 Hugging Face·Meta 에서 받아 캐시 | 없음 |
-| **YouTube Data API** | 자동 업로드(공개·일부 공개·비공개·예약), 무료 | `YOUTUBE_CLIENT_ID` · `YOUTUBE_CLIENT_SECRET` · 채널별 리프레시 토큰(`YOUTUBE_REFRESH_TOKEN_RACCOON`, `_SAESAE`, `_MUSIC`) (GitHub, [설정](youtube-setup.md)) |
+| **YouTube Data API** | 자동 업로드(공개·일부 공개·비공개·예약), 무료 | `YOUTUBE_CLIENT_ID` · `YOUTUBE_CLIENT_SECRET` · 채널별 리프레시 토큰(`YOUTUBE_REFRESH_TOKEN_RACCOON`, `_SAESAE`, `_MUSIC`, `_TTUNGI`) (GitHub, [설정](youtube-setup.md)) |
