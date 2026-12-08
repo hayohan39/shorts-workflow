@@ -4,6 +4,7 @@ import { DEFAULT_VOICE_MODEL, findVoice, isVoiceModel, voiceProvider } from "@/p
 export interface Settings {
   voice: string | null;
   scriptModel: string | null;
+  assistModel: string | null;
   videoModel: string | null;
   imageModel: string | null;
   voiceModel: string | null;
@@ -15,6 +16,7 @@ export interface Settings {
 interface SettingsRow {
   voice: string | null;
   script_model: string | null;
+  assist_model: string | null;
   video_model: string | null;
   image_model: string | null;
   voice_model: string | null;
@@ -23,7 +25,7 @@ interface SettingsRow {
   updated_at: Date;
 }
 
-const COLUMNS = "voice, script_model, video_model, image_model, voice_model, upload_days, monthly_credit_limit, updated_at";
+const COLUMNS = "voice, script_model, assist_model, video_model, image_model, voice_model, upload_days, monthly_credit_limit, updated_at";
 const TEXT_MAX = 200;
 export const CREDIT_LIMIT_MAX = 100_000;
 
@@ -31,6 +33,7 @@ function toSettings(row: SettingsRow): Settings {
   return {
     voice: row.voice,
     scriptModel: row.script_model,
+    assistModel: row.assist_model,
     videoModel: row.video_model,
     imageModel: row.image_model,
     voiceModel: row.voice_model,
@@ -48,6 +51,7 @@ export async function getSettings(): Promise<Settings> {
 
 export interface SettingsInput {
   scriptModel: string;
+  assistModel: string;
   videoModel: string;
   imageModel: string;
   voiceModel: string;
@@ -78,7 +82,7 @@ export async function updateSettings(input: SettingsInput): Promise<Settings> {
   }
   const [row] = await query<SettingsRow>(
     `update settings set video_model = $1, image_model = $2, voice_model = $3, voice = $4,
-        monthly_credit_limit = $5, script_model = $6, updated_at = now()
+        monthly_credit_limit = $5, script_model = $6, assist_model = $7, updated_at = now()
       returning ${COLUMNS}`,
     [
       text(input.videoModel, "영상 모델"),
@@ -87,6 +91,7 @@ export async function updateSettings(input: SettingsInput): Promise<Settings> {
       voice,
       limit,
       text(input.scriptModel, "대본 모델"),
+      text(input.assistModel, "보조 모델"),
     ],
   );
   return toSettings(row);

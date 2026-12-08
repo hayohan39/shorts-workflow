@@ -245,7 +245,7 @@ describe.skipIf(!testDatabaseUrl)("내레이션 생성 (실제 DB, 가짜 ManyMo
 
   it("설정의 목소리·음성 모델은 목록에 있는 값만 받는다", async () => {
     const { updateSettings } = await import("@/pipeline/settings");
-    const base = { scriptModel: "", videoModel: "", imageModel: "", monthlyCreditLimit: "4000" };
+    const base = { scriptModel: "", assistModel: "", videoModel: "", imageModel: "", monthlyCreditLimit: "4000" };
     await expect(updateSettings({ ...base, voice: "가짜", voiceModel: "" })).rejects.toThrow("목록에 없는 목소리");
     await expect(updateSettings({ ...base, voice: "", voiceModel: "tts-1" })).rejects.toThrow("목록에 없는 음성 모델");
     expect(await updateSettings({ ...base, voice: ELEVEN[1].id, voiceModel: "eleven_v3" })).toMatchObject({

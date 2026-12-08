@@ -70,3 +70,17 @@ export function formatUsd(usd: number): string {
   if (usd > 0 && usd < 0.001) return "$0.001 미만";
   return `$${usd < 1 ? usd.toFixed(3) : usd.toFixed(2)}`;
 }
+
+/**
+ * 대본 1편 생성 예상 비용(USD, 버튼 안내용). 모르는 모델이면 null.
+ * 실측(2026-11~12 Haiku 5.5 대본 9편 평균): 입력 약 8만·출력 약 2만 토큰, 웹 검색 약 4회. 모델이 달라도 같은 양으로 친다.
+ */
+export function scriptRunEstimateUsd(model: string): number | null {
+  return roundCost(model, { input_tokens: 80_000, output_tokens: 20_000, server_tool_use: { web_search_requests: 4 } });
+}
+
+/** "약 $0.400" / 모르는 모델이면 "비용은 모델에 따라". */
+export function scriptRunEstimateLabel(model: string): string {
+  const usd = scriptRunEstimateUsd(model);
+  return usd === null ? "비용은 모델에 따라" : `약 ${formatUsd(usd)}`;
+}

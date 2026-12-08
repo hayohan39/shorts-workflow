@@ -94,8 +94,10 @@ describe.skipIf(!testDatabaseUrl)("모델 조회·설정 (실제 DB)", () => {
 
   it("설정 저장: 빈 값은 미설정, 한도는 양의 정수만", async () => {
     const { getSettings, updateSettings } = await import("@/pipeline/settings");
-    const base = { scriptModel: "", videoModel: " kling ", imageModel: "", voiceModel: "eleven_v3", voice: "5n5gqmaQi9Ewevrz7bOS", monthlyCreditLimit: "3500" };
+    const base = { scriptModel: "", assistModel: " claude-haiku-5-5 ", videoModel: " kling ", imageModel: "", voiceModel: "eleven_v3", voice: "5n5gqmaQi9Ewevrz7bOS", monthlyCreditLimit: "3500" };
     expect(await updateSettings(base)).toMatchObject({
+      scriptModel: null,
+      assistModel: "claude-haiku-5-5",
       videoModel: "kling",
       imageModel: null,
       voiceModel: "eleven_v3",

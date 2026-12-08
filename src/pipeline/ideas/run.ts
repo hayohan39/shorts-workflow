@@ -17,7 +17,7 @@ import {
   type Idea,
 } from "@/pipeline/ideas/store";
 import { categoryIdeaPromptKey, channelIdeaPromptKey, currentPrompts } from "@/pipeline/prompts";
-import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
+import { DEFAULT_ASSIST_MODEL } from "@/pipeline/script/model";
 import type { SendMessage } from "@/pipeline/script/generate";
 import { getSettings } from "@/pipeline/settings";
 
@@ -54,7 +54,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
       channelIdeaPromptKey(channel.slug),
       ...categories.map((c) => categoryIdeaPromptKey(c.id)),
     ]);
-    const model = settings.scriptModel || DEFAULT_SCRIPT_MODEL;
+    const model = settings.assistModel || DEFAULT_ASSIST_MODEL;
     const channelPrompt = prompts.get(channelIdeaPromptKey(channel.slug))?.body ?? channel.name;
     const onProgress = (text: string) => setIdeaRunProgress(id, text);
     let result;

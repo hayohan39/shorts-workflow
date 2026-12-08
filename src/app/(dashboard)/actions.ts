@@ -182,6 +182,7 @@ export async function saveSettingsAction(_prev: SimpleState, formData: FormData)
       voice: field("voice"),
       monthlyCreditLimit: field("monthlyCreditLimit"),
       scriptModel: field("scriptModel"),
+      assistModel: field("assistModel"),
     });
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };

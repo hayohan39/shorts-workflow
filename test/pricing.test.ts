@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { estimateCost, formatUsd, roundCost } from "@/pipeline/script/pricing";
+import { estimateCost, formatUsd, roundCost, scriptRunEstimateLabel, scriptRunEstimateUsd } from "@/pipeline/script/pricing";
+import { DEFAULT_ASSIST_MODEL, DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
 import { scriptCost } from "@/pipeline/scripts";
 
 describe("대본 생성 비용 계산", () => {
@@ -19,6 +20,16 @@ describe("대본 생성 비용 계산", () => {
     ).toBeCloseTo(4 + 2 + 0.4 + 5);
     expect(roundCost("claude-sonnet-5-5", { input_tokens: 1_000_000, output_tokens: 0 })).toBeCloseTo(2);
     expect(roundCost("unknown-model", { input_tokens: 1, output_tokens: 1 })).toBeNull();
+  });
+
+  it("대본은 Sonnet 5.5, 추천·하박 보조는 Haiku 5.5 가 기본이고, 버튼의 대본 비용은 모델을 따른다", () => {
+    expect(DEFAULT_SCRIPT_MODEL).toBe("claude-sonnet-5-5");
+    expect(DEFAULT_ASSIST_MODEL).toBe("claude-haiku-5-5");
+    // 입력 8만·출력 2만 토큰 + 웹 검색 4회
+    expect(scriptRunEstimateUsd("claude-sonnet-5-5")).toBeCloseTo(0.16 + 0.2 + 0.04);
+    expect(scriptRunEstimateUsd("claude-haiku-5-5")).toBeCloseTo(0.008 + 0.01 + 0.04);
+    expect(scriptRunEstimateLabel("claude-sonnet-5-5")).toBe("약 $0.400");
+    expect(scriptRunEstimateLabel("unknown-model")).toBe("비용은 모델에 따라");
   });
 
   it("Haiku 5.5 는 프롬프트가 10만 토큰을 넘으면 높은 단가", () => {
