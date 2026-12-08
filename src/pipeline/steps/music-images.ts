@@ -11,7 +11,7 @@ import { readAnthropicKey } from "@/pipeline/providers/anthropic";
 import { latestSuccessfulProbe } from "@/pipeline/probe";
 import { effectiveModels } from "@/pipeline/recommended";
 import { createSender, type SendMessage } from "@/pipeline/script/generate";
-import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
+import { DEFAULT_ASSIST_MODEL } from "@/pipeline/script/model";
 import { getSettings } from "@/pipeline/settings";
 import {
   defaultRenderDeps,
@@ -71,7 +71,7 @@ export async function runMusicImagesStep(
   const deps = options.deps ?? defaultMusicImageDeps();
   if (!plan) {
     const sections = planSections(track.lyricLines, segment);
-    const model = settings.scriptModel || DEFAULT_SCRIPT_MODEL;
+    const model = settings.assistModel || DEFAULT_ASSIST_MODEL;
     await progress(`장면 ${sections.length}개로 나누고 이미지 프롬프트 쓰는 중 (${model})`);
     const written = await writeImagePrompts(
       {

@@ -5,7 +5,7 @@ import type { ModelOption } from "@/pipeline/catalog";
 import { saveSettingsAction, type SimpleState } from "../actions";
 
 interface Field {
-  name: "scriptModel" | "videoModel" | "imageModel" | "voice" | "voiceModel";
+  name: "scriptModel" | "assistModel" | "videoModel" | "imageModel" | "voice" | "voiceModel";
   label: string;
   value: string;
   options: ModelOption[];

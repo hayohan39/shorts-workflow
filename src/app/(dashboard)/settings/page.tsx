@@ -4,7 +4,7 @@ import { formatDateTime } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
 import type { ModelOption } from "@/pipeline/catalog";
 import { isProbeBusy, latestProbe, latestSuccessfulProbe, needsRefresh, type ProbeState } from "@/pipeline/probe";
-import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
+import { DEFAULT_ASSIST_MODEL, DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
 import { recommendedOption } from "@/pipeline/recommended";
 import { getManyMotionsAccount } from "@/pipeline/accounts";
 import { getCostStatus, monthlyActualCost, recentCosts, utcMonthStart } from "@/pipeline/costs";
@@ -62,9 +62,11 @@ export default async function SettingsPage() {
   const tools = lastSuccess?.tools ?? [];
   // 비워 두면(자동) 추천 모델을 쓴다. 어떤 모델인지 드롭다운 첫 줄에 보여 준다.
   const auto = (option: ModelOption | null) => (option ? `자동 · 추천: ${option.label}` : "선택 안 함");
-  const scriptRecommended =
-    claudeOptions.find((option) => option.id === DEFAULT_SCRIPT_MODEL) ??
-    ({ id: DEFAULT_SCRIPT_MODEL, label: DEFAULT_SCRIPT_MODEL, vertical: null, fiveSeconds: null, detail: "" } as ModelOption);
+  const claudeDefault = (id: string) =>
+    claudeOptions.find((option) => option.id === id) ??
+    ({ id, label: id, vertical: null, fiveSeconds: null, detail: "" } as ModelOption);
+  const scriptRecommended = claudeDefault(DEFAULT_SCRIPT_MODEL);
+  const assistRecommended = claudeDefault(DEFAULT_ASSIST_MODEL);
   const video = recommendedOption("video", catalog.video);
   const image = recommendedOption("image", catalog.image);
   // 내레이션 목소리는 음성 모델의 제공처(Google Chirp 3 HD 기본 / ElevenLabs) 것과 맞춰 고른다(저장할 때 검사).
@@ -94,11 +96,19 @@ export default async function SettingsPage() {
           fields={[
             {
               name: "scriptModel",
-              label: "대본 모델 (Claude)",
+              label: "대본 모델 (Claude, 기획안을 고른 뒤 조사·대본 쓰기)",
               value: settings.scriptModel ?? "",
               options: claudeOptions,
               recommended: scriptRecommended.id,
               emptyLabel: auto(scriptRecommended),
+            },
+            {
+              name: "assistModel",
+              label: "보조 모델 (Claude, 추천·스토리 후보·하박 제목·이미지 프롬프트)",
+              value: settings.assistModel ?? "",
+              options: claudeOptions,
+              recommended: assistRecommended.id,
+              emptyLabel: auto(assistRecommended),
             },
             {
               name: "videoModel",

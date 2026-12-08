@@ -6,7 +6,9 @@ import { formatDateTime } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
 import { getChannel } from "@/pipeline/channels";
 import { isRunActive, latestIdeaRun, listCategories, listIdeas, type Idea, type IdeaRun } from "@/pipeline/ideas/store";
-import { formatUsd } from "@/pipeline/script/pricing";
+import { formatUsd, scriptRunEstimateLabel } from "@/pipeline/script/pricing";
+import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
+import { getSettings } from "@/pipeline/settings";
 import { getClips, type StoredClip } from "@/pipeline/clips/store";
 import { POOL_TARGET, poolStock } from "@/pipeline/clips/pool";
 import { STORY_COUNT } from "@/pipeline/ideas/stories";
@@ -55,12 +57,14 @@ function IdeaCard({
   category,
   clips,
   canStart,
+  scriptCost,
 }: {
   idea: Idea;
   category: string | null;
   /** 스토리 후보의 장면 소재(장면 순서) */
   clips: StoredClip[];
   canStart: boolean;
+  scriptCost: string;
 }) {
   return (
     <li className="card idea-card">
@@ -85,7 +89,7 @@ function IdeaCard({
       ) : null}
       <p className="prewrap small">{idea.outline}</p>
       {idea.reason ? <p className="muted small">💡 {idea.reason}</p> : null}
-      <IdeaActions idea={idea} canStart={canStart} />
+      <IdeaActions idea={idea} canStart={canStart} scriptCost={scriptCost} />
     </li>
   );
 }
@@ -95,13 +99,15 @@ export default async function ChannelIdeasPage({ params }: PageProps<"/channels/
   await requireSession();
   const channel = await getChannel((await params).slug);
   if (!channel) notFound();
-  const [categories, run, fresh, saved, discarded] = await Promise.all([
+  const [categories, run, fresh, saved, discarded, settings] = await Promise.all([
     listCategories(channel.slug),
     latestIdeaRun(channel.slug),
     listIdeas(channel.slug, ["new"]),
     listIdeas(channel.slug, ["saved"]),
     listIdeas(channel.slug, ["discarded"], 20),
+    getSettings(),
   ]);
+  const scriptCost = scriptRunEstimateLabel(settings.scriptModel || DEFAULT_SCRIPT_MODEL);
   const stories = channel.route === "clips";
   if (!categories.length && !stories) notFound();
   const [clips, stock] = stories
@@ -121,6 +127,7 @@ export default async function ChannelIdeasPage({ params }: PageProps<"/channels/
       category={idea.categoryId ? (names.get(idea.categoryId) ?? null) : null}
       clips={(idea.clipIds ?? []).flatMap((id) => clipById.get(id) ?? [])}
       canStart={availability.ok}
+      scriptCost={scriptCost}
     />
   );
 
@@ -162,8 +169,8 @@ export default async function ChannelIdeasPage({ params }: PageProps<"/channels/
         {availability.ok ? null : <p className="warn small">{availability.reason}</p>}
         <p className="muted small">
           {stories
-            ? "후보는 장면 소재·제목·훅·목차까지만 만듭니다. 고른 후보만 소재를 내려받고 사실 확인과 대본으로 넘어갑니다(대본 1편 약 $0.1)."
-            : "기획안은 제목·훅·목차·길이까지만 만듭니다. 고른 기획안만 근거 조사와 대본으로 넘어갑니다(대본 1편 약 $0.1)."}
+            ? `후보는 장면 소재·제목·훅·목차까지만 만듭니다. 고른 후보만 소재를 내려받고 사실 확인과 대본으로 넘어갑니다(대본 1편 ${scriptCost}).`
+            : `기획안은 제목·훅·목차·길이까지만 만듭니다. 고른 기획안만 근거 조사와 대본으로 넘어갑니다(대본 1편 ${scriptCost}).`}
         </p>
       </section>
 

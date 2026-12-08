@@ -164,6 +164,11 @@ describe("대본 공통 규칙", () => {
     const system = buildSystemPrompt("");
     expect(system).toContain("소개했다가 부정하지 말고 아예 빼고");
     expect(system).toContain("내레이션 흐름");
+    // 거짓말만 아니면 재미있게: 선긋기 문장 금지, 문장마다 연구 인용 금지, 맞춤법 점검
+    expect(system).toContain("거짓말은 하지 않는다");
+    expect(system).toContain("선긋기 문장으로 흐름을 끊지 않는다");
+    expect(system).not.toContain("단정하지 않는다.");
+    expect(system).toContain("맞춤법·띄어쓰기");
     expect(system).not.toContain('"근거 없음", "아직 잘 모른다"처럼 그대로 말한다');
     expect(system).not.toContain("공통 지침 (모든 채널)");
     expect(buildSystemPrompt("채널", "공통")).toMatch(/공통 지침 \(모든 채널\)\n공통\n\n채널 지침\n채널$/);

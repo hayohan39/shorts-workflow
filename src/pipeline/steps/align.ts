@@ -11,7 +11,7 @@ import { writeSongTitle } from "@/pipeline/music/title";
 import { getMusicTrack, saveLyricLines } from "@/pipeline/music/track";
 import { readAnthropicKey } from "@/pipeline/providers/anthropic";
 import { createSender, type SendMessage } from "@/pipeline/script/generate";
-import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
+import { DEFAULT_ASSIST_MODEL } from "@/pipeline/script/model";
 import { getSettings } from "@/pipeline/settings";
 
 // 가사 맞추기(align, 하박 음악형). 크레딧·유료 API 를 쓰지 않는다(GitHub Actions 안에서 오픈소스로).
@@ -100,7 +100,7 @@ async function nameSong(
 ): Promise<string | null> {
   try {
     const send = deps.send ?? createSender(new Anthropic({ apiKey: readAnthropicKey() }));
-    const model = (await getSettings()).scriptModel || DEFAULT_SCRIPT_MODEL;
+    const model = (await getSettings()).assistModel || DEFAULT_ASSIST_MODEL;
     const song = await writeSongTitle({ ...track, ...(await musicGuidance(episode)) }, { model, send });
     await setEpisodeTitle(episode.id, song.title, song.concept);
     console.log(`제목 짓기: ${song.model}, $${song.costUsd ?? "?"}`);
