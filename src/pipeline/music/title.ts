@@ -82,7 +82,8 @@ export async function writeSongTitle(
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const response = await options.send({
       model: options.model,
-      max_tokens: 1_000,
+      // 생각(thinking) 토큰도 이 한도에 들어간다(Haiku 5.5 는 기본으로 생각을 켠다). 넉넉히 둔다 — 한도는 상한일 뿐, 쓴 만큼만 낸다.
+      max_tokens: 8_000,
       system: SONG_TITLE_SYSTEM,
       tools: [submitTool],
       messages,
