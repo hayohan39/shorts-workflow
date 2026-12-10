@@ -14,6 +14,8 @@ import { POOL_TARGET, poolStock } from "@/pipeline/clips/pool";
 import { STORY_COUNT } from "@/pipeline/ideas/stories";
 import { ClipMedia } from "../../../clips/clip-card";
 import { IdeaActions, RequestIdeasButton } from "./idea-forms";
+import { ExampleButtons } from "@/components/example-buttons";
+import { EXAMPLE_NOTE_MAX, listExamples, type ChannelExample } from "@/pipeline/examples";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +61,7 @@ function IdeaCard({
   canStart,
   scriptCost,
   music,
+  example,
 }: {
   idea: Idea;
   category: string | null;
@@ -67,6 +70,7 @@ function IdeaCard({
   canStart: boolean;
   scriptCost: string;
   music: boolean;
+  example: ChannelExample | null;
 }) {
   return (
     <li className="card idea-card">
@@ -103,6 +107,7 @@ function IdeaCard({
         }
         showLength={!music && !idea.clipIds}
       />
+      <ExampleButtons kind="idea" sourceId={idea.id} saved={example} noteMax={EXAMPLE_NOTE_MAX} />
     </li>
   );
 }
@@ -112,14 +117,16 @@ export default async function ChannelIdeasPage({ params }: PageProps<"/channels/
   await requireSession();
   const channel = await getChannel((await params).slug);
   if (!channel) notFound();
-  const [categories, run, fresh, saved, discarded, settings] = await Promise.all([
+  const [categories, run, fresh, saved, discarded, settings, examples] = await Promise.all([
     listCategories(channel.slug),
     latestIdeaRun(channel.slug),
     listIdeas(channel.slug, ["new"]),
     listIdeas(channel.slug, ["saved"]),
     listIdeas(channel.slug, ["discarded"], 20),
     getSettings(),
+    listExamples(channel.slug),
   ]);
+  const exampleByIdea = new Map(examples.flatMap((example) => (example.ideaId ? [[example.ideaId, example] as const] : [])));
   const scriptCost = scriptRunEstimateLabel(settings.scriptModel || DEFAULT_SCRIPT_MODEL);
   const stories = channel.route === "clips";
   const music = channel.route === "music";
@@ -143,6 +150,7 @@ export default async function ChannelIdeasPage({ params }: PageProps<"/channels/
       canStart={availability.ok}
       scriptCost={scriptCost}
       music={music}
+      example={exampleByIdea.get(idea.id) ?? null}
     />
   );
 

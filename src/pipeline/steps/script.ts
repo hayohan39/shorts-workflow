@@ -10,6 +10,7 @@ import { latestScript, recentScripts, saveScript } from "@/pipeline/scripts";
 import { getSettings } from "@/pipeline/settings";
 import { getChannel } from "@/pipeline/channels";
 import { currentPrompts, SCRIPT_COMMON_PROMPT_KEY, scriptPromptKey } from "@/pipeline/prompts";
+import { exampleLines, promptExamples } from "@/pipeline/examples";
 
 /** 대본 생성 단계: 이전 버전의 반려 메모와 최근 편을 참고해 새 버전을 만든다. */
 export async function runScriptStep(
@@ -17,13 +18,14 @@ export async function runScriptStep(
   options: { send?: SendMessage; progress?: (text: string) => Promise<void> } = {},
 ): Promise<void> {
   const progress = options.progress ?? (async () => {});
-  const [previous, recent, settings, picks, channel, prompts] = await Promise.all([
+  const [previous, recent, settings, picks, channel, prompts, examples] = await Promise.all([
     latestScript(episode.id),
     recentScripts(episode),
     getSettings(),
     episode.route === "clips" ? listPicks(episode.id) : [],
     getChannel(episode.channel),
     currentPrompts([scriptPromptKey(episode.channel), SCRIPT_COMMON_PROMPT_KEY]),
+    promptExamples(episode.channel, "script"),
   ]);
   if (episode.route === "clips" && !pickCountOk(episode, picks.length)) {
     throw new Error(`장면에 쓸 클립 ${pickRangeLabel(episode)}를 먼저 고르세요(지금 ${picks.length}개).`);
@@ -48,6 +50,7 @@ export async function runScriptStep(
       clips: picks.map((clip) => ({ title: clip.title, keyword: clip.keyword, seconds: clip.durationSec, media: clip.media })),
       // 편집형은 장면을 AI 로 만들지 않아 캐릭터를 쓰지 않는다.
       character: episode.route === "clips" ? null : activeCharacter(channel?.character),
+      examples: exampleLines(examples, "대본"),
     },
     {
       model,
