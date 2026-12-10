@@ -145,7 +145,11 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
             {episode.outline ? (
               <section>
                 <h2>컨셉</h2>
-                <p className="muted small">가사를 맞출 때 Claude 가 가사를 보고 지었습니다. 장면 이미지를 만들 때 씁니다.</p>
+                <p className="muted small">
+                  {track?.lyricLines?.length
+                    ? "가사를 맞출 때 Claude 가 가사를 보고 지었습니다. 장면 이미지를 만들 때 씁니다."
+                    : "추천에서 고른 시나리오입니다. Suno 에서 음원을 만들 때 참고하세요(가사를 맞추면 Claude 가 컨셉을 다시 짓습니다)."}
+                </p>
                 <p className="prewrap">{episode.outline}</p>
               </section>
             ) : null}

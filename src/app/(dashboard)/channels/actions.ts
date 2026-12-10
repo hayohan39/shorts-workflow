@@ -11,6 +11,7 @@ import { failAdopt, requestAdopt } from "@/pipeline/clips/store";
 import { createEpisode } from "@/pipeline/episodes";
 import { createStoryEpisode } from "@/pipeline/ideas/stories";
 import { decideIdea, failIdeaRun, isEditablePromptKey, listCategories, requestIdeaRun, claimIdea } from "@/pipeline/ideas/store";
+import { musicEpisodeFromIdea } from "@/pipeline/music/from-idea";
 import { savePrompt } from "@/pipeline/prompts";
 import { triggerStep } from "@/pipeline/trigger";
 
@@ -141,9 +142,15 @@ export async function createFromIdeaAction(_prev: IdeaActionState, formData: For
   const scriptDirection = String(formData.get("direction") ?? "");
   let episodeId = 0;
   let adoptCollection: number | null = null;
+  let music = false;
   try {
     await claimIdea(id, async (idea) => {
-      if (idea.clipIds) {
+      music = (await getChannel(idea.channel))?.route === "music";
+      if (music) {
+        // 하박: 음원은 사용자가 Suno 로 만들어 올린다. 대본 단계가 없어 바로 음원 올리기로 간다(비용 없음).
+        const fields = musicEpisodeFromIdea(idea, { title, outline, direction: scriptDirection });
+        episodeId = (await createEpisode({ ...fields, route: "music", channel: idea.channel })).id;
+      } else if (idea.clipIds) {
         ({ episodeId, collectionId: adoptCollection } = await createStoryEpisode(idea, { title, outline, scriptDirection }));
       } else {
         episodeId = (
@@ -164,6 +171,7 @@ export async function createFromIdeaAction(_prev: IdeaActionState, formData: For
     if (error instanceof RangeError) return { error: error.message };
     throw error;
   }
+  if (music) redirect(`/episodes/${episodeId}?tab=audio`);
   if (dispatchAvailability().ok) {
     // 스토리 소재를 내려받아 저장한다(무료). 대본과 같이 돌고, 대본 승인 뒤 장면을 채운다.
     if (adoptCollection && (await requestAdopt(adoptCollection))) {

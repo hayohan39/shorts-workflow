@@ -27,6 +27,8 @@ export interface Idea {
   episodeId: number | null;
   /** 편집형 스토리 후보의 소재(풀 clip_candidates.id, 장면 순서). 생성형 기획안은 null. */
   clipIds: number[] | null;
+  /** 음악형(하박) 기획안의 Suno 스타일 태그. 나머지는 null. */
+  musicStyle: string | null;
   createdAt: Date;
 }
 
@@ -53,6 +55,7 @@ export interface NewIdea {
   reason: string;
   targetSeconds: number;
   clipIds?: number[];
+  musicStyle?: string | null;
 }
 
 /** 대기·실행 중인 실행이 이보다 오래되면 멈춘 것으로 보고 새로 요청할 수 있다. */
@@ -74,6 +77,7 @@ interface IdeaRow {
   status: IdeaStatus;
   episode_id: number | null;
   clip_ids: number[] | null;
+  music_style: string | null;
   created_at: Date;
 }
 
@@ -92,7 +96,7 @@ interface RunRow {
 }
 
 const IDEA_COLUMNS =
-  "id, run_id, channel, category_id, title, hook, outline, reason, target_seconds, status, episode_id, clip_ids, created_at";
+  "id, run_id, channel, category_id, title, hook, outline, reason, target_seconds, status, episode_id, clip_ids, music_style, created_at";
 const RUN_COLUMNS = "id, channel, trigger, status, progress, error, model, cost_usd, run_url, created_at, finished_at";
 
 const toIdea = (row: IdeaRow): Idea => ({
@@ -108,6 +112,7 @@ const toIdea = (row: IdeaRow): Idea => ({
   status: row.status,
   episodeId: row.episode_id,
   clipIds: row.clip_ids,
+  musicStyle: row.music_style,
   createdAt: row.created_at,
 });
 
@@ -270,10 +275,21 @@ export async function finishIdeaRun(
     const saved: Idea[] = [];
     for (const idea of ideas) {
       const { rows } = await client.query<IdeaRow>(
-        `insert into ideas (run_id, channel, category_id, title, hook, outline, reason, target_seconds, clip_ids)
-          values ($1, $2, (select id from channel_categories where channel = $2 and name = $3), $4, $5, $6, $7, $8, $9)
+        `insert into ideas (run_id, channel, category_id, title, hook, outline, reason, target_seconds, clip_ids, music_style)
+          values ($1, $2, (select id from channel_categories where channel = $2 and name = $3), $4, $5, $6, $7, $8, $9, $10)
           returning ${IDEA_COLUMNS}`,
-        [id, run.channel, idea.category, idea.title, idea.hook, idea.outline, idea.reason, idea.targetSeconds, idea.clipIds ?? null],
+        [
+          id,
+          run.channel,
+          idea.category,
+          idea.title,
+          idea.hook,
+          idea.outline,
+          idea.reason,
+          idea.targetSeconds,
+          idea.clipIds ?? null,
+          idea.musicStyle ?? null,
+        ],
       );
       saved.push(toIdea(rows[0]));
     }

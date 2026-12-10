@@ -64,6 +64,7 @@ describe("추천 기획안 생성 (가짜 API)", () => {
       outline: "첫째\n둘째",
       reason: "요즘 많이 묻는 주제",
       targetSeconds: 30,
+      musicStyle: null,
     });
     expect(result.webSearches).toBe(2);
     expect(result.costUsd).toBeGreaterThan(0);

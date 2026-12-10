@@ -9,10 +9,13 @@ import type { SendMessage } from "@/pipeline/script/generate";
 // 근거 조사와 대본은 사람이 고른 기획안에만 한다(script 단계). 여기서는 주제가 사실인지 가볍게만 확인한다.
 //   - 고정 지시(시스템 프롬프트) + 화면에서 고친 채널·카테고리 프롬프트(사용자 메시지)
 //   - submit_ideas(strict 스키마)로 제출받고, 카테고리가 빠지거나 겹치면 한 번 고치게 한다.
+//   - 음악형(하박)은 같은 흐름에 지시만 다르다: Suno 로 만들 노래 시나리오 + Suno 스타일 태그(style).
 
 const TOOL_NAME = "submit_ideas";
 const MAX_ROUNDS = 6;
 const MAX_SEARCHES = 5;
+/** ideas.music_style 열의 한도. */
+const MUSIC_STYLE_MAX = 300;
 
 export const IDEAS_SYSTEM_PROMPT = `당신은 한국어 유튜브 쇼츠 채널의 기획자다. 사용자 메시지의 채널 설명과 카테고리별 요청에 맞춰 카테고리마다 쇼츠 거리 하나씩 기획안을 만들고, submit_ideas 도구로 제출한다. 제출이 이 작업의 결과물이다.
 
@@ -26,6 +29,20 @@ export const IDEAS_SYSTEM_PROMPT = `당신은 한국어 유튜브 쇼츠 채널�
 - reason: 왜 이 주제가 좋은지 한 문장.
 - "최근 주제"와 같거나 비슷한 주제는 고르지 않는다. 한 편에 메시지 하나. 단정·과장·의학적 조언처럼 들리는 표현은 피한다.`;
 
+export const MUSIC_IDEAS_SYSTEM_PROMPT = `당신은 한국어 유튜브 쇼츠 음악 채널의 기획자다. 사용자가 Suno 로 노래를 만들 수 있게, 사용자 메시지의 채널 설명과 카테고리별 요청에 맞춰 카테고리마다 노래 시나리오 하나씩 만들고 submit_ideas 도구로 제출한다. 제출이 이 작업의 결과물이다.
+
+- 시나리오: 누구나 겪는 일상 장면에서 말을 꽤 많이 해야 하는 상황(주문·문의·예약·부탁·설명 등)을 chill 한 랩이나 노래로 바꾼다. 말해야 할 구체적인 디테일(메뉴 이름과 개수, 옵션, 인원·날짜·시간, 요청 사항)이 그대로 가사가 된다.
+- 재치를 하나 이상 넣는다: 소소한 반전, 말장난, 공감 가는 순간(주문이 꼬임, 마지막에 하나 더 추가, 질문이 꼬리를 무는 것 등).
+- 웹 검색은 요즘 유행하는 메뉴·밈·랩 스타일을 확인할 때만 짧게 쓴다.
+- title: 쇼츠 제목, 40자 이내. 상황이 바로 보이고 피식 웃기게.
+- hook: 노래의 킬링 라인. 후렴처럼 반복할 한 줄이고 물음표가 없어도 된다.
+- outline: 시나리오 4~6줄, 줄마다 한 문장. 상황 시작 → 말할 내용(구체적인 디테일) → 재치 포인트 → 마무리로 이어지는 하나의 이야기.
+- style: Suno 의 스타일 칸에 그대로 넣을 영어 태그(장르·분위기·템포·보컬, 예: "chill lo-fi hip hop, laid-back korean rap, 90 bpm, male vocal"). 200자 이내. 실존 가수·곡 이름은 넣지 않는다.
+- target_seconds: 쇼츠에 쓸 노래 길이(초). 영상은 절대 1분을 넘지 않는다.
+- reason: 왜 재밌는지 한 문장.
+- "최근 주제"와 같거나 비슷한 상황은 고르지 않는다. 실존 가수·곡을 흉내 내지 않고, 가게나 사람을 비방하지 않는다.
+- 모든 글은 맞춤법·띄어쓰기를 지킨 자연스러운 한국어로 쓴다(style 만 영어). 제출 전에 오탈자를 다시 읽는다.`;
+
 export interface IdeaRequest {
   /** 채널 공통 프롬프트(화면에서 고친 값). */
   channelPrompt: string;
@@ -33,6 +50,8 @@ export interface IdeaRequest {
   /** null = 자동(주제에 맞게) */
   defaultSeconds: number | null;
   recentTopics: string[];
+  /** 음악형 채널(하박): Suno 노래 시나리오 + 스타일 태그. */
+  music?: boolean;
 }
 
 export interface GeneratedIdeas {
@@ -52,7 +71,16 @@ export class IdeaGenerationError extends Error {
 }
 
 interface Submission {
-  ideas: { category: string; title: string; hook: string; outline: string[]; target_seconds: number; reason: string }[];
+  ideas: {
+    category: string;
+    title: string;
+    hook: string;
+    outline: string[];
+    target_seconds: number;
+    reason: string;
+    /** 음악형만 */
+    style?: string;
+  }[];
 }
 
 export function buildIdeasPrompt(request: IdeaRequest): string {
@@ -70,7 +98,8 @@ export function buildIdeasPrompt(request: IdeaRequest): string {
   ].join("\n");
 }
 
-function submitTool(categories: string[]): Anthropic.Beta.Messages.BetaTool {
+function submitTool(categories: string[], music = false): Anthropic.Beta.Messages.BetaTool {
+  const extra = music ? { style: { type: "string" } } : {};
   return {
     name: TOOL_NAME,
     description: "카테고리마다 하나씩 만든 쇼츠 기획안을 제출한다. 반드시 이 도구로 제출해야 작업이 끝난다.",
@@ -89,8 +118,9 @@ function submitTool(categories: string[]): Anthropic.Beta.Messages.BetaTool {
               outline: { type: "array", items: { type: "string" } },
               target_seconds: { type: "integer", enum: [...TARGET_SECONDS] },
               reason: { type: "string" },
+              ...extra,
             },
-            required: ["category", "title", "hook", "outline", "target_seconds", "reason"],
+            required: ["category", "title", "hook", "outline", "target_seconds", "reason", ...Object.keys(extra)],
             additionalProperties: false,
           },
         },
@@ -127,6 +157,7 @@ const toNewIdea = (idea: Submission["ideas"][number]): NewIdea => ({
     .join("\n"),
   reason: idea.reason.trim(),
   targetSeconds: idea.target_seconds,
+  musicStyle: idea.style?.trim().slice(0, MUSIC_STYLE_MAX) || null,
 });
 
 export async function generateIdeas(
@@ -140,8 +171,8 @@ export async function generateIdeas(
   const base = {
     model: options.model,
     max_tokens: 8_000,
-    system: IDEAS_SYSTEM_PROMPT,
-    tools: [{ type: profile.webSearch, name: "web_search" as const, max_uses: MAX_SEARCHES }, submitTool(names)],
+    system: request.music ? MUSIC_IDEAS_SYSTEM_PROMPT : IDEAS_SYSTEM_PROMPT,
+    tools: [{ type: profile.webSearch, name: "web_search" as const, max_uses: MAX_SEARCHES }, submitTool(names, request.music)],
   };
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: buildIdeasPrompt(request) }];
   let costUsd: number | null = 0;

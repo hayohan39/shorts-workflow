@@ -21,7 +21,7 @@ export function RequestIdeasButton({ slug, disabled, label }: { slug: string; di
 }
 
 /** 기획안 카드의 버튼: 이걸로 만들기(고쳐서 만들기) · 저장 · 폐기 · 되살리기. */
-export function IdeaActions({ idea, canStart, scriptCost }: { idea: Idea; canStart: boolean; scriptCost: string }) {
+export function IdeaActions({ idea, startLabel, showLength }: { idea: Idea; startLabel: string; showLength: boolean }) {
   const [created, createAction, creating] = useActionState<IdeaActionState, FormData>(createFromIdeaAction, {});
   const [decided, decideAction, deciding] = useActionState<IdeaActionState, FormData>(decideIdeaAction, {});
   const busy = creating || deciding;
@@ -53,12 +53,14 @@ export function IdeaActions({ idea, canStart, scriptCost }: { idea: Idea; canSta
           <DirectionField />
           {idea.clipIds ? (
             <p className="muted small">길이({idea.targetSeconds}초)와 장면 소재는 후보 그대로입니다.</p>
-          ) : (
+          ) : showLength ? (
             <LengthSelect defaultValue={idea.targetSeconds} hint="훅은 기획안 그대로 목차 맨 앞에 넣습니다." />
+          ) : (
+            <p className="muted small">쇼츠 길이는 올린 음원 길이를 씁니다.</p>
           )}
         </details>
         <button type="submit" disabled={busy}>
-          {creating ? "만드는 중…" : canStart ? `이걸로 만들기 (대본 생성 ${scriptCost})` : "이걸로 쇼츠 만들기"}
+          {creating ? "만드는 중…" : startLabel}
         </button>
         {created.error ? <p className="error">{created.error}</p> : null}
       </form>
