@@ -20,8 +20,8 @@ import {
 //   - 형식 오류는 tool_result(is_error)로 돌려보내 고치게 한다.
 //   - 서버 도구 반복 한도로 멈추면(pause_turn) 그대로 이어서 보낸다.
 //   - 안전 분류기가 거절하면 서버 측 대체 모델로 다시 시도한다(fallbacks: "default", 지원하는 모델만).
-//   - 모델마다 되는 도구 버전·옵션이 달라 modelProfile 로 맞춘다(기본 Sonnet 5.5 는 동적 필터링 웹 도구·대체 모델,
-//     Haiku 5.5 는 기본형 웹 도구·대체 모델 없음).
+//   - 모델마다 되는 도구 버전·옵션이 달라 modelProfile 로 맞춘다(기본 Haiku 5.5 는 기본형 웹 도구·대체 모델 없음,
+//     Sonnet 5.5 는 동적 필터링 웹 도구·대체 모델).
 
 const TOOL_NAME = "submit_script";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";

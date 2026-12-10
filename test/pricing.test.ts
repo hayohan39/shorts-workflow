@@ -22,8 +22,8 @@ describe("대본 생성 비용 계산", () => {
     expect(roundCost("unknown-model", { input_tokens: 1, output_tokens: 1 })).toBeNull();
   });
 
-  it("대본은 Sonnet 5.5, 추천·하박 보조는 Haiku 5.5 가 기본이고, 버튼의 대본 비용은 모델을 따른다", () => {
-    expect(DEFAULT_SCRIPT_MODEL).toBe("claude-sonnet-5-5");
+  it("대본·보조 모두 Haiku 5.5 가 기본이고(2026-12-10 비용 때문에 대본도 되돌림), 버튼의 대본 비용은 모델을 따른다", () => {
+    expect(DEFAULT_SCRIPT_MODEL).toBe("claude-haiku-5-5");
     expect(DEFAULT_ASSIST_MODEL).toBe("claude-haiku-5-5");
     // 입력 8만·출력 2만 토큰 + 웹 검색 4회
     expect(scriptRunEstimateUsd("claude-sonnet-5-5")).toBeCloseTo(0.16 + 0.2 + 0.04);
