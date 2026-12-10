@@ -138,7 +138,9 @@ export async function generateStories(
   const profile = modelProfile(options.model);
   const base = {
     model: options.model,
-    max_tokens: 8_000,
+    // 2026-12 소재 목록이 길어 생각만으로 8천 토큰을 넘겨 실패했다(추천 #8·#11·#12).
+    // 생각(thinking) 토큰도 이 한도에 들어간다(Haiku 5.5 는 기본으로 생각을 켠다). 넉넉히 둔다 — 한도는 상한일 뿐, 쓴 만큼만 낸다.
+    max_tokens: 32_000,
     system: STORIES_SYSTEM_PROMPT,
     tools: [{ type: profile.webSearch, name: "web_search" as const, max_uses: MAX_SEARCHES }, submitTool(ids)],
   };
