@@ -7,22 +7,28 @@ import {
   isJobBusy,
   listCollections,
   listSourceStates,
-  listTags,
-  TAG_MAX,
 } from "@/pipeline/clips/store";
 import { SOURCE_LABELS } from "@/pipeline/clips/types";
-import { AddTagForm, DailyToggle, TagButtons } from "./clip-forms";
+import { DailyToggle } from "./clip-forms";
+import { channelLabel, listChannels } from "@/pipeline/channels";
+import { KEYWORDS_PER_RUN, POOL_MAX, poolStock } from "@/pipeline/clips/pool";
 import { JobBadge } from "./job-badge";
 
 export const dynamic = "force-dynamic";
 
 export default async function ClipsPage() {
   await requireSession();
-  const [collections, sources, tags, daily] = await Promise.all([
+  const [collections, sources, daily, pools] = await Promise.all([
     listCollections(),
     listSourceStates(),
-    listTags(),
     isDailyEnabled(),
+    listChannels().then((channels) =>
+      Promise.all(
+        channels
+          .filter((channel) => channel.route === "clips")
+          .map(async (channel) => ({ channel, stock: await poolStock(channel.slug) })),
+      ),
+    ),
   ]);
   const busy = collections.some(
     (collection) =>
@@ -68,31 +74,22 @@ export default async function ClipsPage() {
       </section>
 
       <section className="stack">
-        <h2>매일 자동 수집</h2>
+        <h2>편집형 소재 풀 매일 채우기</h2>
         <p className="muted small">
-          {daily ? "켜짐" : "꺼짐"} · 켜 두면 매일 새벽(03:17 KST, 모델 조회와 같은 실행) 켜진 태그 중 최근 7일 안에 쓰지 않은
-          것 하나로 수집합니다. 1회 Claude Haiku 비용 $0.001 미만.
+          {daily ? "켜짐" : "꺼짐"} · 켜 두면 매일 새벽(03:17 KST, 모델 조회와 같은 실행) 편집형 채널(새새 열매 등)의 소재 풀에 오래 안 쓴
+          검색어 {KEYWORDS_PER_RUN}개로 새 소재를 더합니다. 무료 소스만 쓰고 Claude 비용은 없습니다. 안 쓴 소재가 {POOL_MAX}개를 넘으면
+          스토리 추천에 여러 번 보여 줬고 오래된 것부터 뺍니다. 검색어는 채널 설정에서 고칩니다.
         </p>
         <DailyToggle enabled={daily} />
-        <AddTagForm maxLength={TAG_MAX} />
-        {tags.length === 0 ? (
-          <p className="muted small">태그가 없습니다. 자동 수집은 태그가 있어야 돕니다.</p>
-        ) : (
-          <ul className="cards">
-            {tags.map((tag) => (
-              <li key={tag.id} className="card row between">
-                <span>
-                  {tag.active ? tag.name : <s>{tag.name}</s>}
-                  <span className="muted small">
-                    {" "}
-                    · {tag.lastUsedAt ? `마지막 ${formatDateTime(tag.lastUsedAt)}` : "아직 안 씀"}
-                  </span>
-                </span>
-                <TagButtons id={tag.id} active={tag.active} />
+        {pools.length ? (
+          <ul className="small">
+            {pools.map(({ channel, stock }) => (
+              <li key={channel.slug}>
+                <Link href={`/channels/${channel.slug}/settings#ideas`}>{channelLabel(channel)}</Link> · 안 쓴 소재 {stock}개
               </li>
             ))}
           </ul>
-        )}
+        ) : null}
       </section>
 
       {sources.length > 0 ? (

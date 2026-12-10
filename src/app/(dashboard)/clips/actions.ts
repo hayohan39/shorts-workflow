@@ -12,15 +12,12 @@ import { createEpisode, getEpisode, setOutline, setScriptDirection } from "@/pip
 import { TransitionError } from "@/pipeline/status";
 import { triggerStep } from "@/pipeline/trigger";
 import {
-  addTag,
   createSearchCollection,
-  deleteTag,
   failAdopt,
   failCollection,
   requestAdopt,
   requeueCollection,
   setDailyEnabled,
-  setTagActive,
   swapClip,
   TOPIC_MAX,
 } from "@/pipeline/clips/store";
@@ -93,40 +90,10 @@ export async function adoptClipsAction(_prev: ClipActionState, formData: FormDat
   return {};
 }
 
-/** 매일 자동 수집 켜기/끄기. 켜면 매일 Claude Haiku 1회(< $0.001)가 쓰인다(2026-10-16 승인). */
+/** 편집형 소재 풀 매일 채우기 켜기/끄기(무료 소스만, Claude 비용 없음). */
 export async function setDailyAction(_prev: ClipActionState, formData: FormData): Promise<ClipActionState> {
   await requireSession();
   await setDailyEnabled(formData.get("enabled") === "1");
-  refresh();
-  return {};
-}
-
-export async function addTagAction(_prev: ClipActionState, formData: FormData): Promise<ClipActionState> {
-  await requireSession();
-  try {
-    await addTag(String(formData.get("name") ?? ""));
-  } catch (error) {
-    if (error instanceof RangeError) return { error: error.message };
-    throw error;
-  }
-  refresh();
-  return {};
-}
-
-export async function setTagActiveAction(_prev: ClipActionState, formData: FormData): Promise<ClipActionState> {
-  await requireSession();
-  const id = positiveId(formData.get("id"));
-  if (!id) return { error: "잘못된 요청입니다." };
-  await setTagActive(id, formData.get("active") === "1");
-  refresh();
-  return {};
-}
-
-export async function deleteTagAction(_prev: ClipActionState, formData: FormData): Promise<ClipActionState> {
-  await requireSession();
-  const id = positiveId(formData.get("id"));
-  if (!id) return { error: "잘못된 요청입니다." };
-  await deleteTag(id);
   refresh();
   return {};
 }

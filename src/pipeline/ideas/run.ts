@@ -1,5 +1,5 @@
 import { getChannel } from "@/pipeline/channels";
-import { availablePoolItems, collectPool } from "@/pipeline/clips/pool";
+import { availablePoolItems, collectPool, markPoolShown } from "@/pipeline/clips/pool";
 import { createAdapters } from "@/pipeline/clips/sources";
 import type { SourceAdapter } from "@/pipeline/clips/types";
 import { generateStories } from "@/pipeline/ideas/stories";
@@ -66,16 +66,19 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
       await setIdeaRunProgress(id, "소재 풀 확인·수집 중");
       const pool = await collectPool(channel.slug, { adapters: options.adapters ?? createAdapters() });
       await setIdeaRunProgress(id, `스토리 후보 만드는 중 (${model}, 새 소재 ${pool.added}개)`);
+      const items = await availablePoolItems(channel.slug);
       result = await generateStories(
         {
           channelPrompt,
           defaultSeconds: channel.defaultSeconds,
           recentTopics: topics,
-          items: await availablePoolItems(channel.slug),
+          items,
           examples: exampleLines(examples, "스토리 후보"),
         },
         { model, send: options.send, onProgress },
       );
+      // 다음 추천은 덜 보여 준 소재·새 종류부터 보이게 센다.
+      await markPoolShown(items.map((item) => item.id));
     } else {
       await setIdeaRunProgress(id, `기획안 만드는 중 (${model})`);
       result = await generateIdeas(

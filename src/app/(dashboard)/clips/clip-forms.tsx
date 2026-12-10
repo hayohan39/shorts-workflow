@@ -2,14 +2,11 @@
 
 import { useActionState } from "react";
 import {
-  addTagAction,
   adoptClipsAction,
-  deleteTagAction,
   fillSceneAction,
   removeSceneClipAction,
   retryCollectAction,
   setDailyAction,
-  setTagActiveAction,
   swapClipAction,
   type ClipActionState,
 } from "./actions";
@@ -62,38 +59,9 @@ export function DailyToggle({ enabled }: { enabled: boolean }) {
     <ActionButton
       action={setDailyAction}
       fields={{ enabled: enabled ? "0" : "1" }}
-      label={enabled ? "자동 수집 끄기" : "자동 수집 켜기"}
+      label={enabled ? "매일 채우기 끄기" : "매일 채우기 켜기"}
       className={enabled ? "secondary" : undefined}
     />
-  );
-}
-
-export function AddTagForm({ maxLength }: { maxLength: number }) {
-  const [state, formAction, pending] = useActionState<ClipActionState, FormData>(addTagAction, {});
-  return (
-    <form action={formAction} className="stack">
-      <div className="row">
-        <input name="name" required maxLength={maxLength} placeholder="예: 우주 탐사" aria-label="새 태그" />
-        <button type="submit" className="secondary" disabled={pending}>
-          추가
-        </button>
-      </div>
-      {state.error ? <p className="error">{state.error}</p> : null}
-    </form>
-  );
-}
-
-export function TagButtons({ id, active }: { id: number; active: boolean }) {
-  return (
-    <div className="row">
-      <ActionButton
-        action={setTagActiveAction}
-        fields={{ id, active: active ? "0" : "1" }}
-        label={active ? "끄기" : "켜기"}
-        className="secondary"
-      />
-      <ActionButton action={deleteTagAction} fields={{ id }} label="삭제" className="secondary" />
-    </div>
   );
 }
 
