@@ -3,6 +3,7 @@ import type { NewIdea } from "@/pipeline/ideas/store";
 import { roundCost } from "@/pipeline/script/pricing";
 import { modelProfile } from "@/pipeline/script/model";
 import { TARGET_SECONDS } from "@/pipeline/script/schema";
+import { SUNO_PROMPT_MAX, sunoPrompt } from "@/pipeline/music/suno";
 import type { SendMessage } from "@/pipeline/script/generate";
 
 // 채널 추천: 카테고리마다 쇼츠 거리 하나씩 기획안(제목·훅·목차·길이)을 받는다.
@@ -31,13 +32,14 @@ export const IDEAS_SYSTEM_PROMPT = `당신은 한국어 유튜브 쇼츠 채널�
 
 export const MUSIC_IDEAS_SYSTEM_PROMPT = `당신은 한국어 유튜브 쇼츠 음악 채널의 기획자다. 사용자가 Suno 로 노래를 만들 수 있게, 사용자 메시지의 채널 설명과 카테고리별 요청에 맞춰 카테고리마다 노래 시나리오 하나씩 만들고 submit_ideas 도구로 제출한다. 제출이 이 작업의 결과물이다.
 
-- 시나리오: 누구나 겪는 일상 장면에서 말을 꽤 많이 해야 하는 상황(주문·문의·예약·부탁·설명 등)을 chill 한 랩이나 노래로 바꾼다. 말해야 할 구체적인 디테일(메뉴 이름과 개수, 옵션, 인원·날짜·시간, 요청 사항)이 그대로 가사가 된다.
-- 재치를 하나 이상 넣는다: 소소한 반전, 말장난, 공감 가는 순간(주문이 꼬임, 마지막에 하나 더 추가, 질문이 꼬리를 무는 것 등).
-- 웹 검색은 요즘 유행하는 메뉴·밈·랩 스타일을 확인할 때만 짧게 쓴다.
+- 시나리오: 누구나 겪는 일상 장면에서 말을 꽤 많이 해야 하는 상황(주문·문의·예약·부탁·설명 등)을 chill 한 랩이나 노래로 바꾼다. 가사·구성은 Suno 가 쓰므로 대략의 아이디어·느낌·명확한 상황만 준다.
+- 재치를 하나 넣는다: 소소한 반전, 공감 가는 순간(주문이 꼬임, 마지막에 하나 더 추가, 질문이 꼬리를 무는 것 등).
+- 웹 검색은 요즘 유행하는 메뉴·밈을 확인할 때만 짧게 쓴다.
 - title: 쇼츠 제목, 40자 이내. 상황이 바로 보이고 피식 웃기게.
-- hook: 노래의 킬링 라인. 후렴처럼 반복할 한 줄이고 물음표가 없어도 된다.
-- outline: 시나리오 4~6줄, 줄마다 한 문장. 상황 시작 → 말할 내용(구체적인 디테일) → 재치 포인트 → 마무리로 이어지는 하나의 이야기.
-- style: Suno 의 스타일 칸에 그대로 넣을 영어 태그(장르·분위기·템포·보컬, 예: "chill lo-fi hip hop, laid-back korean rap, 90 bpm, male vocal"). 200자 이내. 실존 가수·곡 이름은 넣지 않는다.
+- hook: 한 줄 아이디어(이 노래의 재치 포인트). 짧게.
+- outline: Suno 노래 설명 칸에 그대로 붙여 넣을 프롬프트 1~2문장, 공백 포함 ${SUNO_PROMPT_MAX}자 이내. 명확한 상황(누가 어디서 무엇을), 주문이면 정확한 메뉴·개수·옵션, 그 밖에는 정확한 상황(인원·날짜·요청 사항 등), 대략의 느낌(예: chill 한 한국어 랩)만 담는다. 줄거리·장면 순서·가사는 쓰지 않는다.
+  예: "카페 키오스크 앞에서 아이스 아메리카노 그란데 얼음 반·샷 추가와 초코쿠키 하나를 주문하는 chill 한 한국어 랩. 뒷줄 눈치 보다 주문이 자꾸 바뀐다."
+- style: 대략의 장르·분위기 2~4단어(영어, 예: "chill lo-fi hip hop"). 템포·악기·보컬까지 정하지 않는다. 실존 가수·곡 이름은 넣지 않는다.
 - target_seconds: 쇼츠에 쓸 노래 길이(초). 영상은 절대 1분을 넘지 않는다.
 - reason: 왜 재밌는지 한 문장.
 - "최근 주제"와 같거나 비슷한 상황은 고르지 않는다. 실존 가수·곡을 흉내 내지 않고, 가게나 사람을 비방하지 않는다.
@@ -135,7 +137,7 @@ function submitTool(categories: string[], music = false): Anthropic.Beta.Message
 }
 
 /** 카테고리마다 정확히 하나, 빈 칸 없이. 고칠 것을 돌려준다. */
-export function checkIdeas(submission: Submission, categories: string[]): string[] {
+export function checkIdeas(submission: Submission, categories: string[], music = false): string[] {
   const problems: string[] = [];
   const seen = submission.ideas.map((idea) => idea.category);
   for (const name of categories) {
@@ -145,6 +147,10 @@ export function checkIdeas(submission: Submission, categories: string[]): string
   submission.ideas.forEach((idea, index) => {
     if (!idea.title.trim() || !idea.hook.trim() || !idea.outline.some((line) => line.trim())) {
       problems.push(`${index + 1}번째 기획안에 제목·훅·목차 중 빈 것이 있다.`);
+    }
+    const prompt = sunoPrompt(idea.outline.join("\n"));
+    if (music && prompt.length > SUNO_PROMPT_MAX) {
+      problems.push(`${index + 1}번째 outline(Suno 프롬프트)이 ${prompt.length}자다. ${SUNO_PROMPT_MAX}자 이내로 줄인다.`);
     }
   });
   return problems;
@@ -212,7 +218,7 @@ export async function generateIdeas(
       continue;
     }
     const submission = call.input as Submission;
-    const problems = checkIdeas(submission, names);
+    const problems = checkIdeas(submission, names, request.music);
     if (problems.length && !corrected) {
       corrected = true;
       await progress("기획안 형식 고치는 중");

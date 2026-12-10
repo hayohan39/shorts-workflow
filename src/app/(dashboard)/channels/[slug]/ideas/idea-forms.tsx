@@ -21,7 +21,17 @@ export function RequestIdeasButton({ slug, disabled, label }: { slug: string; di
 }
 
 /** 기획안 카드의 버튼: 이걸로 만들기(고쳐서 만들기) · 저장 · 폐기 · 되살리기. */
-export function IdeaActions({ idea, startLabel, showLength }: { idea: Idea; startLabel: string; showLength: boolean }) {
+export function IdeaActions({
+  idea,
+  startLabel,
+  showLength,
+  outlineLabel = "목차",
+}: {
+  idea: Idea;
+  startLabel: string;
+  showLength: boolean;
+  outlineLabel?: string;
+}) {
   const [created, createAction, creating] = useActionState<IdeaActionState, FormData>(createFromIdeaAction, {});
   const [decided, decideAction, deciding] = useActionState<IdeaActionState, FormData>(decideIdeaAction, {});
   const busy = creating || deciding;
@@ -47,7 +57,7 @@ export function IdeaActions({ idea, startLabel, showLength }: { idea: Idea; star
             <input name="title" defaultValue={idea.title} maxLength={200} required />
           </label>
           <label className="field">
-            <span>목차</span>
+            <span>{outlineLabel}</span>
             <textarea name="outline" rows={5} maxLength={1900} defaultValue={idea.outline} />
           </label>
           <DirectionField />

@@ -15,6 +15,8 @@ import { STORY_COUNT } from "@/pipeline/ideas/stories";
 import { ClipMedia } from "../../../clips/clip-card";
 import { IdeaActions, RequestIdeasButton } from "./idea-forms";
 import { ExampleButtons } from "@/components/example-buttons";
+import { CopyButton } from "@/components/copy-button";
+import { sunoPrompt } from "@/pipeline/music/suno";
 import { EXAMPLE_NOTE_MAX, listExamples, type ChannelExample } from "@/pipeline/examples";
 
 export const dynamic = "force-dynamic";
@@ -81,7 +83,7 @@ function IdeaCard({
         </span>
       </div>
       <strong className="card-title idea-title">{idea.title}</strong>
-      <p className="idea-hook">“{idea.hook}”</p>
+      <p className="idea-hook">{music ? `💡 ${idea.hook}` : `“${idea.hook}”`}</p>
       {clips.length ? (
         <ol className="story-strip">
           {clips.map((clip, index) => (
@@ -93,12 +95,20 @@ function IdeaCard({
           ))}
         </ol>
       ) : null}
-      <p className="prewrap small">{idea.outline}</p>
-      {idea.musicStyle ? (
-        <p className="small">
-          🎛 Suno 스타일: <code>{idea.musicStyle}</code>
-        </p>
-      ) : null}
+      {music ? (
+        <div className="stack suno-prompt">
+          <p className="small">
+            <strong>🎵 Suno 프롬프트</strong>
+            {idea.musicStyle ? <span className="muted"> · 느낌 {idea.musicStyle}</span> : null}
+          </p>
+          <p className="small">{sunoPrompt(idea.outline)}</p>
+          <div className="row">
+            <CopyButton text={sunoPrompt(idea.outline)} label="프롬프트 복사" />
+          </div>
+        </div>
+      ) : (
+        <p className="prewrap small">{idea.outline}</p>
+      )}
       {idea.reason ? <p className="muted small">💡 {idea.reason}</p> : null}
       <IdeaActions
         idea={idea}
@@ -106,6 +116,7 @@ function IdeaCard({
           music ? "이걸로 만들기 (음원 올리기로)" : canStart ? `이걸로 만들기 (대본 생성 ${scriptCost})` : "이걸로 쇼츠 만들기"
         }
         showLength={!music && !idea.clipIds}
+        outlineLabel={music ? "Suno 프롬프트" : "목차"}
       />
       <ExampleButtons kind="idea" sourceId={idea.id} saved={example} noteMax={EXAMPLE_NOTE_MAX} />
     </li>
@@ -194,7 +205,7 @@ export default async function ChannelIdeasPage({ params }: PageProps<"/channels/
           {stories
             ? `후보는 장면 소재·제목·훅·목차까지만 만듭니다. 고른 후보만 소재를 내려받고 사실 확인과 대본으로 넘어갑니다(대본 1편 ${scriptCost}).`
             : music
-              ? "기획안은 Suno 로 만들 노래 시나리오(제목·킬링 라인·상황·Suno 스타일)입니다. 고르면 하박 쇼츠가 만들어지고, Suno 에서 만든 음원을 올리면 이어집니다(추가 비용 없음)."
+              ? "기획안마다 Suno 노래 설명 칸에 바로 붙여 넣을 짧은 프롬프트(상황·메뉴·느낌)가 있습니다. 고르면 하박 쇼츠가 만들어지고, Suno 에서 만든 음원을 올리면 이어집니다(추가 비용 없음)."
               : `기획안은 제목·훅·목차·길이까지만 만듭니다. 고른 기획안만 근거 조사와 대본으로 넘어갑니다(대본 1편 ${scriptCost}).`}
         </p>
       </section>
