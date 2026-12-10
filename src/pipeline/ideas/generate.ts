@@ -52,6 +52,8 @@ export interface IdeaRequest {
   recentTopics: string[];
   /** 음악형 채널(하박): Suno 노래 시나리오 + 스타일 태그. */
   music?: boolean;
+  /** 사용자가 고른 참고 기획안(좋은 예·피할 예) 블록. examples.ts 의 exampleLines. */
+  examples?: string[];
 }
 
 export interface GeneratedIdeas {
@@ -95,6 +97,7 @@ export function buildIdeasPrompt(request: IdeaRequest): string {
     "",
     "최근 주제(겹치지 말 것):",
     ...(request.recentTopics.length ? request.recentTopics.map((topic) => `- ${topic}`) : ["- (없음)"]),
+    ...(request.examples ?? []),
   ].join("\n");
 }
 

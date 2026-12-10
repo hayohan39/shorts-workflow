@@ -16,6 +16,8 @@ import { ChannelSettingsForm } from "./channel-settings-form";
 import { CharacterForm } from "./character-form";
 import { IdeaSettingsForm, PoolKeywordsForm, PromptForm } from "./idea-settings-forms";
 import { KEYWORDS_PER_RUN, listPoolKeywords, POOL_KEYWORD_MAX } from "@/pipeline/clips/pool";
+import { listExamples, PROMPT_EXAMPLES, type ChannelExample } from "@/pipeline/examples";
+import { DeleteExampleButton } from "@/components/example-buttons";
 
 export const dynamic = "force-dynamic";
 
@@ -42,12 +44,17 @@ export default async function ChannelSettingsPage({ params }: PageProps<"/channe
     })),
   ];
   const hasIdeas = categories.length > 0 || stories;
-  const [histories, scriptHistory, keywords] = await Promise.all([
+  const [histories, scriptHistory, keywords, examples] = await Promise.all([
     hasIdeas ? Promise.all(prompts.map((prompt) => promptHistory(prompt.key))) : [],
     // 음악형은 대본 대신 제목·컨셉·이미지 프롬프트에 같은 "채널 지침"을 쓴다(music/guidance.ts).
     promptHistory(scriptPromptKey(channel.slug)),
     stories ? listPoolKeywords(channel.slug) : [],
+    listExamples(channel.slug),
   ]);
+  const exampleGroups = [
+    { kind: "idea", label: stories ? "스토리 후보" : channel.route === "music" ? "노래 시나리오(추천)" : "추천 기획안" },
+    ...(channel.route === "music" ? [] : [{ kind: "script", label: "대본" }]),
+  ].map((group) => ({ ...group, items: examples.filter((example) => example.kind === group.kind) }));
   const historyItems = (items: PromptVersion[]) =>
     items.map((item) => ({ version: item.version, body: item.body, savedAt: formatDateTime(item.createdAt) }));
 
@@ -115,6 +122,29 @@ export default async function ChannelSettingsPage({ params }: PageProps<"/channe
           />
         </section>
       )}
+      <section id="examples" className="stack">
+        <h2>참고 사례</h2>
+        <p className="muted small">
+          추천 카드와 대본 탭의 &ldquo;참고 사례로 저장&rdquo;으로 모은 좋은 예·피할 예입니다. 다음 추천·대본을 만들 때 판정마다 최근{" "}
+          {PROMPT_EXAMPLES}개를 Claude 에게 같이 보냅니다. 저장할 때의 내용이 그대로 남습니다.
+        </p>
+        {exampleGroups.map((group) => (
+          <div key={group.kind} className="stack">
+            <h3>
+              {group.label} <span className="muted small">· {group.items.length}개</span>
+            </h3>
+            {group.items.length ? (
+              <ul className="example-list">
+                {group.items.map((example) => (
+                  <ExampleItem key={example.id} example={example} />
+                ))}
+              </ul>
+            ) : (
+              <p className="muted small">아직 없습니다.</p>
+            )}
+          </div>
+        ))}
+      </section>
       {hasIdeas ? (
         <section id="ideas" className="stack">
           <h2>추천</h2>
@@ -180,5 +210,30 @@ export default async function ChannelSettingsPage({ params }: PageProps<"/channe
         </p>
       </section>
     </>
+  );
+}
+
+function ExampleItem({ example }: { example: ChannelExample }) {
+  return (
+    <li className="card stack">
+      <div className="row between">
+        <strong>{example.verdict === "good" ? "👍 좋은 예" : "👎 피할 예"}</strong>
+        <span className="muted small">
+          {formatDateTime(example.updatedAt)}
+          {example.episodeId ? (
+            <>
+              {" "}
+              · <Link href={`/episodes/${example.episodeId}?tab=script`}>쇼츠 #{example.episodeId}</Link>
+            </>
+          ) : null}
+        </span>
+      </div>
+      {example.note ? <p className="small">{example.note}</p> : null}
+      <details>
+        <summary className="small">{example.content.split("\n")[0]}</summary>
+        <p className="prewrap small">{example.content}</p>
+      </details>
+      <DeleteExampleButton id={example.id} />
+    </li>
   );
 }

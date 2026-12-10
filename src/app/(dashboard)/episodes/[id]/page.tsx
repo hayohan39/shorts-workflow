@@ -15,6 +15,8 @@ import { isSelectable } from "@/pipeline/clips/select";
 import { episodeCollection, isJobBusy, listAdoptedClips, listClips } from "@/pipeline/clips/store";
 import { canEditDirection, getEpisode, latestUpload, SCHEDULE_MIN_LEAD_MS } from "@/pipeline/episodes";
 import { latestScript, scriptCostTotal } from "@/pipeline/scripts";
+import { EXAMPLE_NOTE_MAX, getEpisodeExample } from "@/pipeline/examples";
+import { ExampleButtons } from "@/components/example-buttons";
 import { getSettings } from "@/pipeline/settings";
 import { formatUsd } from "@/pipeline/script/pricing";
 import { lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
@@ -74,13 +76,14 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
   await requireSession();
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
-  const [episode, script, scriptCosts, assets, settings, upload] = await Promise.all([
+  const [episode, script, scriptCosts, assets, settings, upload, example] = await Promise.all([
     getEpisode(id),
     latestScript(id),
     scriptCostTotal(id),
     listAssets(id),
     getSettings(),
     latestUpload(id),
+    getEpisodeExample(id),
   ]);
   if (!episode) notFound();
   const channel = await getChannel(episode.channel);
@@ -313,7 +316,10 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
             ) : null}
             {stepTab === "script" ? runButton : null}
             {script ? (
-              <ScriptReview script={script} rules={rules} reviewing={episode.status === "script_review" && !busy} />
+              <>
+                <ScriptReview script={script} rules={rules} reviewing={episode.status === "script_review" && !busy} />
+                <ExampleButtons kind="script" sourceId={episode.id} saved={example} noteMax={EXAMPLE_NOTE_MAX} />
+              </>
             ) : byClips && !picked ? (
               <Empty>소재 찾기에서 장면 클립을 고르면 대본을 만듭니다.</Empty>
             ) : (

@@ -9,6 +9,7 @@ import { changeCharacterImages, getChannel, updateChannel, updateCharacter, upda
 import { setPoolKeywords } from "@/pipeline/clips/pool";
 import { failAdopt, requestAdopt } from "@/pipeline/clips/store";
 import { createEpisode } from "@/pipeline/episodes";
+import { deleteExample, isExampleVerdict, saveIdeaExample, saveScriptExample } from "@/pipeline/examples";
 import { createStoryEpisode } from "@/pipeline/ideas/stories";
 import { decideIdea, failIdeaRun, isEditablePromptKey, listCategories, requestIdeaRun, claimIdea } from "@/pipeline/ideas/store";
 import { musicEpisodeFromIdea } from "@/pipeline/music/from-idea";
@@ -228,6 +229,36 @@ export async function savePoolKeywordsAction(_prev: IdeaActionState, formData: F
     if (error instanceof RangeError) return { error: error.message };
     throw error;
   }
+  refresh();
+  return { saved: true };
+}
+
+// ── 참고 사례(좋은 예·피할 예) ─────────────────────────────
+
+/** 추천 기획안이나 쇼츠 대본을 참고 사례로 저장한다(다시 누르면 판정·메모를 바꾼다). */
+export async function saveExampleAction(_prev: IdeaActionState, formData: FormData): Promise<IdeaActionState> {
+  await requireSession();
+  const id = positiveId(formData.get("sourceId"));
+  const kind = formData.get("kind");
+  const verdict = formData.get("verdict");
+  if (!id || (kind !== "idea" && kind !== "script") || !isExampleVerdict(verdict)) return { error: "잘못된 요청입니다." };
+  const note = String(formData.get("note") ?? "");
+  try {
+    if (kind === "idea") await saveIdeaExample(id, verdict, note);
+    else await saveScriptExample(id, verdict, note);
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+export async function deleteExampleAction(_prev: IdeaActionState, formData: FormData): Promise<IdeaActionState> {
+  await requireSession();
+  const id = positiveId(formData.get("id"));
+  if (!id) return { error: "잘못된 요청입니다." };
+  await deleteExample(id);
   refresh();
   return { saved: true };
 }

@@ -3,6 +3,7 @@ import { availablePoolItems, collectPool } from "@/pipeline/clips/pool";
 import { createAdapters } from "@/pipeline/clips/sources";
 import type { SourceAdapter } from "@/pipeline/clips/types";
 import { generateStories } from "@/pipeline/ideas/stories";
+import { exampleLines, promptExamples } from "@/pipeline/examples";
 import { generateIdeas, IdeaGenerationError } from "@/pipeline/ideas/generate";
 import {
   dueIdeaChannels,
@@ -44,11 +45,12 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
   if (!run) throw new Error(`추천 실행 #${id} 을 찾을 수 없습니다.`);
   await startIdeaRun(id, options.runUrl ?? null);
   try {
-    const [channel, categories, topics, settings] = await Promise.all([
+    const [channel, categories, topics, settings, examples] = await Promise.all([
       getChannel(run.channel),
       listCategories(run.channel),
       recentTopics(run.channel),
       getSettings(),
+      promptExamples(run.channel, "idea"),
     ]);
     if (!channel) throw new Error(`채널 ${run.channel} 을 찾을 수 없습니다.`);
     const prompts = await currentPrompts([
@@ -70,6 +72,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
           defaultSeconds: channel.defaultSeconds,
           recentTopics: topics,
           items: await availablePoolItems(channel.slug),
+          examples: exampleLines(examples, "스토리 후보"),
         },
         { model, send: options.send, onProgress },
       );
@@ -85,6 +88,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
           defaultSeconds: channel.route === "music" ? null : channel.defaultSeconds,
           recentTopics: topics,
           music: channel.route === "music",
+          examples: exampleLines(examples, channel.route === "music" ? "노래 시나리오" : "기획안"),
         },
         { model, send: options.send, onProgress },
       );

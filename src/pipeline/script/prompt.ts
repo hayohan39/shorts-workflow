@@ -70,6 +70,8 @@ export interface PromptInput {
   character?: { name: string; description: string } | null;
   /** 무료 영상 클립을 먼저 고른 편(clips 길)이면 장면 순서대로의 클립. 없으면 AI 로 장면을 만든다. */
   clips?: { title: string; keyword: string; seconds: number | null; media?: "video" | "image" }[];
+  /** 사용자가 고른 참고 대본(좋은 예·피할 예) 블록. examples.ts 의 exampleLines. */
+  examples?: string[];
 }
 
 export function buildUserPrompt(input: PromptInput): string {
@@ -104,6 +106,7 @@ export function buildUserPrompt(input: PromptInput): string {
       direction,
     );
   }
+  lines.push(...(input.examples ?? []));
   if (input.recentEpisodes.length) {
     lines.push("", "최근 편(훅·장면 구성을 겹치지 말 것):");
     for (const episode of input.recentEpisodes) {

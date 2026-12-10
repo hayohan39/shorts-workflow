@@ -1353,3 +1353,15 @@ button.danger {
   border: 1px solid var(--border);
   background: var(--surface);
 }
+
+/* 참고 사례(좋은 예·피할 예) */
+.example-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.example-save summary {
+  cursor: pointer;
+}
