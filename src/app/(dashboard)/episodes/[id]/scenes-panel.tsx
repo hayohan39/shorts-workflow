@@ -8,6 +8,9 @@ import { SOURCE_LABELS } from "@/pipeline/clips/types";
 import type { Scene } from "@/pipeline/script/schema";
 import { ClipMedia } from "../../clips/clip-card";
 import { FillSceneButton, RemoveSceneClipButton } from "../../clips/clip-forms";
+import { SCENE_PROMPT_MAX } from "@/pipeline/scene-redo";
+import { SCENE_CREDITS } from "@/pipeline/steps/render";
+import { SceneRedoForm } from "./scene-redo-form";
 
 /**
  * 장면별 결과(AI 영상·이미지 또는 무료 클립). 아직 없는 장면은 "생성 전" 으로 보인다.
@@ -19,12 +22,15 @@ export function ScenesPanel({
   done,
   adopted,
   canFill,
+  redo = null,
 }: {
   episodeId: number;
   scenes: Scene[];
   done: Map<number, Asset>;
   adopted: StoredClip[];
   canFill: boolean;
+  /** 장면 하나 다시 만들기(생성형, 장면을 만든 뒤). afterCompose: 합성한 영상이 있어 다시 합성해야 한다. */
+  redo?: { afterCompose: boolean } | null;
 }) {
   return (
     <section>
@@ -63,6 +69,16 @@ export function ScenesPanel({
                 )
               ) : null}
               <p className="line">{scene.narration}</p>
+              {redo && asset && !isClip ? (
+                <SceneRedoForm
+                  episodeId={episodeId}
+                  sceneNo={scene.no}
+                  prompt={typeof asset.meta.prompt === "string" ? asset.meta.prompt : scene.prompt}
+                  credits={SCENE_CREDITS[asset.kind === "video" ? "video" : "image"]}
+                  maxLength={SCENE_PROMPT_MAX}
+                  afterCompose={redo.afterCompose}
+                />
+              ) : null}
               {canFill && isClip ? <RemoveSceneClipButton id={episodeId} asset={asset.id} /> : null}
               {canFill && adopted.length > 0 ? (
                 <details>

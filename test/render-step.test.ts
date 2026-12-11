@@ -124,6 +124,43 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Media Forge�
     expect(again.submits).toHaveLength(0);
   });
 
+  it("장면 하나 다시 만들기: 그 장면만 고친 프롬프트로, 예전 생성물은 크레딧 합계에 남고, 합성 뒤에도 장면 생성을 허용한다", async () => {
+    const { query } = await import("@/lib/db");
+    const { getEpisode } = await import("@/pipeline/episodes");
+    const { runRenderStep, scenesDone, hasMissingScenes } = await import("@/pipeline/steps/render");
+    const { canRedoScenes, prepareSceneRedo } = await import("@/pipeline/scene-redo");
+    const { listAssets } = await import("@/pipeline/assets");
+    const { monthlyCredits } = await import("@/pipeline/credits");
+    const { triggerStep } = await import("@/pipeline/trigger");
+    const episode = await approvedEpisode("다시 만들기");
+    await expect(prepareSceneRedo(episode.id, 1, "new")).rejects.toThrow("장면을 만든 뒤"); // 승인 상태(장면 생성 전)
+    await runRenderStep(episode, { deps: fakeDeps(() => "ok").deps });
+    await query("update episodes set status = 'video_review', step = 'compose', step_state = 'done' where id = $1", [episode.id]);
+    const before = (await monthlyCredits()).used;
+    // 합성한 뒤에는 빠진 장면이 없으면 장면 생성을 막는다
+    expect(await hasMissingScenes(episode.id)).toBe(false);
+    await expect(triggerStep(episode.id, "render", async () => {})).rejects.toThrow("다시 만들기를 쓰세요");
+
+    expect(canRedoScenes((await getEpisode(episode.id))!)).toBe(true);
+    await expect(prepareSceneRedo(episode.id, 9, "new")).rejects.toThrow("장면을 찾을 수 없습니다");
+    await expect(prepareSceneRedo(episode.id, 2, "  ")).rejects.toThrow("프롬프트를 입력하세요");
+    await prepareSceneRedo(episode.id, 2, " a corgi sliding on ice ");
+    expect([...scenesDone(await listAssets(episode.id), 1).keys()].sort()).toEqual([1, 3, 4]);
+    expect(await hasMissingScenes(episode.id)).toBe(true);
+    const dispatched: string[] = [];
+    await triggerStep(episode.id, "render", async (step) => void dispatched.push(step));
+    expect(dispatched).toEqual(["render"]);
+
+    const again = fakeDeps(() => "ok");
+    const result = await runRenderStep((await getEpisode(episode.id))!, { deps: again.deps });
+    expect(again.submits.map((s) => s.params.prompt)).toEqual(["a corgi sliding on ice"]);
+    expect(result.created).toBe(1);
+    const scene2 = scenesDone(await listAssets(episode.id), 1).get(2)!;
+    expect(scene2.meta).toMatchObject({ prompt: "a corgi sliding on ice", redo: true });
+    // 물린 생성물도 이번 달 크레딧에 남는다(지우지 않는다)
+    expect((await monthlyCredits()).used).toBe(before + result.credits);
+  });
+
   it("채널 캐릭터가 켜져 있으면 캐릭터 장면만 참고 이미지 모델로, 꺼져 있으면 기존대로", async () => {
     const { query } = await import("@/lib/db");
     const { createEpisode, getEpisode } = await import("@/pipeline/episodes");

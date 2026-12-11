@@ -1,4 +1,5 @@
 import type { Dispatcher } from "@/lib/github";
+import { hasMissingScenes } from "@/pipeline/steps/render";
 import { failStep, getEpisode, requestStep, type Episode } from "@/pipeline/episodes";
 import { listPicks, pickCountOk, pickRangeLabel } from "@/pipeline/clips/picks";
 import { parseLyrics } from "@/pipeline/music/lyrics";
@@ -53,7 +54,8 @@ export async function triggerStep(id: number, step: Step, dispatch: Dispatcher, 
   if (current.route === "music" && (step === "script" || step === "voice")) {
     throw new TransitionError("음악형 쇼츠는 대본·내레이션 없이 올린 음원으로 만듭니다.");
   }
-  if (step === "render" && current.status === "video_review" && current.route !== "music") {
+  // 합성한 뒤에는 장면 탭의 "이 장면 다시 만들기"로 물린 장면이 있을 때만 장면 생성을 다시 돌린다.
+  if (step === "render" && current.status === "video_review" && current.route !== "music" && !(await hasMissingScenes(id))) {
     throw new TransitionError("합성한 영상이 있습니다. 장면을 다시 만들려면 장면 탭에서 다시 만들기를 쓰세요.");
   }
   if (current.route === "music" && (step === "render" || step === "compose")) {

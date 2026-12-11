@@ -74,15 +74,33 @@ export function estimateSceneCredits(scenes: Pick<Scene, "kind">[]): number {
   return scenes.reduce((sum, scene) => sum + SCENE_CREDITS[scene.kind], 0);
 }
 
-/** 이 대본 버전으로 이미 만든 장면(장면 번호 → 생성물). */
+/** 이 대본 버전으로 이미 만든 장면(장면 번호 → 생성물). "다시 만들기"로 물린 생성물(meta.retired)은 빼서 다시 만들게 한다. */
 export function scenesDone(assets: Asset[], scriptVersion: number): Map<number, Asset> {
   const done = new Map<number, Asset>();
   for (const asset of assets) {
     if ((asset.kind !== "video" && asset.kind !== "image") || asset.sceneNo === null) continue;
-    if (asset.meta.scriptVersion !== scriptVersion || done.has(asset.sceneNo)) continue;
+    if (asset.meta.scriptVersion !== scriptVersion || asset.meta.retired === true || done.has(asset.sceneNo)) continue;
     done.set(asset.sceneNo, asset);
   }
   return done;
+}
+
+/** 장면 하나 다시 만들기에서 적은 새 프롬프트(장면 번호 → 가장 최근 것). scene-redo.ts 참고. */
+export function redoPrompts(assets: Asset[], scriptVersion: number): Map<number, string> {
+  const prompts = new Map<number, string>();
+  for (const asset of assets) {
+    if (asset.sceneNo === null || asset.meta.scriptVersion !== scriptVersion || prompts.has(asset.sceneNo)) continue;
+    if (asset.meta.retired === true && typeof asset.meta.redoPrompt === "string") prompts.set(asset.sceneNo, asset.meta.redoPrompt);
+  }
+  return prompts;
+}
+
+/** 빠진 장면이 있는가(다시 만들기로 물린 장면 포함). 영상 검토 중 장면 생성을 허용할지 정할 때 쓴다. */
+export async function hasMissingScenes(episodeId: number): Promise<boolean> {
+  const script = await latestScript(episodeId);
+  if (!script) return false;
+  const done = scenesDone(await listAssets(episodeId), script.version);
+  return script.scenes.some((scene) => !done.has(scene.no));
 }
 
 export async function runRenderStep(
@@ -93,7 +111,9 @@ export async function runRenderStep(
   const script = await latestScript(episode.id);
   if (!script) throw new Error("대본이 없습니다. 대본을 먼저 만들고 승인하세요.");
 
-  const done = scenesDone(await listAssets(episode.id), script.version);
+  const assets = await listAssets(episode.id);
+  const done = scenesDone(assets, script.version);
+  const prompts = redoPrompts(assets, script.version);
   const todo = script.scenes.filter((scene) => !done.has(scene.no));
   if (!todo.length) {
     await progress("모든 장면이 이미 있습니다");
@@ -125,7 +145,10 @@ export async function runRenderStep(
   let spent = 0;
   await progress(`장면 ${todo.map((scene) => scene.no).join("·")}번 생성 요청 중`);
 
-  const renderScene = async (scene: Scene) => {
+  const renderScene = async (planned: Scene) => {
+    // 다시 만들기로 적은 프롬프트가 있으면 그걸로.
+    const redo = prompts.get(planned.no);
+    const scene = redo ? { ...planned, prompt: redo } : planned;
     const withRef = scene.kind === "image" && scene.character === true && character !== null;
     const modelId = withRef ? character.modelId : modelFor(scene.kind);
     const params =
@@ -152,6 +175,7 @@ export async function runRenderStep(
         sourceUrl: made.sourceUrl,
         attempts: made.attempts,
         ...(withRef ? { character: true } : {}),
+        ...(redo ? { redo: true } : {}),
       },
     });
     finished++;
