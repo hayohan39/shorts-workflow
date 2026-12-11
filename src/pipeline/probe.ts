@@ -1,11 +1,9 @@
 import { query } from "@/lib/db";
 import { redact } from "@/lib/health";
-import { countOptions, parseModelCatalog, type ModelCatalog } from "@/pipeline/catalog";
-import type { McpClient, McpTool } from "@/pipeline/providers/mcp";
 
-// 모델 조회: ManyMotions 모델 목록과 Claude 모델 목록을 provider_probes 에 저장한다.
+// 모델 조회: Claude 모델 목록을 provider_probes 에 저장한다(같은 실행에서 Claude 실제 비용도 갱신한다).
 // 하루 한 번 자동(Actions cron), 설정 화면을 열었을 때 목록이 없거나 오래됐으면 자동, 그리고 수동 새로 고침.
-// 크레딧을 쓰지 않도록 이름이 list_ 로 시작하고 필수 인자가 없는 도구만 부른다.
+// 장면 생성 모델(Gemini)은 앱에 고정된 선택지라 조회하지 않는다.
 
 export type ProbeState = "pending" | "running" | "done" | "failed";
 
@@ -13,9 +11,6 @@ export interface Probe {
   id: number;
   state: ProbeState;
   runUrl: string | null;
-  tools: McpTool[] | null;
-  listings: Record<string, unknown> | null;
-  catalog: ModelCatalog;
   claudeModels: ClaudeModelList | null;
   error: string | null;
   createdAt: Date;
@@ -28,15 +23,13 @@ interface ProbeRow {
   id: number;
   state: ProbeState;
   run_url: string | null;
-  tools: McpTool[] | null;
-  listings: Record<string, unknown> | null;
   claude_models: ClaudeModelList | null;
   error: string | null;
   created_at: Date;
   updated_at: Date;
 }
 
-const COLUMNS = "id, state, run_url, tools, listings, claude_models, error, created_at, updated_at";
+const COLUMNS = "id, state, run_url, claude_models, error, created_at, updated_at";
 /** 이 시간이 지나도록 대기·실행 중이면 멈춘 것으로 보고 새 조회를 허용한다. */
 export const PROBE_STALE_MS = 15 * 60 * 1000;
 /** 마지막 성공 조회가 이보다 오래되면 설정 화면을 열 때 자동으로 다시 조회한다. */
@@ -47,10 +40,6 @@ function toProbe(row: ProbeRow): Probe {
     id: row.id,
     state: row.state,
     runUrl: row.run_url,
-    tools: row.tools,
-    listings: row.listings,
-    // 기능별 선택지는 저장된 응답 원문에서 매번 계산한다(분류 규칙을 바꿔도 다시 조회할 필요 없음).
-    catalog: parseModelCatalog(row.listings),
     claudeModels: row.claude_models,
     error: row.error,
     createdAt: row.created_at,
@@ -65,9 +54,7 @@ export async function latestProbe(): Promise<Probe | null> {
 
 /** 가장 최근 성공한 조회(설정 화면의 선택지). */
 export async function latestSuccessfulProbe(): Promise<Probe | null> {
-  const [row] = await query<ProbeRow>(
-    `select ${COLUMNS} from provider_probes where state = 'done' order by id desc limit 1`,
-  );
+  const [row] = await query<ProbeRow>(`select ${COLUMNS} from provider_probes where state = 'done' order by id desc limit 1`);
   return row ? toProbe(row) : null;
 }
 
@@ -107,15 +94,11 @@ export async function startProbe(runUrl: string | null): Promise<Probe> {
   return toProbe(created);
 }
 
-export async function finishProbe(
-  id: number,
-  result: { tools: McpTool[]; listings: Record<string, unknown>; claudeModels: ClaudeModelList },
-): Promise<Probe> {
+export async function finishProbe(id: number, result: { claudeModels: ClaudeModelList }): Promise<Probe> {
   const [row] = await query<ProbeRow>(
-    `update provider_probes set state = 'done', tools = $2, listings = $3, claude_models = $4,
-        error = null, updated_at = now()
+    `update provider_probes set state = 'done', claude_models = $2, error = null, updated_at = now()
       where id = $1 returning ${COLUMNS}`,
-    [id, JSON.stringify(result.tools), JSON.stringify(result.listings), JSON.stringify(result.claudeModels)],
+    [id, JSON.stringify(result.claudeModels)],
   );
   return toProbe(row);
 }
@@ -132,34 +115,11 @@ export async function failProbe(message: string, id?: number): Promise<Probe | n
   return row ? toProbe(row) : null;
 }
 
-/** 인자 없이 부를 수 있는 목록 도구인가. */
-export function isListingTool(tool: McpTool): boolean {
-  return /^list_/.test(tool.name) && (tool.inputSchema?.required ?? []).length === 0;
-}
-
-/**
- * 실제 조회. 도구 하나가 실패해도 나머지는 계속하고, 그 실패는 결과에 남긴다.
- * Claude 모델 목록은 실패해도 ManyMotions 결과는 저장한다(설정 화면은 기본 모델로 동작).
- */
-export async function collectCatalog(
-  client: Pick<McpClient, "listTools" | "callTool">,
-  listClaudeModels: () => Promise<{ id: string; label: string }[]>,
-) {
-  let claudeModels: ClaudeModelList;
+/** Claude 모델 목록. 실패하면 오류를 목록 대신 남긴다(설정 화면은 기본 모델로 동작). */
+export async function collectClaudeModels(list: () => Promise<{ id: string; label: string }[]>): Promise<ClaudeModelList> {
   try {
-    claudeModels = await listClaudeModels();
+    return await list();
   } catch (error) {
-    claudeModels = { error: error instanceof Error ? error.message : String(error) };
+    return { error: error instanceof Error ? error.message : String(error) };
   }
-  const tools = await client.listTools();
-  const listings: Record<string, unknown> = {};
-  for (const tool of tools.filter(isListingTool)) {
-    try {
-      listings[tool.name] = await client.callTool(tool.name, {});
-    } catch (error) {
-      listings[tool.name] = { error: error instanceof Error ? error.message : String(error) };
-    }
-  }
-  const catalog = parseModelCatalog(listings);
-  return { tools, listings, catalog, claudeModels, optionCount: countOptions(catalog) };
 }

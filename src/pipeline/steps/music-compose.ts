@@ -12,7 +12,7 @@ import { buildLyricAss, lyricCues, musicTimeline } from "@/pipeline/music/video"
 import { defaultComposeDeps, download, type ComposeDeps } from "@/pipeline/steps/compose";
 
 // 하박 영상 합성(음악형의 compose): 음원 구간 + 장면 이미지(구성의 경계에서 바뀜) + 노래방식 가사 자막 → 1080×1920 MP4.
-// 크레딧을 쓰지 않는다. 가사 시각이나 이미지를 바꿨으면 "다시 합성" 으로 몇 번이고 돌린다.
+// 비용이 들지 않는다. 가사 시각이나 이미지를 바꿨으면 "다시 합성" 으로 몇 번이고 돌린다.
 
 export async function runMusicComposeStep(
   episode: Episode,

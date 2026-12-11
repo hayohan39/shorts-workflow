@@ -28,7 +28,7 @@ export interface ImagePlan {
   costUsd: number | null;
 }
 
-/** 장면 수: 음원 15초마다 1장(올림), 최소 2장, 최대 12장(3분 곡 12장 약 276크레딧, 버튼에 표시). */
+/** 장면 수: 음원 15초마다 1장(올림), 최소 2장, 최대 12장(3분 곡 12장 약 $1.2, 버튼에 표시). */
 export const SECONDS_PER_SCENE = 15;
 export const MIN_SCENES = 2;
 export const MAX_SCENES = 12;

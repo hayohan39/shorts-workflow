@@ -21,7 +21,7 @@ import { getSettings } from "@/pipeline/settings";
 import { formatUsd } from "@/pipeline/script/pricing";
 import { lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
 import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
-import { costLabel, currentModels, estimateScenes, sceneCost, scenesDone } from "@/pipeline/steps/render";
+import { estimateScenesUsd, sceneUsd, scenesDone, usdLabel } from "@/pipeline/steps/render";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
 import { buildUploadText, hasAiScenes } from "@/pipeline/youtube/metadata";
 import { isStale, runnableStep } from "@/pipeline/trigger";
@@ -41,7 +41,6 @@ import {
   DEFAULT_VOICE_MODEL,
   GOOGLE_FREE_CHARS,
   isVoiceModel,
-  narrationCredits,
   pickVoice,
   VOICE_MODELS,
   VOICES,
@@ -94,8 +93,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
   const narrationAssets = assets.filter((asset) => asset.kind === "voice");
   const scenes = script ? scenesDone(assets, script.version) : new Map();
   const missingScenes = script ? script.scenes.filter((scene) => !scenes.has(scene.no)) : [];
-  const models = await currentModels();
-  const renderEstimate = costLabel(estimateScenes(missingScenes, models));
+  const renderEstimate = usdLabel(estimateScenesUsd(missingScenes));
   const finalVideo = assets.find((asset) => asset.kind === "final" && asset.url);
   const canFill = Boolean(script) && canFillScenes(episode);
   const clips = await sceneClips(scenes);
@@ -131,8 +129,8 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
     ? episode.status === "failed" || stale
       ? `${STEP_LABELS[step]} 다시 시도`
       : step === "compose" && episode.status === "video_review"
-        ? "다시 합성 (크레딧 없음)"
-        : `${STEP_LABELS[step]} 시작${step === "compose" ? " (크레딧 없음)" : ""}`
+        ? "다시 합성 (무료)"
+        : `${STEP_LABELS[step]} 시작${step === "compose" ? " (무료)" : ""}`
     : null;
 
   // 내레이션: 대본 승인 뒤·장면 생성 뒤(또는 내레이션 생성이 실패한 뒤) 만들 수 있다.
@@ -352,7 +350,6 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                   id: model.id,
                   label: model.label,
                   provider: model.provider,
-                  credits: narrationCredits(model.id),
                 }))}
                 defaultVoiceId={defaultVoiceId}
                 defaultModel={defaultVoiceModel}
@@ -383,8 +380,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
               <>
                 {runButton}
                 <p className="muted small">
-                  남은 장면 {missingScenes.length}개 · {renderEstimate}(설정한 모델 기준) · 이미 만든 장면은 다시 만들지
-                  않습니다.
+                  남은 장면 {missingScenes.length}개 · {renderEstimate}(Gemini) · 이미 만든 장면은 다시 만들지 않습니다.
                 </p>
               </>
             ) : null}
@@ -399,10 +395,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                   canDispatch && canRedoScenes(episode)
                     ? {
                         afterCompose: episode.status === "video_review",
-                        cost: {
-                          video: costLabel(sceneCost("video", models.video)),
-                          image: costLabel(sceneCost("image", models.image)),
-                        },
+                        cost: { video: usdLabel(sceneUsd("video")), image: usdLabel(sceneUsd("image")) },
                       }
                     : null
                 }
@@ -467,7 +460,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                 reviewing={episode.status === "video_review" && !busy}
               />
             ) : (
-              <Empty>장면과 내레이션이 준비되면 영상을 합성합니다(크레딧 없음).</Empty>
+              <Empty>장면과 내레이션이 준비되면 영상을 합성합니다(무료).</Empty>
             )}
           </>
         ) : null}

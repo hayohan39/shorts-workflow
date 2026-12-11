@@ -40,7 +40,7 @@ export function NewEpisodeForm({
       <DirectionField defaultValue={state.direction} />
       <LengthSelect
         defaultValue={state.targetSeconds !== undefined ? state.targetSeconds : defaultSeconds}
-        hint="길수록 장면이 늘어 장면 크레딧이 늘어납니다. 완성 영상은 1분을 넘지 않게 합성 때 다시 확인합니다."
+        hint="길수록 장면이 늘어 장면 생성 비용이 늘어납니다. 완성 영상은 1분을 넘지 않게 합성 때 다시 확인합니다."
       />
       {state.error ? <p className="error">{state.error}</p> : null}
       <button type="submit" disabled={pending}>

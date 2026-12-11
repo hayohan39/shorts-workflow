@@ -4,7 +4,7 @@ import type { SendMessage } from "@/pipeline/script/generate";
 import { roundCost } from "@/pipeline/script/pricing";
 
 // 하박 이미지 프롬프트: 곡 제목·컨셉과 장면마다 부르는 가사를 보고, 같은 그림체로 이어지는 장면별 이미지 프롬프트를 쓴다.
-// 생성은 ManyMotions(장면마다 약 23크레딧), 여기서는 프롬프트만(Claude, 1회 $0.01 미만). submit_images(strict)로 받는다.
+// 생성은 Gemini(장마다 약 $0.10), 여기서는 프롬프트만(Claude, 1회 $0.01 미만). submit_images(strict)로 받는다.
 
 const TOOL_NAME = "submit_images";
 const MAX_ROUNDS = 3;

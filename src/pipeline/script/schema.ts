@@ -103,7 +103,7 @@ export interface LengthRules {
   narrationMax: number;
 }
 
-/** 장면 수에 따른 AI 영상 장면 수: 절반(올림), 최대 3개(크레딧이 큰 쪽). 나머지는 AI 이미지. */
+/** 장면 수에 따른 AI 영상 장면 수: 절반(올림), 최대 3개(비용이 큰 쪽). 나머지는 AI 이미지. */
 export function videoScenesFor(scenes: number): number {
   return Math.min(3, Math.ceil(scenes / 2));
 }

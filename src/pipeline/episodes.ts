@@ -46,7 +46,6 @@ export interface Episode {
   /** 자동 업로드에서 고른 공개 상태. 예약이면 private + scheduledAt. */
   uploadPrivacy: UploadPrivacy | null;
   youtubeVideoId: string | null;
-  creditsUsed: number;
   error: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -71,14 +70,13 @@ interface EpisodeRow {
   scheduled_at: Date | null;
   upload_privacy: UploadPrivacy | null;
   youtube_video_id: string | null;
-  credits_used: number;
   error: string | null;
   created_at: Date;
   updated_at: Date;
 }
 
 const COLUMNS = `id, channel, route, target_seconds, topic, outline, script_direction, status, step, step_state, step_started_at, step_progress, voice_id, voice_model, run_url, scheduled_at, upload_privacy,
-  youtube_video_id, credits_used, error, created_at, updated_at`;
+  youtube_video_id, error, created_at, updated_at`;
 
 export const TOPIC_MAX = 200;
 export const OUTLINE_MAX = 2000;
@@ -112,7 +110,6 @@ function toEpisode(row: EpisodeRow): Episode {
     scheduledAt: row.scheduled_at,
     uploadPrivacy: row.upload_privacy,
     youtubeVideoId: row.youtube_video_id,
-    creditsUsed: row.credits_used,
     error: row.error,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

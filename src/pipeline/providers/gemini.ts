@@ -1,10 +1,10 @@
-import type { ModelOption } from "@/pipeline/catalog";
+import type { ModelOption } from "@/pipeline/model-option";
 
-// Google Gemini API(AI Studio 키, 선불 크레딧)로 장면 이미지·영상을 만든다. ManyMotions 를 거치지 않는다.
+// Google Gemini API(AI Studio 키, 선불 충전)로 장면 이미지·영상을 만든다.
 //   - 이미지: Nano Banana 2(gemini-3.1-flash-image, generateContent). 같은 모델이 캐릭터 참고 이미지(최대 3장)를 받는다.
 //   - 영상: Gemini Omni 1.2 Flash(Interactions API). 2026-12-11 시험(3초 360p): 약 20초 만에 바로 완료로 응답하고,
 //     영상은 steps[].content[] 의 uri(같은 키로 내려받음)에 있다. 길이 3~15초, 해상도 360p·720p·1080p·4k, 소리 포함(합성 때 안 씀).
-// 설정의 모델 ID 는 "gemini:<모델>" 로 저장해 ManyMotions 모델과 구분한다.
+// 설정의 모델 ID 는 "gemini:<모델>" 로 저장한다(예전 ManyMotions 모델 ID 와 구분).
 // 2026-12-11 확인: 이 키로 Veo 는 목록에 없고(10/22 종료), 이미지 시험 1장(9:16, 1K)이 참고 이미지 3장과 함께 정상 생성됐다.
 
 export const GEMINI_PREFIX = "gemini:";
@@ -20,31 +20,26 @@ const API = "https://generativelanguage.googleapis.com/v1beta";
 const ENDPOINT = `${API}/models`;
 
 export const GEMINI_VIDEO_MODEL = `${GEMINI_PREFIX}gemini-omni-1.2-flash`;
-/** 720p(720×1280) — 1080×1920 영상으로 키워도 ManyMotions Kling Standard 와 비슷한 화질. */
+/** 720p(720×1280) — 1080×1920 영상으로 키워도 예전 ManyMotions Kling Standard 와 비슷한 화질. */
 export const GEMINI_VIDEO_RESOLUTION = "720p";
 /** 영상 초당 예상 비용(USD, 720p). 360p 시험 3초가 출력 5,793토큰 — 공개 단가($0.023/초)와 맞았다. */
 export const GEMINI_VIDEO_USD_PER_SECOND = 0.07;
 export const GEMINI_VIDEO_SECONDS = { min: 3, max: 15 };
 
-/** 설정 화면의 이미지 모델 목록에 덧붙이는 선택지. */
+/** 설정 화면의 이미지 모델 선택지. */
 export const GEMINI_IMAGE_OPTIONS: ModelOption[] = [
   {
     id: GEMINI_IMAGE_MODEL,
     label: `Gemini Nano Banana 2 (Google 직접, 2K, 장당 약 $${GEMINI_IMAGE_USD.toFixed(2)})`,
-    vertical: true,
-    fiveSeconds: null,
     detail: `캐릭터 참고 이미지 최대 ${GEMINI_REFERENCE_MAX}장`,
-    multiRef: true,
   },
 ];
 
-/** 설정 화면의 영상 모델 목록에 덧붙이는 선택지. */
+/** 설정 화면의 영상 모델 선택지. */
 export const GEMINI_VIDEO_OPTIONS: ModelOption[] = [
   {
     id: GEMINI_VIDEO_MODEL,
     label: `Gemini Omni 1.2 Flash (Google 직접, ${GEMINI_VIDEO_RESOLUTION}, 초당 약 $${GEMINI_VIDEO_USD_PER_SECOND.toFixed(2)})`,
-    vertical: true,
-    fiveSeconds: true,
     detail: `${GEMINI_VIDEO_SECONDS.min}~${GEMINI_VIDEO_SECONDS.max}초`,
   },
 ];
@@ -92,7 +87,7 @@ interface GenerateResponse {
   usageMetadata?: { candidatesTokenCount?: number };
 }
 
-/** 이미지 한 장. 거절·빈 응답은 이유와 함께 오류로 던진다(크레딧이 아니라 실제 요청 단위로 청구된다). */
+/** 이미지 한 장. 거절·빈 응답은 이유와 함께 오류로 던진다. */
 export async function generateGeminiImage(
   input: GeminiImageRequest,
   deps: { key: string; fetchImpl?: typeof fetch },

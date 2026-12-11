@@ -68,16 +68,19 @@ describe.skipIf(!testDatabaseUrl)("대시보드 실행 요청 (실제 DB)", () =
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it("이번 달 크레딧과 월 한도", async () => {
+  it("이번 달 장면·이미지 생성 예상 비용(meta.costUsd 합, 지난달·기록 없는 것 제외)", async () => {
     const { query } = await import("@/lib/db");
     const { createEpisode } = await import("@/pipeline/episodes");
-    const { monthlyCredits } = await import("@/pipeline/credits");
-    const episode = await createEpisode({ topic: "크레딧", outline: "" });
+    const { monthlyGenerationUsd } = await import("@/pipeline/generation-cost");
+    const episode = await createEpisode({ topic: "비용", outline: "" });
     await query(
-      `insert into assets (episode_id, kind, credits, created_at) values
-         ($1, 'video', 105, now()), ($1, 'image', 23, now()), ($1, 'voice', 75, now() - interval '40 days')`,
+      `insert into assets (episode_id, kind, credits, meta, created_at) values
+         ($1, 'video', 0, '{"costUsd": 0.35}', now()), ($1, 'image', 0, '{"costUsd": 0.1}', now()),
+         ($1, 'image', 0, '{"costUsd": 0.1}', now() - interval '40 days'), ($1, 'video', 105, '{}', now())`,
       [episode.id],
     );
-    expect(await monthlyCredits()).toEqual({ used: 128, limit: 4000 });
+    const result = await monthlyGenerationUsd();
+    expect(result.count).toBe(2);
+    expect(result.usd).toBeCloseTo(0.45);
   });
 });

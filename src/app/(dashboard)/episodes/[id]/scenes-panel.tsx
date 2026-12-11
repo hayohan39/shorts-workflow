@@ -13,7 +13,7 @@ import { SceneRedoForm } from "./scene-redo-form";
 
 /**
  * 장면별 결과(AI 영상·이미지 또는 무료 클립). 아직 없는 장면은 "생성 전" 으로 보인다.
- * 바꿀 수 있을 때(canFill)는 장면마다 채택한 무료 클립으로 채울 수 있다(크레딧 없음).
+ * 바꿀 수 있을 때(canFill)는 장면마다 채택한 무료 클립으로 채울 수 있다(무료).
  */
 export function ScenesPanel({
   episodeId,
@@ -36,8 +36,8 @@ export function ScenesPanel({
       <h2>장면</h2>
       {canFill ? (
         <p className="muted small">
-          장면을 <Link href="/clips">클립 보관함</Link>에서 채택한 무료 클립으로 채우면 그 장면은 크레딧 없이 건너뜁니다. 이미 합성했으면
-          다시 합성하세요.
+          장면을 <Link href="/clips">클립 보관함</Link>에서 채택한 무료 클립으로 채우면 그 장면은 비용 없이 건너뜁니다. 이미
+          합성했으면 다시 합성하세요.
         </p>
       ) : null}
       <ol className="scenes">
@@ -48,8 +48,7 @@ export function ScenesPanel({
           return (
             <li key={scene.no}>
               <div className="small muted">
-                {scene.no}번 · {label} · {scene.seconds}초
-                {asset ? ` · ${asset.credits}크레딧` : " · 생성 전"}
+                {scene.no}번 · {label} · {scene.seconds}초{asset ? costText(asset) : " · 생성 전"}
                 {isClip ? ` · ${String(asset.meta.title ?? "")}` : ""}
               </div>
               {asset?.url ? (
@@ -111,4 +110,13 @@ export function ScenesPanel({
       ) : null}
     </section>
   );
+}
+
+/** 장면 비용 표시: Gemini 는 예상 달러, 예전(ManyMotions) 장면은 기록된 크레딧, 무료 클립은 "무료". */
+function costText(asset: Asset): string {
+  return typeof asset.meta.costUsd === "number"
+    ? ` · 약 $${asset.meta.costUsd.toFixed(2)}`
+    : asset.credits
+      ? ` · ${asset.credits}크레딧`
+      : " · 무료";
 }

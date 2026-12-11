@@ -14,7 +14,7 @@ import { createSender, type SendMessage } from "@/pipeline/script/generate";
 import { DEFAULT_ASSIST_MODEL } from "@/pipeline/script/model";
 import { getSettings } from "@/pipeline/settings";
 
-// 가사 맞추기(align, 하박 음악형). 크레딧·유료 API 를 쓰지 않는다(GitHub Actions 안에서 오픈소스로).
+// 가사 맞추기(align, 하박 음악형). 유료 API 를 쓰지 않는다(GitHub Actions 안에서 오픈소스로).
 //   음원 내려받기 → scripts/align/transcribe.py(Demucs 보컬 분리 + faster-whisper 받아쓰기 + 보컬 시작 시각)
 //   → music/lyrics.ts 로 붙여 넣은 가사 줄마다 시작·끝 → music_tracks.lyric_lines. 어긋난 줄은 화면에서 직접 고친다.
 //   끝에 Claude 가 가사를 보고 곡 제목·컨셉을 짓는다(1회, $0.01 미만). 실패해도 가사 맞추기는 성공으로 둔다.

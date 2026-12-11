@@ -1,12 +1,12 @@
 // 채널 대표 캐릭터(DB 를 모르는 순수 규칙이라 화면·서버·Actions 가 같이 쓴다). 저장은 channels.ts.
 // 참고 이미지를 채널 설정에서 올려 두면, 캐릭터를 "사용"으로 켠 채널의 AI 이미지 장면 중 Claude 가 캐릭터가
-// 나온다고 표시한 장면을 참고 이미지 모델(예: Seedream 4.5 Edit)로 만든다. 꺼져 있거나 이미지가 없으면 지금처럼 만든다.
+// 나온다고 표시한 장면에 참고 이미지를 함께 보낸다(Gemini 이미지 모델, 최대 3장). 꺼져 있거나 이미지가 없으면 글로만 만든다.
 
 export const CHARACTER_NAME_MAX = 40;
 export const CHARACTER_DESCRIPTION_MAX = 300;
 export const CHARACTER_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const CHARACTER_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-/** 참고 이미지 최대 장수. 첫 장이 대표(한 장만 받는 모델에는 대표만 보낸다). */
+/** 참고 이미지 최대 장수. 첫 장이 대표. */
 export const CHARACTER_IMAGES_MAX = 4;
 
 export interface ChannelCharacter {
@@ -22,11 +22,6 @@ export interface ChannelCharacter {
 /** 장면 생성에 실제로 쓸 캐릭터: 켜져 있고 이미지가 한 장 이상 있을 때만. */
 export function activeCharacter(character: ChannelCharacter | null | undefined): ChannelCharacter | null {
   return character?.enabled && character.imageUrls.length ? character : null;
-}
-
-/** 모델에 보낼 참고 이미지: 여러 장 참고 모델이면 전부(최대 장수까지), 아니면 대표 한 장. */
-export function referenceUrls(imageUrls: string[], multiRef: boolean): string[] {
-  return multiRef ? imageUrls.slice(0, CHARACTER_IMAGES_MAX) : imageUrls.slice(0, 1);
 }
 
 /** 브라우저가 올릴 Blob 경로: channels/<slug>/character-<이름>.<확장자> (뒤에 임의 문자가 붙는다). */

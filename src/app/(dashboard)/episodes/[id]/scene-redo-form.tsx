@@ -15,7 +15,7 @@ export function SceneRedoForm({
   episodeId: number;
   sceneNo: number;
   prompt: string;
-  /** "약 525크레딧" / "약 $0.10" */
+  /** "약 $0.10" */
   cost: string;
   maxLength: number;
   afterCompose: boolean;
@@ -32,7 +32,7 @@ export function SceneRedoForm({
           <textarea name="prompt" rows={4} maxLength={maxLength} defaultValue={prompt} required />
           <small className="muted">
             내레이션·자막은 그대로이고 이 장면의 그림만 새로 만듭니다.
-            {afterCompose ? " 만든 뒤 영상 합성을 다시 돌리세요(크레딧 없음)." : ""}
+            {afterCompose ? " 만든 뒤 영상 합성을 다시 돌리세요(무료)." : ""}
           </small>
         </label>
         <button type="submit" disabled={pending}>

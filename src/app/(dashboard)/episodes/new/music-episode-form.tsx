@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { createMusicEpisodeAction, type MusicEpisodeState } from "../../music-actions";
 
-/** 음악형 새 쇼츠: 바로 만들고 음원 올리기 화면으로 간다(크레딧 없음). 길이는 음원 길이, 제목·컨셉은 가사를 맞출 때 Claude 가 짓는다. */
+/** 음악형 새 쇼츠: 바로 만들고 음원 올리기 화면으로 간다(무료). 길이는 음원 길이, 제목·컨셉은 가사를 맞출 때 Claude 가 짓는다. */
 export function MusicEpisodeForm({ channel }: { channel: string }) {
   const [state, formAction, pending] = useActionState<MusicEpisodeState, FormData>(createMusicEpisodeAction, {});
   return (

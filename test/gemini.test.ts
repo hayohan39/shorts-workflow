@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateGeminiImage, generateGeminiVideo, isGeminiModel, readGeminiKey } from "@/pipeline/providers/gemini";
-import { costLabel, estimateScenes, generateToBlob, sceneCost, type RenderStepDeps } from "@/pipeline/steps/render";
+import { estimateScenesUsd, generateToBlob, sceneModels, sceneUsd, usdLabel, type RenderStepDeps } from "@/pipeline/steps/render";
 
 const IMAGE = "gemini:gemini-3.1-flash-image";
 const VIDEO = "gemini:gemini-omni-1.2-flash";
@@ -74,15 +74,10 @@ describe("Gemini 이미지", () => {
     ).rejects.toThrow("HTTP 402): Your prepayment credits are depleted.");
   });
 
-  it("장면 생성은 Gemini 모델이면 ManyMotions 를 거치지 않고 참고 이미지를 내려받아 보내며, 크레딧 0·달러를 남긴다", async () => {
+  it("장면 이미지: 참고 이미지를 내려받아 함께 보내고, 결과를 Blob 에 두며 예상 달러를 남긴다", async () => {
     const { fetchImpl, calls } = fakeFetch({ body: imageReply });
     const uploads: { pathname: string; type: string }[] = [];
     const deps: RenderStepDeps = {
-      media: {
-        callTool: async () => {
-          throw new Error("ManyMotions 를 부르면 안 된다");
-        },
-      },
       put: async (pathname, _body, type) => {
         uploads.push({ pathname, type });
         return { url: `https://blob.example/${pathname}` };
@@ -101,7 +96,7 @@ describe("Gemini 이미지", () => {
       },
       pathname: "episodes/1/scene-5.jpg",
     });
-    expect(made).toMatchObject({ url: "https://blob.example/episodes/1/scene-5.jpg", credits: 0, jobId: null, costUsd: 0.1 });
+    expect(made).toEqual({ url: "https://blob.example/episodes/1/scene-5.jpg", costUsd: 0.1 });
     expect(uploads).toEqual([{ pathname: "episodes/1/scene-5.jpg", type: "image/jpeg" }]);
     expect(calls.map((call) => call.url).slice(0, 2)).toEqual([
       "https://blob.example/ref-1.png",
@@ -137,7 +132,6 @@ describe("Gemini 이미지", () => {
     }) as unknown as typeof fetch;
     const uploads: { pathname: string; type: string }[] = [];
     const deps: RenderStepDeps = {
-      media: { callTool: async () => ({}) },
       put: async (pathname, _body, type) => {
         uploads.push({ pathname, type });
         return { url: `https://blob.example/${pathname}` };
@@ -152,7 +146,7 @@ describe("Gemini 이미지", () => {
       params: { prompt: "a hand applying gel", duration: 5, aspect_ratio: "9:16" },
       pathname: "episodes/15/scene-3.mp4",
     });
-    expect(made).toMatchObject({ url: "https://blob.example/episodes/15/scene-3.mp4", credits: 0, jobId: null });
+    expect(made.url).toBe("https://blob.example/episodes/15/scene-3.mp4");
     expect(made.costUsd).toBeCloseTo(0.35);
     expect(polls).toBe(1);
     expect(uploads).toEqual([{ pathname: "episodes/15/scene-3.mp4", type: "video/mp4" }]);
@@ -185,14 +179,12 @@ describe("Gemini 이미지", () => {
     expect(seen).toEqual(["15s", "3s"]);
   });
 
-  it("예상 비용: ManyMotions 는 실제 차감 크레딧(영상 525·이미지 30), Gemini 이미지는 달러", () => {
-    expect(sceneCost("video", "kling")).toEqual({ credits: 525, usd: 0 });
-    expect(sceneCost("image", IMAGE)).toEqual({ credits: 0, usd: 0.1 });
-    expect(sceneCost("video", VIDEO).usd).toBeCloseTo(0.35); // 5초 × $0.07
-    expect(costLabel(estimateScenes([{ kind: "video" }, { kind: "image" }], { video: VIDEO, image: IMAGE }))).toBe("약 $0.45");
-    const scenes = [{ kind: "video" as const }, { kind: "image" as const }, { kind: "image" as const }];
-    expect(costLabel(estimateScenes(scenes, { video: "kling", image: IMAGE }))).toBe("약 525크레딧 + $0.20");
-    expect(costLabel(estimateScenes(scenes, { video: "kling", image: "seedream" }))).toBe("약 585크레딧");
-    expect(costLabel({ credits: 0, usd: 0.1 })).toBe("약 $0.10");
+  it("예상 비용(달러)과 모델: 설정이 Gemini 모델이 아니면(예전 ManyMotions 값) 기본 Gemini 모델", () => {
+    expect(sceneUsd("image")).toBe(0.1);
+    expect(sceneUsd("video")).toBeCloseTo(0.35); // 5초 × $0.07
+    expect(usdLabel(estimateScenesUsd([{ kind: "video" }, { kind: "image" }]))).toBe("약 $0.45");
+    expect(usdLabel(0.1)).toBe("약 $0.10");
+    expect(sceneModels({ videoModel: "kling", imageModel: null })).toEqual({ video: VIDEO, image: IMAGE });
+    expect(sceneModels({ videoModel: VIDEO, imageModel: IMAGE })).toEqual({ video: VIDEO, image: IMAGE });
   });
 });

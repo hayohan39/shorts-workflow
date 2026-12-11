@@ -29,7 +29,7 @@ import { isBusy, isStep, TransitionError } from "@/pipeline/status";
 import { triggerStep } from "@/pipeline/trigger";
 import { prepareSceneRedo } from "@/pipeline/scene-redo";
 import { listVoiceSamples, missingSamples } from "@/pipeline/voice-samples";
-import { findVoice, isVoiceModel, voiceProvider } from "@/pipeline/voices";
+import { findVoice, isVoiceModel } from "@/pipeline/voices";
 import { parseVideoId } from "@/pipeline/youtube/links";
 
 export async function logoutAction(): Promise<void> {
@@ -97,7 +97,7 @@ export async function runStepAction(_prev: RunStepState, formData: FormData): Pr
 
 export type SimpleState = { error?: string; saved?: boolean };
 
-/** 장면 하나를 고친 프롬프트로 다시 만든다(그 장면 크레딧만, 버튼에 예상 크레딧을 보여 준다 — 누르는 것이 확인). */
+/** 장면 하나를 고친 프롬프트로 다시 만든다(그 장면 비용만, 버튼에 예상 비용을 보여 준다 — 누르는 것이 확인). */
 export async function redoSceneAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {
   await requireSession();
   const id = Number(formData.get("id"));
@@ -203,7 +203,6 @@ export async function saveSettingsAction(_prev: SimpleState, formData: FormData)
       imageModel: field("imageModel"),
       voiceModel: field("voiceModel"),
       voice: field("voice"),
-      monthlyCreditLimit: field("monthlyCreditLimit"),
       scriptModel: field("scriptModel"),
       assistModel: field("assistModel"),
     });
@@ -307,7 +306,6 @@ export async function narrationAction(_prev: RunStepState, formData: FormData): 
   const voice = findVoice(String(formData.get("voiceId") ?? ""));
   const model = formData.get("voiceModel");
   if (!Number.isInteger(id) || id <= 0 || !voice || !isVoiceModel(model)) return { error: "잘못된 요청입니다." };
-  if (voice.provider !== voiceProvider(model)) return { error: "고른 목소리는 이 음성 모델에서 쓸 수 없습니다." };
 
   const availability = dispatchAvailability();
   if (!availability.ok) return { error: availability.reason };

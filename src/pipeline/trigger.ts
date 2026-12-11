@@ -24,7 +24,7 @@ const NEXT_STEP: Partial<Record<Status, Step>> = {
   queued: "script",
   approved: "render",
   rendering: "compose",
-  // 영상 검토 중에도 크레딧 없이 다시 합성할 수 있다(내레이션을 바꿨을 때 등).
+  // 영상 검토 중에도 비용 없이 다시 합성할 수 있다(내레이션을 바꿨을 때 등).
   video_review: "compose",
   // 자동 업로드(공개 상태는 업로드 탭에서 고른다). 직접 올리고 "올렸어요" 를 눌러도 된다.
   ready: "upload",

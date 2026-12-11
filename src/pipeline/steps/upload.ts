@@ -22,7 +22,7 @@ import { studioUrl } from "@/pipeline/youtube/links";
 import { buildUploadText, hasAiScenes, type UploadText } from "@/pipeline/youtube/metadata";
 
 // 유튜브 자동 업로드(⑦): 승인된 최신 완성 영상을 대시보드에서 고른 공개 상태로 올린다(하박도 같은 길, uploadSource).
-// 크레딧을 쓰지 않는다(YouTube API 는 무료, 하루 업로드 한도만 있음).
+// 비용이 들지 않는다(YouTube API 는 무료, 하루 업로드 한도만 있음).
 //   제목·설명·태그·합성 콘텐츠 표시는 직접 올리기 도우미와 같은 값(youtube/metadata.ts).
 //   예약 공개: 비공개로 올리고 publishAt 에 공개 시각을 넣는다.
 

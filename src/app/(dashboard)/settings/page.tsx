@@ -2,11 +2,9 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { requireSession } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
-import type { ModelOption } from "@/pipeline/catalog";
+import type { ModelOption } from "@/pipeline/model-option";
 import { isProbeBusy, latestProbe, latestSuccessfulProbe, needsRefresh, type ProbeState } from "@/pipeline/probe";
 import { DEFAULT_ASSIST_MODEL, DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
-import { recommendedOption } from "@/pipeline/recommended";
-import { getManyMotionsAccount } from "@/pipeline/accounts";
 import { getCostStatus, monthlyActualCost, recentCosts, utcMonthStart } from "@/pipeline/costs";
 import { formatUsd } from "@/pipeline/script/pricing";
 import { scriptCostSince } from "@/pipeline/scripts";
@@ -16,7 +14,7 @@ import { AutoProbe, ProbeButton } from "./probe-button";
 import { VoiceSamplesButton } from "./voice-samples-button";
 import { listVoiceSamples, missingSamples, SAMPLE_TEXT } from "@/pipeline/voice-samples";
 import { SettingsForm } from "./settings-form";
-import { GEMINI_IMAGE_OPTIONS, GEMINI_VIDEO_OPTIONS } from "@/pipeline/providers/gemini";
+import { GEMINI_IMAGE_MODEL, GEMINI_IMAGE_OPTIONS, GEMINI_VIDEO_MODEL, GEMINI_VIDEO_OPTIONS } from "@/pipeline/providers/gemini";
 import { PromptForm } from "../channels/[slug]/settings/idea-settings-forms";
 import { PROMPT_MAX, promptHistory, SCRIPT_COMMON_PROMPT_KEY } from "@/pipeline/prompts";
 
@@ -40,7 +38,7 @@ export default async function SettingsPage() {
   await requireSession();
   const samples = await listVoiceSamples();
   const missingVoices = missingSamples(samples);
-  const [settings, probe, lastSuccess, costStatus, costDays, actual, calculated, account, commonGuide] = await Promise.all([
+  const [settings, probe, lastSuccess, costStatus, costDays, actual, calculated, commonGuide] = await Promise.all([
     getSettings(),
     latestProbe(),
     latestSuccessfulProbe(),
@@ -48,30 +46,22 @@ export default async function SettingsPage() {
     recentCosts(7),
     monthlyActualCost(),
     scriptCostSince(utcMonthStart()),
-    getManyMotionsAccount(),
     promptHistory(SCRIPT_COMMON_PROMPT_KEY),
   ]);
   const busy = isProbeBusy(probe);
   const availability = dispatchAvailability();
   // 목록이 없거나 하루 넘게 지났으면 화면을 여는 순간 자동으로 다시 가져온다(프로덕션에서만).
   const autoRefresh = availability.ok && needsRefresh(probe, lastSuccess);
-  const catalog = lastSuccess?.catalog ?? { video: [], image: [], audio: [], other: {} };
   const claude = lastSuccess?.claudeModels;
-  const claudeOptions: ModelOption[] = Array.isArray(claude)
-    ? claude.map((model) => ({ id: model.id, label: model.label, vertical: null, fiveSeconds: null, detail: "" }))
-    : [];
-  const tools = lastSuccess?.tools ?? [];
+  const option = (id: string, label: string): ModelOption => ({ id, label, detail: "" });
+  const claudeOptions: ModelOption[] = Array.isArray(claude) ? claude.map((model) => option(model.id, model.label)) : [];
   // 비워 두면(자동) 추천 모델을 쓴다. 어떤 모델인지 드롭다운 첫 줄에 보여 준다.
   const auto = (option: ModelOption | null) => (option ? `자동 · 추천: ${option.label}` : "선택 안 함");
-  const claudeDefault = (id: string) =>
-    claudeOptions.find((option) => option.id === id) ??
-    ({ id, label: id, vertical: null, fiveSeconds: null, detail: "" } as ModelOption);
+  const claudeDefault = (id: string) => claudeOptions.find((item) => item.id === id) ?? option(id, id);
   const scriptRecommended = claudeDefault(DEFAULT_SCRIPT_MODEL);
   const assistRecommended = claudeDefault(DEFAULT_ASSIST_MODEL);
-  const video = recommendedOption("video", catalog.video);
-  const image = recommendedOption("image", catalog.image);
-  // 내레이션 목소리는 음성 모델의 제공처(Google Chirp 3 HD 기본 / ElevenLabs) 것과 맞춰 고른다(저장할 때 검사).
-  const option = (id: string, label: string): ModelOption => ({ id, label, vertical: null, fiveSeconds: null, detail: "" });
+  const video = GEMINI_VIDEO_OPTIONS.find((item) => item.id === GEMINI_VIDEO_MODEL) ?? null;
+  const image = GEMINI_IMAGE_OPTIONS.find((item) => item.id === GEMINI_IMAGE_MODEL) ?? null;
   const voiceOptions = VOICES.map((voice) => option(voice.id, voiceLabel(voice)));
   const voiceModelOptions = VOICE_MODELS.map((model) => option(model.id, model.label));
   const defaultVoice = voiceOptions.find((voice) => voice.id === DEFAULT_VOICE_ID) ?? null;
@@ -87,13 +77,12 @@ export default async function SettingsPage() {
         <h2>생성 설정</h2>
         <p className="muted small">
           {lastSuccess
-            ? `모델 목록: ${formatDateTime(lastSuccess.updatedAt)} 기준 (매일 자동 갱신)`
+            ? `Claude 모델 목록: ${formatDateTime(lastSuccess.updatedAt)} 기준 (매일 자동 갱신)`
             : busy || autoRefresh
-              ? "모델 목록을 처음 가져오는 중입니다. 1~2분 뒤 자동으로 표시됩니다."
-              : "모델 목록이 아직 없습니다."}
+              ? "Claude 모델 목록을 처음 가져오는 중입니다. 1~2분 뒤 자동으로 표시됩니다."
+              : "Claude 모델 목록이 아직 없습니다."}
         </p>
         <SettingsForm
-          monthlyCreditLimit={settings.monthlyCreditLimit}
           fields={[
             {
               name: "scriptModel",
@@ -113,17 +102,17 @@ export default async function SettingsPage() {
             },
             {
               name: "videoModel",
-              label: "영상 모델 (텍스트→영상, 5초 장면 2개)",
+              label: "영상 모델 (장면 영상, Gemini)",
               value: settings.videoModel ?? "",
-              options: [...GEMINI_VIDEO_OPTIONS, ...catalog.video],
+              options: GEMINI_VIDEO_OPTIONS,
               recommended: video?.id ?? null,
               emptyLabel: auto(video),
             },
             {
               name: "imageModel",
-              label: "이미지 모델 (텍스트→이미지, 장면 2개)",
+              label: "이미지 모델 (장면 이미지, Gemini)",
               value: settings.imageModel ?? "",
-              options: [...GEMINI_IMAGE_OPTIONS, ...catalog.image],
+              options: GEMINI_IMAGE_OPTIONS,
               recommended: image?.id ?? null,
               emptyLabel: auto(image),
             },
@@ -201,47 +190,6 @@ export default async function SettingsPage() {
         ) : null}
       </section>
 
-      <section id="manymotions-credits">
-        <h2>ManyMotions 크레딧</h2>
-        {account?.credits != null ? (
-          <p>
-            잔여 <strong>{account.credits.toLocaleString("ko-KR")}</strong> 크레딧
-            {"credits_used_this_period" in account.fields && "credits_total_this_period" in account.fields
-              ? ` · 이번 결제 기간 사용 ${account.fields.credits_used_this_period.toLocaleString("ko-KR")} / ${account.fields.credits_total_this_period.toLocaleString("ko-KR")}`
-              : ""}
-            <br />
-            <span className="muted small">
-              {account.fetchedAt ? `${formatDateTime(account.fetchedAt)} 조회` : ""} · 응답의 <code>{account.creditsField}</code>{" "}
-              값 · 모델 목록과 함께 매일 갱신. 아래 &quot;이번 달 사용&quot; 은 이 파이프라인이 쓴 크레딧만 센 값입니다.
-            </span>
-          </p>
-        ) : (
-          <p className="muted small">
-            {account
-              ? "잔여 크레딧을 아직 알아내지 못했습니다."
-              : '아직 조회한 적이 없습니다. 아래 "지금 새로 가져오기" 를 누르세요.'}
-          </p>
-        )}
-        {account?.message ? (
-          <p className={`${account.state === "failed" ? "error" : "warn"} small prewrap`}>
-            {account.state === "failed" ? `마지막 조회 실패(${formatDateTime(account.checkedAt)}): ` : ""}
-            {account.message}
-          </p>
-        ) : null}
-        {account && Object.keys(account.fields).length ? (
-          <details>
-            <summary className="small">응답의 숫자 필드</summary>
-            <ul className="small">
-              {Object.entries(account.fields).map(([path, value]) => (
-                <li key={path}>
-                  <code>{path}</code>: {value.toLocaleString("ko-KR")}
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-      </section>
-
       <section id="costs">
         <h2>Claude 실제 비용</h2>
         {actual ? (
@@ -250,7 +198,7 @@ export default async function SettingsPage() {
             {calculated.runs}회)
             <br />
             <span className="muted small">
-              {formatDateTime(actual.fetchedAt)} 조회 · 요청 후 보통 5분 안에 반영되고, 모델 목록과 함께 매일 갱신됩니다.
+              {formatDateTime(actual.fetchedAt)} 조회 · 요청 후 보통 5분 안에 반영되고, Claude 모델 목록과 함께 매일 갱신됩니다.
             </span>
           </p>
         ) : (
@@ -308,7 +256,7 @@ export default async function SettingsPage() {
       </section>
 
       <section>
-        <h2>모델 목록 갱신</h2>
+        <h2>Claude 모델 목록·실제 비용 갱신</h2>
         {probe ? (
           <p className="small">
             마지막 갱신: <strong>{PROBE_STATE_LABELS[probe.state]}</strong> · {formatDateTime(probe.updatedAt)}
@@ -327,40 +275,6 @@ export default async function SettingsPage() {
         {availability.ok ? null : <p className="warn small">{availability.reason}</p>}
       </section>
 
-      {lastSuccess ? (
-        <section>
-          <details>
-            <summary>ManyMotions 도구 {tools.length}개 (이름·필수 입력)</summary>
-            <ul className="small">
-              {tools.map((tool) => (
-                <li key={tool.name}>
-                  <code>{tool.name}</code>
-                  {tool.inputSchema?.required?.length ? ` — 필수: ${tool.inputSchema.required.join(", ")}` : ""}
-                  {tool.description ? <div className="muted">{tool.description.split("\n")[0]}</div> : null}
-                </li>
-              ))}
-            </ul>
-          </details>
-          {Object.keys(catalog.other).length ? (
-            <details>
-              <summary>기타 목록 ({Object.keys(catalog.other).join(", ")})</summary>
-              <ul className="small">
-                {Object.entries(catalog.other).flatMap(([key, options]) =>
-                  options.map((option) => (
-                    <li key={`${key}-${option.id}`}>
-                      <code>{option.id}</code> {option.label}
-                    </li>
-                  )),
-                )}
-              </ul>
-            </details>
-          ) : null}
-          <details>
-            <summary>응답 원문</summary>
-            <pre className="raw">{JSON.stringify(lastSuccess.listings, null, 2)}</pre>
-          </details>
-        </section>
-      ) : null}
     </>
   );
 }

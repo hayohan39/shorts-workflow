@@ -8,12 +8,13 @@
 | 서비스 | 앱에서 하는 일 | 대시보드에서 고르는 것 | 비용 | 키 |
 | --- | --- | --- | --- | --- |
 | **Claude API** (Anthropic) | ① 대본 생성(웹 검색으로 근거 조사) ② 영상 소스 검색 키워드 | 설정 → 대본 모델: Haiku 5.5(기본) · Sonnet · Opus. 키워드는 Haiku 고정 | 대본 1회 수 센트, 키워드 1회 < $0.001 | `ANTHROPIC_API_KEY` (GitHub) |
-| **ManyMotions** | ① 장면 영상 ② 장면 이미지 ③ 내레이션(ElevenLabs 목소리, 선택) | 설정 → 영상·이미지 모델(목록 자동 조회). 쇼츠 → 음성 모델 eleven_v3 · multilingual_v2 를 고르면 목소리 12종 | 추천 모델 기준 영상 장면 105, 이미지 23, 내레이션 약 80크레딧. 월 한도는 설정에서 | `MANYMOTIONS_API_KEY` (GitHub) |
-| **Google Gemini API** | ① 장면 영상(Omni 1.2 Flash, 720p) ② 장면·하박 이미지(Nano Banana 2, 캐릭터 참고 이미지 최대 3장). 설정 → 영상·이미지 모델에서 고를 때 | Google AI Studio 에서 키 발급, 선불 크레딧 충전 | 영상 초당 약 $0.07(5초 장면 $0.35), 이미지 장당 약 $0.10(9:16 2K) | `GEMINI_API_KEY` (GitHub) |
+| **Google Gemini API** | ① 장면 영상(Omni 1.2 Flash, 720p) ② 장면·하박 이미지(Nano Banana 2, 캐릭터 참고 이미지 최대 3장) | Google AI Studio 에서 키 발급, 선불 충전. 설정의 영상·이미지 모델은 이 둘뿐 | 영상 초당 약 $0.07(5초 장면 $0.35), 이미지 장당 약 $0.10(9:16 2K) | `GEMINI_API_KEY` (GitHub) |
 | **Google Cloud Text-to-Speech** | 내레이션(기본, Chirp 3 HD) · 목소리 미리 듣기 샘플(설정에서 한 번, 약 700자) | 쇼츠·설정 → 음성 모델 Chirp 3 HD, 한국어 목소리 30종 | 월 100만 자 무료(쇼츠 한 편 약 400자). 넘을 것 같으면 만들지 않는다 | `GOOGLE_TTS_API_KEY` (GitHub) |
 
-- 추천(기본) 모델: 영상 Kling 3.0 Standard · 이미지 Seedream 4.5 · 음성 ElevenLabs v3 (`src/pipeline/recommended.ts`).
-- 잔여 크레딧·모델 목록은 매일 03:17 KST 자동 조회, 설정 화면에서 새로 고칠 수 있다.
+- 기본 모델: 영상 Gemini Omni 1.2 Flash · 이미지 Gemini Nano Banana 2 (`src/pipeline/providers/gemini.ts`) · 음성 Chirp 3 HD.
+- 장면 생성 비용은 생성물마다 예상 달러로 남고, 대시보드 첫 화면에 이번 달 합계가 나온다. 실제 청구는 AI Studio 사용량 화면.
+- Claude 모델 목록·실제 비용은 매일 03:17 KST 자동 조회, 설정 화면에서 새로 고칠 수 있다.
+- 2026-12-11 ManyMotions(장면 생성·ElevenLabs 내레이션)는 뺐다([decisions.md](decisions.md)).
 
 **Google 음성 키 만들기** (한 번만)
 
@@ -33,7 +34,7 @@
 | **Internet Archive** | 기록 영상·옛 필름 | CC0 · PD · CC BY · CC BY-SA(업로더 표기 기준) | 없음 |
 | **iNaturalist** | 동식물 관찰 사진(새 사진이 많음, 연구 등급만) | **CC0 · CC BY · CC BY-SA 사진만** (대부분인 CC BY-NC 는 제외) | 없음 |
 
-- 흐름: [수집] → 60~120초 분량 추천(사진 한 장 = 5초) → [교체] → [채택](영상은 mp4, 사진은 JPEG 로 Blob 저장) → 에피소드 장면에 넣기(그 장면은 크레딧 0, 사진은 천천히 확대·이동).
+- 흐름: [수집] → 60~120초 분량 추천(사진 한 장 = 5초) → [교체] → [채택](영상은 mp4, 사진은 JPEG 로 Blob 저장) → 에피소드 장면에 넣기(그 장면은 무료, 사진은 천천히 확대·이동).
 - 라이선스는 상업적 이용·편집이 되는 것만: 어댑터에서 거르고, 저장·채택·장면 넣기 전에 다시 확인하고(`isCommercialUse`), DB 체크 제약이 마지막으로 막는다.
 - 출처 표기 자동 생성, CC BY-SA 가 섞이면 경고. 매일 새벽 편집형 채널(새새 열매)의 소재 풀을 채운다(클립 보관함에서 켜기·끄기, 무료, 2026-12-10~ 태그 기반 수집 대체).
 - 제외: 공유마당, Coverr(유료). 보류: Pexels(신규 키 발급 중단 — 다시 열리면 #31 을 다시 연다).
