@@ -27,6 +27,7 @@ import { failProbe, requestProbe } from "@/pipeline/probe";
 import { updateSettings } from "@/pipeline/settings";
 import { isBusy, isStep, TransitionError } from "@/pipeline/status";
 import { triggerStep } from "@/pipeline/trigger";
+import { prepareSceneRedo } from "@/pipeline/scene-redo";
 import { listVoiceSamples, missingSamples } from "@/pipeline/voice-samples";
 import { findVoice, isVoiceModel, voiceProvider } from "@/pipeline/voices";
 import { parseVideoId } from "@/pipeline/youtube/links";
@@ -95,6 +96,28 @@ export async function runStepAction(_prev: RunStepState, formData: FormData): Pr
 }
 
 export type SimpleState = { error?: string; saved?: boolean };
+
+/** 장면 하나를 고친 프롬프트로 다시 만든다(그 장면 크레딧만, 버튼에 예상 크레딧을 보여 준다 — 누르는 것이 확인). */
+export async function redoSceneAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {
+  await requireSession();
+  const id = Number(formData.get("id"));
+  const sceneNo = Number(formData.get("sceneNo"));
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(sceneNo) || sceneNo <= 0) return { error: "잘못된 요청입니다." };
+  const availability = dispatchAvailability();
+  if (!availability.ok) return { error: availability.reason };
+  try {
+    await prepareSceneRedo(id, sceneNo, String(formData.get("prompt") ?? ""));
+    await triggerStep(id, "render", createDispatcher());
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof TransitionError) {
+      refresh();
+      return { error: error.message };
+    }
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
 
 /**
  * 쇼츠 삭제(되돌릴 수 없음). DB 를 지운 뒤 이 쇼츠의 Blob 파일을 지운다. 파일 정리가 실패해도 삭제는 그대로 둔다.

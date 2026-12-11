@@ -55,6 +55,7 @@ import { PickForm } from "./pick-form";
 import { RunStepButton } from "./run-step-button";
 import { NarrationPanel } from "./narration-panel";
 import { ScenesPanel } from "./scenes-panel";
+import { canRedoScenes } from "@/pipeline/scene-redo";
 import { UploadKit } from "./upload-kit";
 import { MusicEpisode } from "./music-episode";
 import { VideoReview } from "./video-review";
@@ -393,6 +394,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                 done={scenes}
                 adopted={canFill ? await listAdoptedClips() : []}
                 canFill={canFill}
+                redo={canDispatch && canRedoScenes(episode) ? { afterCompose: episode.status === "video_review" } : null}
               />
             ) : (
               <Empty>대본을 승인하면 장면을 만들거나 무료 클립으로 채울 수 있습니다.</Empty>
