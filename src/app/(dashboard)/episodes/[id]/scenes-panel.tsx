@@ -9,7 +9,6 @@ import type { Scene } from "@/pipeline/script/schema";
 import { ClipMedia } from "../../clips/clip-card";
 import { FillSceneButton, RemoveSceneClipButton } from "../../clips/clip-forms";
 import { SCENE_PROMPT_MAX } from "@/pipeline/scene-redo";
-import { SCENE_CREDITS } from "@/pipeline/steps/render";
 import { SceneRedoForm } from "./scene-redo-form";
 
 /**
@@ -29,8 +28,8 @@ export function ScenesPanel({
   done: Map<number, Asset>;
   adopted: StoredClip[];
   canFill: boolean;
-  /** 장면 하나 다시 만들기(생성형, 장면을 만든 뒤). afterCompose: 합성한 영상이 있어 다시 합성해야 한다. */
-  redo?: { afterCompose: boolean } | null;
+  /** 장면 하나 다시 만들기(생성형, 장면을 만든 뒤). afterCompose: 합성한 영상이 있어 다시 합성해야 한다. cost: 종류별 예상 비용. */
+  redo?: { afterCompose: boolean; cost: { video: string; image: string } } | null;
 }) {
   return (
     <section>
@@ -74,7 +73,7 @@ export function ScenesPanel({
                   episodeId={episodeId}
                   sceneNo={scene.no}
                   prompt={typeof asset.meta.prompt === "string" ? asset.meta.prompt : scene.prompt}
-                  credits={SCENE_CREDITS[asset.kind === "video" ? "video" : "image"]}
+                  cost={redo.cost[asset.kind === "video" ? "video" : "image"]}
                   maxLength={SCENE_PROMPT_MAX}
                   afterCompose={redo.afterCompose}
                 />

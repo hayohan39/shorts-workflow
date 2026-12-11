@@ -3,19 +3,20 @@
 import { useActionState } from "react";
 import { redoSceneAction, type SimpleState } from "../../actions";
 
-/** 장면 하나를 프롬프트를 고쳐 다시 만든다. 버튼의 크레딧이 이 장면 하나의 예상 비용이다(누르는 것이 확인). */
+/** 장면 하나를 프롬프트를 고쳐 다시 만든다. 버튼의 비용이 이 장면 하나의 예상 비용이다(누르는 것이 확인). */
 export function SceneRedoForm({
   episodeId,
   sceneNo,
   prompt,
-  credits,
+  cost,
   maxLength,
   afterCompose,
 }: {
   episodeId: number;
   sceneNo: number;
   prompt: string;
-  credits: number;
+  /** "약 525크레딧" / "약 $0.10" */
+  cost: string;
   maxLength: number;
   afterCompose: boolean;
 }) {
@@ -35,7 +36,7 @@ export function SceneRedoForm({
           </small>
         </label>
         <button type="submit" disabled={pending}>
-          {pending ? "요청 중…" : `다시 만들기 (약 ${credits}크레딧)`}
+          {pending ? "요청 중…" : `다시 만들기 (${cost})`}
         </button>
         {state.error ? <p className="error">{state.error}</p> : null}
       </form>

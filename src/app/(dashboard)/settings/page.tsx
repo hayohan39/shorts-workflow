@@ -16,6 +16,7 @@ import { AutoProbe, ProbeButton } from "./probe-button";
 import { VoiceSamplesButton } from "./voice-samples-button";
 import { listVoiceSamples, missingSamples, SAMPLE_TEXT } from "@/pipeline/voice-samples";
 import { SettingsForm } from "./settings-form";
+import { GEMINI_IMAGE_OPTIONS } from "@/pipeline/providers/gemini";
 import { PromptForm } from "../channels/[slug]/settings/idea-settings-forms";
 import { PROMPT_MAX, promptHistory, SCRIPT_COMMON_PROMPT_KEY } from "@/pipeline/prompts";
 
@@ -122,7 +123,7 @@ export default async function SettingsPage() {
               name: "imageModel",
               label: "이미지 모델 (텍스트→이미지, 장면 2개)",
               value: settings.imageModel ?? "",
-              options: catalog.image,
+              options: [...GEMINI_IMAGE_OPTIONS, ...catalog.image],
               recommended: image?.id ?? null,
               emptyLabel: auto(image),
             },

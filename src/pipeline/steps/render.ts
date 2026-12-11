@@ -11,10 +11,17 @@ import {
   resolveManyMotionsUrl,
 } from "@/pipeline/providers/manymotions";
 import { JobLostError, submitMedia, waitForMedia } from "@/pipeline/providers/media-forge";
+import {
+  GEMINI_IMAGE_USD,
+  GEMINI_REFERENCE_MAX,
+  generateGeminiImage,
+  isGeminiModel,
+  readGeminiKey,
+} from "@/pipeline/providers/gemini";
 import type { McpClient } from "@/pipeline/providers/mcp";
 import type { PollOptions } from "@/pipeline/providers/poll";
 import { latestSuccessfulProbe } from "@/pipeline/probe";
-import { effectiveModels } from "@/pipeline/recommended";
+import { effectiveModels, type RecommendedModels } from "@/pipeline/recommended";
 import type { Scene } from "@/pipeline/script/schema";
 import { latestScript } from "@/pipeline/scripts";
 import { getSettings } from "@/pipeline/settings";
@@ -23,8 +30,48 @@ import { getSettings } from "@/pipeline/settings";
 // 장면들을 한꺼번에 요청하고 각각 끝나기를 기다린다. 일부가 실패해도 끝난 장면은 저장하고,
 // 다시 시도하면 같은 대본 버전에서 아직 없는 장면만 만든다(크레딧을 두 번 쓰지 않게).
 
-/** 장면 하나의 예상 크레딧(추천 모델 기준: Kling 3.0 Standard 5초 105, Seedream 4.5 23). 한도 사전 검사용. */
-export const SCENE_CREDITS: Record<Scene["kind"], number> = { video: 105, image: 23 };
+/**
+ * ManyMotions 장면 하나의 예상 크레딧(추천 모델 기준). 한도 사전 검사·버튼 안내용.
+ * 2026-12 실제 차감: Kling 3.0 Standard 5초 525, Seedream 4.5(편집 포함) 30. 예전 값(105·23)은 기획서 단가라 5배 낮았다.
+ */
+export const SCENE_CREDITS: Record<Scene["kind"], number> = { video: 525, image: 30 };
+
+/** 장면 예상 비용: ManyMotions 는 크레딧, Gemini 는 달러(크레딧 없음). */
+export interface CostEstimate {
+  credits: number;
+  usd: number;
+}
+
+export function sceneCost(kind: Scene["kind"], modelId: string | null): CostEstimate {
+  if (isGeminiModel(modelId)) return { credits: 0, usd: kind === "image" ? GEMINI_IMAGE_USD : 0 };
+  return { credits: SCENE_CREDITS[kind], usd: 0 };
+}
+
+/** 장면들의 예상 비용(설정된 영상·이미지 모델 기준). */
+export function estimateScenes(scenes: Pick<Scene, "kind">[], models: Pick<RecommendedModels, "video" | "image">): CostEstimate {
+  return scenes.reduce(
+    (sum, scene) => {
+      const cost = sceneCost(scene.kind, scene.kind === "video" ? models.video : models.image);
+      return { credits: sum.credits + cost.credits, usd: sum.usd + cost.usd };
+    },
+    { credits: 0, usd: 0 },
+  );
+}
+
+/** "약 1,050크레딧" / "약 $0.20" / "약 525크레딧 + $0.20". */
+export function costLabel(cost: CostEstimate): string {
+  const parts = [
+    ...(cost.credits || !cost.usd ? [`${cost.credits.toLocaleString("ko-KR")}크레딧`] : []),
+    ...(cost.usd ? [`$${cost.usd.toFixed(2)}`] : []),
+  ];
+  return `약 ${parts.join(" + ")}`;
+}
+
+/** 지금 설정으로 쓸 모델(설정 → 없으면 추천). 화면의 예상 비용 안내용. */
+export async function currentModels(): Promise<RecommendedModels> {
+  const [settings, probe] = await Promise.all([getSettings(), latestSuccessfulProbe()]);
+  return effectiveModels(settings, probe?.catalog ?? { video: [], image: [], audio: [], other: {} });
+}
 
 export interface RenderStepDeps {
   media: Pick<McpClient, "callTool">;
@@ -32,6 +79,8 @@ export interface RenderStepDeps {
   fetchImpl?: typeof fetch;
   headersFor?: (url: string) => Record<string, string> | undefined;
   poll?: PollOptions;
+  /** Gemini 모델을 쓸 때만 필요하다(없으면 GEMINI_API_KEY 를 읽는다). */
+  geminiKey?: string;
 }
 
 export function defaultRenderDeps(): RenderStepDeps {
@@ -45,12 +94,13 @@ export function defaultRenderDeps(): RenderStepDeps {
 
 /**
  * 생성 요청 → 끝나기를 기다림 → Blob 으로 옮김(생성 서비스 주소는 임시). 작업이 ManyMotions 재배포로 사라지면(job_not_found)
- * 한 번만 다시 요청한다. 장면 생성과 하박 이미지가 같이 쓴다.
+ * 한 번만 다시 요청한다. 장면 생성과 하박 이미지가 같이 쓴다. Gemini 모델("gemini:")이면 Gemini API 로 바로 만든다.
  */
 export async function generateToBlob(
   deps: RenderStepDeps,
   input: { kind: Scene["kind"]; modelId: string; params: Record<string, unknown>; pathname: string },
-): Promise<{ url: string; sourceUrl: string; jobId: string; credits: number; attempts: number }> {
+): Promise<{ url: string; sourceUrl: string; jobId: string | null; credits: number; attempts: number; costUsd?: number }> {
+  if (isGeminiModel(input.modelId)) return generateGeminiToBlob(deps, input);
   for (let attempt = 1; ; attempt++) {
     const job = await submitMedia(deps.media, { type: input.kind, modelId: input.modelId, params: input.params });
     let url: string;
@@ -70,8 +120,32 @@ export async function generateToBlob(
   }
 }
 
-export function estimateSceneCredits(scenes: Pick<Scene, "kind">[]): number {
-  return scenes.reduce((sum, scene) => sum + SCENE_CREDITS[scene.kind], 0);
+/** Gemini 이미지: 캐릭터 참고 이미지(image_urls)를 내려받아 같이 보내고, 받은 이미지를 바로 Blob 에 둔다. */
+async function generateGeminiToBlob(
+  deps: RenderStepDeps,
+  input: { kind: Scene["kind"]; modelId: string; params: Record<string, unknown>; pathname: string },
+) {
+  if (input.kind !== "image") throw new Error("Gemini 는 아직 이미지만 만듭니다. 설정에서 영상 모델을 바꾸세요.");
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const urls = Array.isArray(input.params.image_urls) ? (input.params.image_urls as string[]) : [];
+  const references = await Promise.all(
+    urls.slice(0, GEMINI_REFERENCE_MAX).map(async (url) => {
+      const response = await fetchImpl(url);
+      if (!response.ok) throw new Error(`캐릭터 참고 이미지를 내려받지 못했습니다(HTTP ${response.status}).`);
+      return { data: Buffer.from(await response.arrayBuffer()), mimeType: response.headers.get("content-type") ?? "image/png" };
+    }),
+  );
+  const image = await generateGeminiImage(
+    {
+      modelId: input.modelId,
+      prompt: String(input.params.prompt ?? ""),
+      references,
+      aspectRatio: String(input.params.aspect_ratio ?? "9:16"),
+    },
+    { key: deps.geminiKey ?? readGeminiKey(), fetchImpl },
+  );
+  const { url } = await deps.put(input.pathname, image.bytes, image.mimeType);
+  return { url, sourceUrl: "gemini", jobId: null, credits: 0, attempts: 1, costUsd: GEMINI_IMAGE_USD };
 }
 
 /** 이 대본 버전으로 이미 만든 장면(장면 번호 → 생성물). "다시 만들기"로 물린 생성물(meta.retired)은 빼서 다시 만들게 한다. */
@@ -131,7 +205,7 @@ export async function runRenderStep(
   // 채널 대표 캐릭터: 켜져 있고 참고 이미지·참고 모델이 있으면, 대본에서 캐릭터 장면으로 표시한 이미지 장면에 쓴다.
   const character = withCharacterModel(activeCharacter((await getChannel(episode.channel))?.character), models);
 
-  const estimate = estimateSceneCredits(todo);
+  const estimate = estimateScenes(todo, models).credits;
   const credits = await monthlyCredits();
   if (credits.used + estimate > credits.limit) {
     throw new Error(
@@ -174,6 +248,7 @@ export async function runRenderStep(
         prompt: scene.prompt,
         sourceUrl: made.sourceUrl,
         attempts: made.attempts,
+        ...(made.costUsd ? { costUsd: made.costUsd } : {}),
         ...(withRef ? { character: true } : {}),
         ...(redo ? { redo: true } : {}),
       },
@@ -197,11 +272,17 @@ export async function runRenderStep(
   return { created: todo.length, credits: spent };
 }
 
-/** 캐릭터 참고에 쓸 모델과 보낼 참고 이미지(여러 장 모델이면 전부, 아니면 대표)까지 정한 캐릭터. 없으면 null(기존대로). */
+/**
+ * 캐릭터 참고에 쓸 모델과 보낼 참고 이미지(여러 장 모델이면 전부, 아니면 대표)까지 정한 캐릭터. 없으면 null(기존대로).
+ * 이미지 모델이 Gemini 면 같은 모델이 참고 이미지(최대 GEMINI_REFERENCE_MAX 장)를 받는다.
+ */
 export function withCharacterModel<T extends { imageUrls: string[] }>(
   character: T | null,
-  models: { imageRef: string | null; imageRefMulti: boolean },
+  models: { image?: string | null; imageRef: string | null; imageRefMulti: boolean },
 ): (T & { modelId: string }) | null {
+  if (character && isGeminiModel(models.image)) {
+    return { ...character, modelId: models.image!, imageUrls: character.imageUrls.slice(0, GEMINI_REFERENCE_MAX) };
+  }
   if (!character || !models.imageRef) return null;
   return { ...character, modelId: models.imageRef, imageUrls: referenceUrls(character.imageUrls, models.imageRefMulti) };
 }

@@ -16,7 +16,7 @@ import { getSettings } from "@/pipeline/settings";
 import {
   defaultRenderDeps,
   generateToBlob,
-  SCENE_CREDITS,
+  sceneCost,
   withCharacterModel,
   type RenderStepDeps,
 } from "@/pipeline/steps/render";
@@ -60,7 +60,7 @@ export async function runMusicImagesStep(
   if (!modelId) throw new Error("이미지 모델이 없습니다. 설정에서 모델 목록을 새로 가져오세요.");
   // 채널 대표 캐릭터: 켜져 있고 참고 이미지·참고 모델이 있으면, 캐릭터 장면을 참고 이미지로 만든다. 없으면 기존대로.
   const character = withCharacterModel(activeCharacter((await getChannel(episode.channel))?.character), models);
-  const estimate = missing.length * SCENE_CREDITS.image;
+  const estimate = missing.length * sceneCost("image", modelId).credits;
   const credits = await monthlyCredits();
   if (credits.used + estimate > credits.limit) {
     throw new Error(
@@ -127,6 +127,7 @@ export async function runMusicImagesStep(
         prompt,
         sourceUrl: made.sourceUrl,
         attempts: made.attempts,
+        ...(made.costUsd ? { costUsd: made.costUsd } : {}),
         ...(withRef ? { character: true } : {}),
       },
     });

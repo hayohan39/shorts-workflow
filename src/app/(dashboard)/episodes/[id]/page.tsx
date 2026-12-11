@@ -21,7 +21,7 @@ import { getSettings } from "@/pipeline/settings";
 import { formatUsd } from "@/pipeline/script/pricing";
 import { lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
 import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
-import { estimateSceneCredits, scenesDone } from "@/pipeline/steps/render";
+import { costLabel, currentModels, estimateScenes, sceneCost, scenesDone } from "@/pipeline/steps/render";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
 import { buildUploadText, hasAiScenes } from "@/pipeline/youtube/metadata";
 import { isStale, runnableStep } from "@/pipeline/trigger";
@@ -94,7 +94,8 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
   const narrationAssets = assets.filter((asset) => asset.kind === "voice");
   const scenes = script ? scenesDone(assets, script.version) : new Map();
   const missingScenes = script ? script.scenes.filter((scene) => !scenes.has(scene.no)) : [];
-  const renderEstimate = estimateSceneCredits(missingScenes);
+  const models = await currentModels();
+  const renderEstimate = costLabel(estimateScenes(missingScenes, models));
   const finalVideo = assets.find((asset) => asset.kind === "final" && asset.url);
   const canFill = Boolean(script) && canFillScenes(episode);
   const clips = await sceneClips(scenes);
@@ -382,7 +383,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
               <>
                 {runButton}
                 <p className="muted small">
-                  남은 장면 {missingScenes.length}개 · 약 {renderEstimate}크레딧(추천 모델 기준) · 이미 만든 장면은 다시 만들지
+                  남은 장면 {missingScenes.length}개 · {renderEstimate}(설정한 모델 기준) · 이미 만든 장면은 다시 만들지
                   않습니다.
                 </p>
               </>
@@ -394,7 +395,17 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                 done={scenes}
                 adopted={canFill ? await listAdoptedClips() : []}
                 canFill={canFill}
-                redo={canDispatch && canRedoScenes(episode) ? { afterCompose: episode.status === "video_review" } : null}
+                redo={
+                  canDispatch && canRedoScenes(episode)
+                    ? {
+                        afterCompose: episode.status === "video_review",
+                        cost: {
+                          video: costLabel(sceneCost("video", models.video)),
+                          image: costLabel(sceneCost("image", models.image)),
+                        },
+                      }
+                    : null
+                }
               />
             ) : (
               <Empty>대본을 승인하면 장면을 만들거나 무료 클립으로 채울 수 있습니다.</Empty>
