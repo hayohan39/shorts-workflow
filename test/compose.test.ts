@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assTime, buildAss, buildCues, highlightNumbers, splitLines } from "@/pipeline/compose/ass";
-import { buildFfmpegArgs, checkOutput } from "@/pipeline/compose/ffmpeg";
+import { buildFfmpegArgs, checkOutput, MAX_SLOWDOWN, slowdownFor } from "@/pipeline/compose/ffmpeg";
 import { MIN_SCENE_SECONDS, planTimeline, TAIL_SECONDS } from "@/pipeline/compose/timeline";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 import { validSubmission } from "./helpers/script";
@@ -72,7 +72,7 @@ describe("자막(ASS)", () => {
 });
 
 describe("ffmpeg 인자", () => {
-  it("영상은 그대로, 이미지는 반복 입력+확대, 내레이션 음량 정규화, 자막·길이 지정", () => {
+  it("영상은 반복 입력(멈추지 않게), 이미지는 반복 입력+확대, 내레이션 음량 정규화, 자막·길이 지정", () => {
     const timeline = planTimeline(scenes, 20);
     const args = buildFfmpegArgs(timeline, {
       scenes: new Map([[1, "a.mp4"], [2, "b.jpg"], [3, "c.mp4"], [4, "d.jpg"]]),
@@ -81,13 +81,35 @@ describe("ffmpeg 인자", () => {
     });
     const joined = args.join(" ");
     expect(joined).toContain(`-loop 1 -framerate 30 -t ${timeline.scenes[1].duration.toFixed(3)} -i b.jpg`);
-    expect(joined).toContain("tpad=stop_mode=clone");
+    expect(joined).toContain("-stream_loop -1 -i a.mp4");
+    expect(joined).not.toContain("tpad"); // 마지막 프레임을 멈춰 늘리지 않는다
+    expect(joined).not.toContain("setpts=2"); // 원본 길이를 모르면 느리게 하지 않는다
     expect(joined).toContain("zoompan=");
     expect(joined).toContain("concat=n=4:v=1:a=0");
     expect(joined).toContain("ass=subs.ass");
     expect(joined).toContain("[4:a]loudnorm=I=-14");
     expect(args.slice(-3)).toEqual(["-t", timeline.total.toFixed(3), "out.mp4"]);
     expect(() => buildFfmpegArgs(timeline, { scenes: new Map(), narration: "n", output: "o" })).toThrow("1번 장면 파일이 없습니다");
+  });
+
+  it("영상 장면이 내레이션보다 짧으면 최대 2배까지 느리게 재생한다", () => {
+    expect(slowdownFor(5, 4)).toBe(1); // 원본이 길면 앞부분만
+    expect(slowdownFor(5, 7.5)).toBe(1.5);
+    expect(slowdownFor(5, 14)).toBe(MAX_SLOWDOWN); // 넘는 만큼은 반복
+    expect(slowdownFor(undefined, 7)).toBe(1);
+    const timeline = planTimeline(scenes, 20);
+    const first = timeline.scenes[0];
+    const joined = buildFfmpegArgs(timeline, {
+      scenes: new Map([[1, "a.mp4"], [2, "b.jpg"], [3, "c.mp4"], [4, "d.jpg"]]),
+      narration: "n.mp3",
+      output: "out.mp4",
+      videoSeconds: new Map([
+        [1, first.duration / 1.5],
+        [3, 99],
+      ]),
+    }).join(" ");
+    expect(joined).toContain("[0:v]setpts=1.500*PTS,scale=");
+    expect(joined).toContain("[2:v]scale="); // 3번은 원본이 길어 그대로
   });
 
   it("결과 검사", () => {
