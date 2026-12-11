@@ -16,7 +16,7 @@ import { AutoProbe, ProbeButton } from "./probe-button";
 import { VoiceSamplesButton } from "./voice-samples-button";
 import { listVoiceSamples, missingSamples, SAMPLE_TEXT } from "@/pipeline/voice-samples";
 import { SettingsForm } from "./settings-form";
-import { GEMINI_IMAGE_OPTIONS } from "@/pipeline/providers/gemini";
+import { GEMINI_IMAGE_OPTIONS, GEMINI_VIDEO_OPTIONS } from "@/pipeline/providers/gemini";
 import { PromptForm } from "../channels/[slug]/settings/idea-settings-forms";
 import { PROMPT_MAX, promptHistory, SCRIPT_COMMON_PROMPT_KEY } from "@/pipeline/prompts";
 
@@ -115,7 +115,7 @@ export default async function SettingsPage() {
               name: "videoModel",
               label: "영상 모델 (텍스트→영상, 5초 장면 2개)",
               value: settings.videoModel ?? "",
-              options: catalog.video,
+              options: [...GEMINI_VIDEO_OPTIONS, ...catalog.video],
               recommended: video?.id ?? null,
               emptyLabel: auto(video),
             },

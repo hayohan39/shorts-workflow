@@ -9,7 +9,7 @@
 | --- | --- | --- | --- | --- |
 | **Claude API** (Anthropic) | ① 대본 생성(웹 검색으로 근거 조사) ② 영상 소스 검색 키워드 | 설정 → 대본 모델: Haiku 5.5(기본) · Sonnet · Opus. 키워드는 Haiku 고정 | 대본 1회 수 센트, 키워드 1회 < $0.001 | `ANTHROPIC_API_KEY` (GitHub) |
 | **ManyMotions** | ① 장면 영상 ② 장면 이미지 ③ 내레이션(ElevenLabs 목소리, 선택) | 설정 → 영상·이미지 모델(목록 자동 조회). 쇼츠 → 음성 모델 eleven_v3 · multilingual_v2 를 고르면 목소리 12종 | 추천 모델 기준 영상 장면 105, 이미지 23, 내레이션 약 80크레딧. 월 한도는 설정에서 | `MANYMOTIONS_API_KEY` (GitHub) |
-| **Google Gemini API** | 장면·하박 이미지(Nano Banana 2, 캐릭터 참고 이미지 최대 3장). 설정 → 이미지 모델에서 고를 때만 | Google AI Studio 에서 키 발급, 선불 크레딧 충전 | 이미지 장당 약 $0.10(9:16 2K) | `GEMINI_API_KEY` (GitHub) |
+| **Google Gemini API** | ① 장면 영상(Omni 1.2 Flash, 720p) ② 장면·하박 이미지(Nano Banana 2, 캐릭터 참고 이미지 최대 3장). 설정 → 영상·이미지 모델에서 고를 때 | Google AI Studio 에서 키 발급, 선불 크레딧 충전 | 영상 초당 약 $0.07(5초 장면 $0.35), 이미지 장당 약 $0.10(9:16 2K) | `GEMINI_API_KEY` (GitHub) |
 | **Google Cloud Text-to-Speech** | 내레이션(기본, Chirp 3 HD) · 목소리 미리 듣기 샘플(설정에서 한 번, 약 700자) | 쇼츠·설정 → 음성 모델 Chirp 3 HD, 한국어 목소리 30종 | 월 100만 자 무료(쇼츠 한 편 약 400자). 넘을 것 같으면 만들지 않는다 | `GOOGLE_TTS_API_KEY` (GitHub) |
 
 - 추천(기본) 모델: 영상 Kling 3.0 Standard · 이미지 Seedream 4.5 · 음성 ElevenLabs v3 (`src/pipeline/recommended.ts`).

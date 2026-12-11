@@ -13,6 +13,15 @@
 - 영향: (새 환경변수, 비용, 되돌리는 법)
 ```
 
+## 2026-12-11 장면 영상도 Gemini(Omni 1.2 Flash)로
+
+- 결정: 설정의 영상 모델에 "Gemini Omni 1.2 Flash"(`gemini:gemini-omni-1.2-flash`, Interactions API, 720p 9:16)를 추가하고,
+  기본으로 쓰도록 설정한다(사용자 요청). 장면 길이(5초)로 만들고 내레이션이 더 길면 합성이 느리게 재생해 맞춘다.
+- 이유: ManyMotions Kling 3.0 Standard 5초 525크레딧(≈ $3.4) → Gemini 5초 약 $0.35(720p $0.07/초). 시험 1편(3초 360p):
+  약 20초 만에 바로 완료, 출력 5,793토큰으로 공개 단가($0.023/초 @360p)와 맞았다.
+- 검토한 대안: fal.ai Kling 3.0 Standard(약 $0.42/5초, 키·충전 필요), ManyMotions 유지.
+- 영향: 쇼츠 1편(영상 2 + 이미지 3) 약 $7.3 → 약 $1.0. 비용은 AI Studio 선불 잔액에서. 같은 키(`GEMINI_API_KEY`).
+
 ## 2026-12-11 장면 이미지: Gemini(Nano Banana 2) 직접 호출 추가
 
 - 결정: 설정의 이미지 모델에 "Gemini Nano Banana 2"(`gemini:gemini-3.1-flash-image`, 9:16 2K)를 추가한다. 고르면 장면·하박 이미지와
