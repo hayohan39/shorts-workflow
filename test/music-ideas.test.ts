@@ -1,6 +1,13 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildIdeasPrompt, generateIdeas, MUSIC_IDEAS_SYSTEM_PROMPT, type IdeaRequest } from "@/pipeline/ideas/generate";
+import {
+  buildIdeasPrompt,
+  checkIdeas,
+  generateIdeas,
+  MUSIC_IDEAS_SYSTEM_PROMPT,
+  type IdeaRequest,
+} from "@/pipeline/ideas/generate";
+import { sunoPrompt } from "@/pipeline/music/suno";
 import { musicEpisodeFromIdea } from "@/pipeline/music/from-idea";
 import { DIRECTION_MAX } from "@/pipeline/script/schema";
 import type { SendMessage } from "@/pipeline/script/generate";
@@ -16,7 +23,10 @@ const song = (category: string) => ({
   category,
   title: `${category} 한 판`,
   hook: "빅맥세트 하나 제로콜라로",
-  outline: ["키오스크 앞에서 시작", "메뉴를 줄줄이 말한다", "마지막에 맥플러리 추가"],
+  outline: [
+    "맥도날드 키오스크에서 빅맥세트 제로콜라로와 오레오 맥플러리를 주문하는 chill 한 한국어 랩.",
+    "마지막에 하나 더 추가한다.",
+  ],
   target_seconds: 45,
   reason: "누구나 해 본 주문",
   style: ` ${STYLE} `,
@@ -69,19 +79,29 @@ describe("하박 추천 (Suno 노래 시나리오)", () => {
     expect(tool.input_schema!.properties.ideas.items.required).not.toContain("style");
   });
 
-  it("고른 기획안 → 하박 쇼츠: 컨셉에 시나리오·킬링 라인·Suno 스타일, 제작 방향에 기획", () => {
+  it("고른 기획안 → 하박 쇼츠: 컨셉에 Suno 프롬프트·아이디어·느낌, 제작 방향에 기획", () => {
     const fields = musicEpisodeFromIdea(
-      { hook: "빅맥세트 하나 제로콜라로", musicStyle: STYLE },
-      { title: " 맥도날드 주문 랩 ", outline: "키오스크 앞에서 시작\n마지막에 맥플러리 추가", direction: "느긋하게" },
+      { hook: "주문이 자꾸 바뀐다", musicStyle: "chill lo-fi hip hop" },
+      { title: " 맥도날드 주문 랩 ", outline: "키오스크에서 빅맥세트 주문.\n 마지막에 맥플러리 추가.", direction: "느긋하게" },
     );
     expect(fields.topic).toBe(" 맥도날드 주문 랩 ");
     expect(fields.outline).toBe(
-      `키오스크 앞에서 시작\n마지막에 맥플러리 추가\n\n킬링 라인: 빅맥세트 하나 제로콜라로\nSuno 스타일: ${STYLE}`,
+      "Suno 프롬프트: 키오스크에서 빅맥세트 주문. 마지막에 맥플러리 추가.\n\n아이디어: 주문이 자꾸 바뀐다\n느낌: chill lo-fi hip hop",
     );
-    expect(fields.scriptDirection).toBe("느긋하게\n기획: 맥도날드 주문 랩 / 킬링 라인: 빅맥세트 하나 제로콜라로");
+    expect(fields.scriptDirection).toBe("느긋하게\n기획: 맥도날드 주문 랩 / 아이디어: 주문이 자꾸 바뀐다");
     const long = musicEpisodeFromIdea({ hook: "h", musicStyle: null }, { title: "t", outline: "", direction: "가".repeat(600) });
     expect(long.scriptDirection).toHaveLength(DIRECTION_MAX);
-    expect(long.outline).toBe("킬링 라인: h");
+    expect(long.outline).toBe("Suno 프롬프트: \n\n아이디어: h");
+  });
+
+  it("Suno 프롬프트가 200자를 넘으면 한 번 줄이게 한다(다른 채널은 길이를 보지 않는다)", () => {
+    const long = { ...song("주문 랩"), outline: ["가".repeat(150), "나".repeat(60)] };
+    const others = CATEGORIES.slice(1).map(song);
+    expect(checkIdeas({ ideas: [long, ...others] }, CATEGORIES, true)).toEqual([
+      "1번째 outline(Suno 프롬프트)이 211자다. 200자 이내로 줄인다.",
+    ]);
+    expect(checkIdeas({ ideas: [long, ...others] }, CATEGORIES)).toEqual([]);
+    expect(sunoPrompt(" 한 줄\n\n 두 줄 ")).toBe("한 줄 두 줄");
   });
 });
 

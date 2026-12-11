@@ -1,24 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { markUploadedAction, type SimpleState } from "../../actions";
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      className="secondary"
-      onClick={async () => {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      }}
-    >
-      {copied ? "복사됨" : label}
-    </button>
-  );
-}
 
 /**
  * 유튜브에 직접 올리기 위한 재료: 완성 영상 내려받기, 제목·설명·태그 복사, 업로드 화면에서 고를 값.
