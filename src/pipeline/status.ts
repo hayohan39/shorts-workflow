@@ -47,7 +47,7 @@ export const STEP_RULES: Record<Step, StepRule> = {
   voice: { from: ["approved", "rendering", "video_review"] },
   // video_review: 음악형만(합성한 영상을 보고 이미지를 다시 만든다. trigger.ts 가 다른 길은 막는다).
   render: { from: ["approved", "rendering", "video_review"], during: "rendering", done: "rendering" },
-  // video_review 에서도 허용: 크레딧 없이 자막·모션만 다시 합성.
+  // video_review 에서도 허용: 비용 없이 자막·모션만 다시 합성.
   // approved: clips 길은 장면 생성 없이 고른 클립으로 장면을 채운 뒤 바로 합성한다.
   compose: { from: ["rendering", "video_review", "approved"], done: "video_review" },
   upload: { from: ["ready"], done: "uploaded" },

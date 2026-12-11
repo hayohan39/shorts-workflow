@@ -13,8 +13,8 @@ import { NewEpisodeForm } from "./new-episode-form";
 export const dynamic = "force-dynamic";
 
 const ROUTE_HINTS: Record<Route, string> = {
-  ai: "주제와 목차로 대본을 쓰고, 장면은 AI 로 만듭니다(장면 크레딧 사용).",
-  clips: "무료 영상·사진을 먼저 찾아 장면 수만큼 고르고, 그 화면에 맞춰 대본을 씁니다(장면 크레딧 없음).",
+  ai: "주제와 목차로 대본을 쓰고, 장면은 AI 로 만듭니다(장면 생성 비용 발생).",
+  clips: "무료 영상·사진을 먼저 찾아 장면 수만큼 고르고, 그 화면에 맞춰 대본을 씁니다(장면 생성 비용 없음).",
   music: "직접 만든 음원을 올리고 가사 타이밍을 맞춘 뒤, 곡에 맞는 이미지로 영상을 만듭니다.",
 };
 

@@ -5,12 +5,12 @@ import { formatClock } from "@/lib/format";
 import type { LyricLine } from "@/pipeline/music/lyrics";
 import { canEditImages } from "@/pipeline/music/rules";
 import { sceneCount, type ImagePlan } from "@/pipeline/music/scenes";
-import { costLabel, sceneCost } from "@/pipeline/steps/render";
+import { sceneUsd, usdLabel } from "@/pipeline/steps/render";
 import { ClearPlanButton, ImagePlanForm, ReopenMusicButton, SceneImageUploader } from "./image-forms";
 import { RunStepButton } from "./run-step-button";
 
 // 하박 이미지 탭: 장면 구성(구간을 가사 줄 경계로 2~3 장면) · 장면별 이미지 · 프롬프트 고치기 · 직접 올리기.
-// 이미지 만들기(render)는 설정한 이미지 모델(ManyMotions 크레딧 또는 Gemini 달러)을 쓴다. 버튼에 예상 비용을 적고, 누르는 것이 실행 확인이다.
+// 이미지 만들기(render)는 Gemini 이미지(장당 약 $0.10)를 쓴다. 버튼에 예상 비용을 적고, 누르는 것이 실행 확인이다.
 
 export function MusicImagesPanel({
   episode,
@@ -20,7 +20,6 @@ export function MusicImagesPanel({
   segmentSeconds,
   canDispatch,
   dispatchReason,
-  imageModel,
 }: {
   episode: Episode;
   plan: ImagePlan | null;
@@ -30,16 +29,13 @@ export function MusicImagesPanel({
   segmentSeconds: number;
   canDispatch: boolean;
   dispatchReason: string | null;
-  /** 설정된 이미지 모델(예상 비용 안내용). */
-  imageModel: string | null;
 }) {
   if (episode.status === "queued") {
     return <p className="empty muted">가사 탭에서 가사를 확정하면 곡에 맞는 이미지를 만듭니다.</p>;
   }
   const editable = canEditImages(episode);
   const missing = plan ? plan.scenes.filter((scene) => !images.has(scene.no)).length : sceneCount(segmentSeconds);
-  const one = sceneCost("image", imageModel);
-  const cost = costLabel({ credits: one.credits * missing, usd: one.usd * missing });
+  const cost = usdLabel(sceneUsd("image") * missing);
   const runLabel = plan
     ? `남은 이미지 ${missing}장 만들기 (${cost})`
     : `이미지 만들기 (${missing}장 · ${cost} + 프롬프트 Claude $0.01 미만)`;
@@ -51,7 +47,7 @@ export function MusicImagesPanel({
           {!plan ? (
             <p className="muted small">
               {segmentSeconds}초 구간을 가사 줄이 시작하는 곳에서 {missing}장면으로 나누고, 곡 제목·컨셉·가사로 장면마다 이미지
-              프롬프트를 써서 ManyMotions 로 만듭니다. 만든 뒤 프롬프트를 고쳐 다시 만들거나 직접 올린 이미지로 바꿀 수 있습니다.
+              프롬프트를 써서 Gemini 로 만듭니다. 만든 뒤 프롬프트를 고쳐 다시 만들거나 직접 올린 이미지로 바꿀 수 있습니다.
             </p>
           ) : null}
           <RunStepButton id={episode.id} step="render" label={runLabel} disabled={!canDispatch} />
@@ -71,7 +67,11 @@ export function MusicImagesPanel({
                   <li key={scene.no} className="stack">
                     <p className="small">
                       <strong>{scene.no}번</strong> · {formatClock(scene.start)}~{formatClock(scene.end)}
-                      {image ? (image.meta.uploaded ? " · 직접 올림" : ` · ${image.credits}크레딧`) : " · 아직 없음"}
+                      {image
+                        ? image.meta.uploaded
+                          ? " · 직접 올림"
+                          : ` · ${typeof image.meta.costUsd === "number" ? `약 $${image.meta.costUsd.toFixed(2)}` : `${image.credits}크레딧`}`
+                        : " · 아직 없음"}
                     </p>
                     {image?.url ? (
                       <Image

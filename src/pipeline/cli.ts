@@ -2,7 +2,7 @@
 //
 //   npm run pipeline -- run  <step> <episodeId>            단계 실행
 //   npm run pipeline -- fail <step> <episodeId> <message>  러너가 중간에 죽었을 때 실패 기록
-//   npm run pipeline -- run  probe                         ManyMotions 모델 조회 (에피소드 없음)
+//   npm run pipeline -- run  probe                         Claude 모델 목록·실제 비용 조회 (에피소드 없음)
 //   npm run pipeline -- fail probe "" <message>
 //   npm run pipeline -- run  clips|clips-adopt <collectionId>   영상 클립 수집 / 채택(다운로드·변환·Blob)
 //   npm run pipeline -- fail clips|clips-adopt <collectionId> <message>
@@ -12,7 +12,7 @@
 //   npm run pipeline -- run  ideas-daily                       매일 실행: 자동 추천이 켜져 있고 주기가 된 채널만
 //
 // 환경변수: DATABASE_URL, RUN_URL(이 Actions 실행 링크), GITHUB_STEP_SUMMARY(있으면 요약을 씀),
-//           MANYMOTIONS_API_KEY(probe), ANTHROPIC_API_KEY(script·probe·ideas),
+//           ANTHROPIC_API_KEY(script·probe·ideas),
 //           ANTHROPIC_ADMIN_KEY(probe, 선택: 실제 청구 비용 조회), ANTHROPIC_COST_WORKSPACE_ID(선택: 그 워크스페이스만),
 //           PIXABAY_API_KEY(clips), BLOB_READ_WRITE_TOKEN(clips-adopt),
 //           YOUTUBE_CLIENT_ID·YOUTUBE_CLIENT_SECRET·채널별 리프레시 토큰(upload, channels.youtube_token_secret 이 이름)
@@ -21,7 +21,6 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getPool, hasDatabase } from "@/lib/db";
 import { redact } from "@/lib/health";
 import { failStep, getEpisode } from "@/pipeline/episodes";
-import { refreshManyMotionsAccount } from "@/pipeline/accounts";
 import { adoptClips } from "@/pipeline/clips/adopt";
 import { fillScenesFromPicks } from "@/pipeline/clips/picks";
 import { collectClips } from "@/pipeline/clips/collect";
@@ -29,25 +28,17 @@ import { createAdapters } from "@/pipeline/clips/sources";
 import { collectPool } from "@/pipeline/clips/pool";
 import { channelLabel, listChannels } from "@/pipeline/channels";
 import { freshPixabayPhotoUrl } from "@/pipeline/clips/sources/pixabay";
-import {
-  failAdopt,
-  failCollection,
-  finishAdopt,
-  isDailyEnabled,
-  startAdopt,
-  startCollection,
-} from "@/pipeline/clips/store";
+import { failAdopt, failCollection, finishAdopt, isDailyEnabled, startAdopt, startCollection } from "@/pipeline/clips/store";
 import { SOURCE_LABELS, type ClipSourceId } from "@/pipeline/clips/types";
 import { ideasDaily, runIdeaRun, type IdeaRunResult } from "@/pipeline/ideas/run";
 import { failIdeaRun } from "@/pipeline/ideas/store";
 import { createSender } from "@/pipeline/script/generate";
 import { formatUsd } from "@/pipeline/script/pricing";
 import { refreshActualCosts } from "@/pipeline/costs";
-import { collectCatalog, failProbe, finishProbe, startProbe } from "@/pipeline/probe";
+import { collectClaudeModels, failProbe, finishProbe, startProbe } from "@/pipeline/probe";
 import { listClaudeModels, readAnthropicKey } from "@/pipeline/providers/anthropic";
 import { createBlobPut, readBlobToken } from "@/pipeline/providers/blob";
 import { createSynthesizer, readGoogleTtsKey } from "@/pipeline/providers/google-tts";
-import { createManyMotionsClient, readManyMotionsKey } from "@/pipeline/providers/manymotions";
 import { nextChainedStep, takeAutoMake } from "@/pipeline/chain";
 import { runStep, type RunResult } from "@/pipeline/runner";
 import { isStep, STATUS_LABELS, STEP_LABELS, TransitionError, type Step } from "@/pipeline/status";
@@ -71,7 +62,7 @@ async function summary(lines: string[]): Promise<void> {
 }
 
 async function probe(command: string | undefined, message: string): Promise<number> {
-  const title = "### 모델 목록·실제 비용·잔여 크레딧 조회";
+  const title = "### Claude 모델 목록·실제 비용 조회";
   if (command === "fail") {
     await failProbe(message || "Actions 실행이 중간에 중단되었습니다.");
     await summary([title, "", "중단 기록"]);
@@ -83,27 +74,12 @@ async function probe(command: string | undefined, message: string): Promise<numb
   // 실제 청구 비용은 모델 목록과 따로 가져온다. 실패해도 모델 목록 조회를 막지 않는다(상태만 남김).
   const costs = await refreshActualCosts();
   try {
-    const manyMotionsKey = readManyMotionsKey();
-    const balance = await refreshManyMotionsAccount(manyMotionsKey);
-    const client = createManyMotionsClient(manyMotionsKey);
-    const collected = await collectCatalog(client, () => listClaudeModels(new Anthropic({ apiKey: readAnthropicKey() })));
-    const result = await finishProbe(started.id, collected);
-    const tools = result.tools ?? [];
-    const { catalog } = result;
-    const claude = Array.isArray(collected.claudeModels)
-      ? `Claude 모델 ${collected.claudeModels.length}개`
-      : `Claude 모델 조회 실패: ${collected.claudeModels.error}`;
-    await summary([
-      title,
-      "",
-      `✅ 도구 ${tools.length}개 · 영상 ${catalog.video.length} · 이미지 ${catalog.image.length} · 음성 ${catalog.audio.length} · ${claude}`,
-      "",
-      costs,
-      "",
-      balance,
-      "",
-      ...tools.map((tool) => `- \`${tool.name}\` ${tool.description?.split("\n")[0] ?? ""}`),
-    ]);
+    const claudeModels = await collectClaudeModels(() => listClaudeModels(new Anthropic({ apiKey: readAnthropicKey() })));
+    await finishProbe(started.id, { claudeModels });
+    const claude = Array.isArray(claudeModels)
+      ? `✅ Claude 모델 ${claudeModels.length}개`
+      : `⚠️ Claude 모델 조회 실패: ${claudeModels.error}`;
+    await summary([title, "", claude, "", costs]);
     return 0;
   } catch (error) {
     const text = error instanceof Error ? error.message : String(error);

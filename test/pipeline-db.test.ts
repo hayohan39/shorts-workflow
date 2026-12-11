@@ -25,16 +25,14 @@ describe.skipIf(!testDatabaseUrl)("파이프라인 DB (실제 DB)", () => {
 
   it("설정 기본값 한 행이 있다", async () => {
     const { query } = await import("@/lib/db");
-    const rows = await query<{ monthly_credit_limit: number; upload_days: number[] }>(
-      "select monthly_credit_limit, upload_days from settings",
-    );
-    expect(rows).toEqual([{ monthly_credit_limit: 4000, upload_days: [2, 5] }]);
+    const rows = await query<{ upload_days: number[] }>("select upload_days from settings");
+    expect(rows).toEqual([{ upload_days: [2, 5] }]);
   });
 
   it("에피소드를 만들고 조회한다", async () => {
     const { createEpisode, getEpisode, listEpisodes } = await import("@/pipeline/episodes");
     const created = await createEpisode({ topic: "  PDRN  ", outline: "소개 → 효과" });
-    expect(created).toMatchObject({ topic: "PDRN", status: "queued", step: null, creditsUsed: 0 });
+    expect(created).toMatchObject({ topic: "PDRN", status: "queued", step: null });
     expect(await getEpisode(created.id)).toMatchObject({ id: created.id });
     expect((await listEpisodes()).map((e) => e.id)).toContain(created.id);
     await expect(createEpisode({ topic: " ", outline: "" })).rejects.toThrow("주제를 입력하세요");

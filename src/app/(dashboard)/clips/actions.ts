@@ -98,7 +98,7 @@ export async function setDailyAction(_prev: ClipActionState, formData: FormData)
   return {};
 }
 
-/** 에피소드 장면을 채택한 클립으로 채운다(크레딧 없음). */
+/** 에피소드 장면을 채택한 클립으로 채운다(무료). */
 export async function fillSceneAction(_prev: ClipActionState, formData: FormData): Promise<ClipActionState> {
   await requireSession();
   const id = positiveId(formData.get("id"));

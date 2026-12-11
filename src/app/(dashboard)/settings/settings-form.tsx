@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import type { ModelOption } from "@/pipeline/catalog";
+import type { ModelOption } from "@/pipeline/model-option";
 import { saveSettingsAction, type SimpleState } from "../actions";
 
 interface Field {
@@ -16,26 +16,15 @@ interface Field {
 }
 
 function optionLabel(option: ModelOption, recommended: boolean): string {
-  const notes = [
-    option.detail,
-    option.vertical === false ? "세로 9:16 미지원" : "",
-    option.fiveSeconds === false ? "5초 미지원" : "",
-  ].filter(Boolean);
   const label = recommended ? `★ ${option.label}` : option.label;
-  return notes.length ? `${label} (${notes.join(" · ")})` : label;
+  return option.detail ? `${label} (${option.detail})` : label;
 }
 
-export function SettingsForm({
-  fields,
-  monthlyCreditLimit,
-}: {
-  fields: Field[];
-  monthlyCreditLimit: number;
-}) {
+export function SettingsForm({ fields }: { fields: Field[] }) {
   const [state, formAction, pending] = useActionState<SimpleState, FormData>(saveSettingsAction, {});
   // 저장이 끝나면 React 가 폼을 처음 값으로 되돌린다. 저장된 값이 바뀌면 폼을 새로 그려서
   // 되돌아간 값이 아니라 방금 저장한 값이 보이게 한다.
-  const formKey = JSON.stringify([fields.map((field) => field.value), monthlyCreditLimit]);
+  const formKey = JSON.stringify(fields.map((field) => field.value));
 
   return (
     <form key={formKey} action={formAction} className="stack">
@@ -61,11 +50,6 @@ export function SettingsForm({
           </label>
         );
       })}
-      <label className="field">
-        <span>월 크레딧 한도</span>
-        <input name="monthlyCreditLimit" type="number" min={1} step={1} required defaultValue={monthlyCreditLimit} />
-        <small className="muted">이번 달 사용량이 이 값을 넘으면 장면 생성을 시작하지 않습니다.</small>
-      </label>
       {state.error ? <p className="error">{state.error}</p> : null}
       {state.saved ? <p className="ok">저장했습니다.</p> : null}
       <button type="submit" disabled={pending}>

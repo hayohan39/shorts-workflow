@@ -18,10 +18,7 @@ interface VoiceOption {
   provider: string;
 }
 
-interface ModelOption extends VoiceOption {
-  /** 1회 예상 ManyMotions 크레딧(Google 은 0) */
-  credits: number;
-}
+type ModelOption = VoiceOption;
 
 /** 내레이션: 목소리를 골라 만들고, 들어 보고, 마음에 안 들면 다른 목소리로 다시 만든다. */
 export function NarrationPanel({
@@ -56,10 +53,7 @@ export function NarrationPanel({
   const [voiceId, setVoiceId] = useState(defaultVoiceId);
   // 모델을 바꿔 제공처가 달라지면 그 제공처의 첫 목소리로 바꾼다.
   const selectedVoice = choices.some((voice) => voice.id === voiceId) ? voiceId : choices[0]?.id;
-  const google = model.provider === "google";
-  const cost = google
-    ? `무료 · 이번 달 ${googleUsage.used.toLocaleString("ko-KR")}/${googleUsage.limit.toLocaleString("ko-KR")}자`
-    : `약 ${model.credits}크레딧`;
+  const cost = `무료 · 이번 달 ${googleUsage.used.toLocaleString("ko-KR")}/${googleUsage.limit.toLocaleString("ko-KR")}자`;
 
   return (
     <section>
@@ -105,11 +99,9 @@ export function NarrationPanel({
             <audio key={selectedVoice} controls preload="none" src={samples[selectedVoice]} />
           ) : null}
           <small className="muted">
-            {!google
-              ? "목소리는 ManyMotions·ElevenLabs 웹에서 미리 들어 보고 고르세요."
-              : selectedVoice && samples[selectedVoice]
-                ? "고른 목소리의 샘플입니다. 마음에 안 들면 다른 목소리로 다시 만드세요(무료 한도 안)."
-                : "설정 → 목소리 미리 듣기에서 샘플을 만들면 여기서 들어 볼 수 있습니다."}
+            {selectedVoice && samples[selectedVoice]
+              ? "고른 목소리의 샘플입니다. 마음에 안 들면 다른 목소리로 다시 만드세요(무료 한도 안)."
+              : "설정 → 목소리 미리 듣기에서 샘플을 만들면 여기서 들어 볼 수 있습니다."}
           </small>
         </label>
         <button type="submit" disabled={!canRun || pending}>

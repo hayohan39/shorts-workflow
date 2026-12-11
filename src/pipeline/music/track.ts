@@ -189,7 +189,7 @@ export async function saveImagePlan(episodeId: number, plan: ImagePlan): Promise
   ]);
 }
 
-/** 지금 이미지를 "다시 만들기" 로 밀어낸다(크레딧 기록은 남는다). 다음 이미지 만들기에서 그 장면만 새로 만든다. */
+/** 지금 이미지를 "다시 만들기" 로 밀어낸다(비용 기록은 남는다). 다음 이미지 만들기에서 그 장면만 새로 만든다. */
 async function replaceCurrent(client: PoolClient, episodeId: number, sceneNo: number, planVersion: number): Promise<void> {
   await client.query(
     `update assets set meta = meta || '{"replaced": true}'::jsonb
@@ -248,7 +248,7 @@ export async function clearImagePlan(episodeId: number): Promise<void> {
   });
 }
 
-/** 직접 올린 이미지를 그 장면 이미지로 쓴다(크레딧 없음). 주소는 이 쇼츠 폴더의 Blob 것만. */
+/** 직접 올린 이미지를 그 장면 이미지로 쓴다(무료). 주소는 이 쇼츠 폴더의 Blob 것만. */
 export async function saveUploadedSceneImage(episodeId: number, sceneNo: number, url: string): Promise<void> {
   if (!isMusicBlobUrl(url, episodeId)) throw new RangeError("이미지 주소가 올바르지 않습니다. 다시 올리세요.");
   await transaction(async (client) => {

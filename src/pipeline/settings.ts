@@ -1,5 +1,5 @@
 import { query } from "@/lib/db";
-import { DEFAULT_VOICE_MODEL, findVoice, isVoiceModel, voiceProvider } from "@/pipeline/voices";
+import { findVoice, isVoiceModel } from "@/pipeline/voices";
 
 export interface Settings {
   voice: string | null;
@@ -9,7 +9,6 @@ export interface Settings {
   imageModel: string | null;
   voiceModel: string | null;
   uploadDays: number[];
-  monthlyCreditLimit: number;
   updatedAt: Date;
 }
 
@@ -21,13 +20,11 @@ interface SettingsRow {
   image_model: string | null;
   voice_model: string | null;
   upload_days: number[];
-  monthly_credit_limit: number;
   updated_at: Date;
 }
 
-const COLUMNS = "voice, script_model, assist_model, video_model, image_model, voice_model, upload_days, monthly_credit_limit, updated_at";
+const COLUMNS = "voice, script_model, assist_model, video_model, image_model, voice_model, upload_days, updated_at";
 const TEXT_MAX = 200;
-export const CREDIT_LIMIT_MAX = 100_000;
 
 function toSettings(row: SettingsRow): Settings {
   return {
@@ -38,7 +35,6 @@ function toSettings(row: SettingsRow): Settings {
     imageModel: row.image_model,
     voiceModel: row.voice_model,
     uploadDays: row.upload_days,
-    monthlyCreditLimit: row.monthly_credit_limit,
     updatedAt: row.updated_at,
   };
 }
@@ -56,7 +52,6 @@ export interface SettingsInput {
   imageModel: string;
   voiceModel: string;
   voice: string;
-  monthlyCreditLimit: string;
 }
 
 /** 화면에서 받은 값을 검증해 저장한다. 빈 값은 "미설정"(null). 잘못된 값은 RangeError. */
@@ -70,26 +65,15 @@ export async function updateSettings(input: SettingsInput): Promise<Settings> {
   if (voice && !findVoice(voice)) throw new RangeError("목록에 없는 목소리입니다.");
   const voiceModel = text(input.voiceModel, "음성 모델");
   if (voiceModel && !isVoiceModel(voiceModel)) throw new RangeError("목록에 없는 음성 모델입니다.");
-  const voiceInfo = findVoice(voice);
-  if (voiceInfo && voiceInfo.provider !== voiceProvider(isVoiceModel(voiceModel) ? voiceModel : DEFAULT_VOICE_MODEL)) {
-    throw new RangeError(
-      "목소리와 음성 모델의 제공처가 다릅니다(Chirp 목소리는 Google 모델, ElevenLabs 목소리는 ElevenLabs 모델).",
-    );
-  }
-  const limit = Number(input.monthlyCreditLimit);
-  if (!Number.isInteger(limit) || limit <= 0 || limit > CREDIT_LIMIT_MAX) {
-    throw new RangeError(`월 크레딧 한도는 1 ~ ${CREDIT_LIMIT_MAX.toLocaleString("ko-KR")} 사이의 정수로 입력하세요.`);
-  }
   const [row] = await query<SettingsRow>(
     `update settings set video_model = $1, image_model = $2, voice_model = $3, voice = $4,
-        monthly_credit_limit = $5, script_model = $6, assist_model = $7, updated_at = now()
+        script_model = $5, assist_model = $6, updated_at = now()
       returning ${COLUMNS}`,
     [
       text(input.videoModel, "영상 모델"),
       text(input.imageModel, "이미지 모델"),
       voiceModel,
       voice,
-      limit,
       text(input.scriptModel, "대본 모델"),
       text(input.assistModel, "보조 모델"),
     ],

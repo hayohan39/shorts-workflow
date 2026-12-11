@@ -167,7 +167,7 @@ describe("하박 이미지 프롬프트", () => {
   });
 });
 
-describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·Media Forge·Blob)", () => {
+describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·Gemini·Blob)", () => {
   let drop: () => Promise<void>;
   const BLOB = "https://x.public.blob.vercel-storage.com";
 
@@ -175,11 +175,6 @@ describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·M
     const schema = await createMigratedSchema("musicimg");
     drop = schema.drop;
     process.env.DATABASE_URL = schema.url;
-    const { query } = await import("@/lib/db");
-    const listings = {
-      list_models: { image: [{ id: "seedream/4.5/t2i", name: "Seedream 4.5", category: "generate", aspect_ratios: ["9:16"] }] },
-    };
-    await query("insert into provider_probes (state, tools, listings) values ('done', '[]', $1)", [JSON.stringify(listings)]);
   });
 
   afterAll(async () => {
@@ -210,24 +205,21 @@ describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·M
   }
 
   function fakeImageDeps(prompts: string[][]) {
-    const submits: { model_id: string; params: { prompt: string } }[] = [];
+    const submits: { model: string; prompt: string }[] = [];
     const responses = prompts.map((p) => reply({ style: "warm anime", prompts: p }));
     const { send } = fakeSend(responses);
+    const data = Buffer.from("jpg").toString("base64");
     const deps: MusicImageDeps = {
       send,
-      media: {
-        callTool: async (name, args = {}) => {
-          if (name === "media_forge_generate") {
-            submits.push(args as never);
-            return { job_id: `job-${submits.length}`, status: "processing", credits_consumed: 23 };
-          }
-          return { status: "completed", result: { images: [`https://v3b.fal.media/${args.job_id}.jpg`] } };
-        },
-      },
       put: async (pathname) => ({ url: `${BLOB}/${pathname}` }),
-      fetchImpl: (async () =>
-        new Response(new Uint8Array([1]), { headers: { "content-type": "image/jpeg" } })) as unknown as typeof fetch,
-      poll: { initialDelayMs: 0, sleep: async () => {} },
+      fetchImpl: (async (url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body));
+        submits.push({ model: url.match(/models\/([^:]+):/)![1], prompt: body.contents[0].parts[0].text });
+        return Response.json({
+          candidates: [{ finishReason: "STOP", content: { parts: [{ inlineData: { mimeType: "image/jpeg", data } }] } }],
+        });
+      }) as unknown as typeof fetch,
+      geminiKey: "k",
     };
     return { deps, submits };
   }
@@ -244,9 +236,11 @@ describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·M
 
     // 33초 음원 전체 → 3장면
     const { deps, submits } = fakeImageDeps([["snack bar at night", "friends sharing tteokbokki", "empty plates at dawn"]]);
-    expect(await runMusicImagesStep(approved, { deps })).toEqual({ created: 3, credits: 69 });
-    expect(submits.map((s) => s.model_id)).toEqual(["seedream/4.5/t2i", "seedream/4.5/t2i", "seedream/4.5/t2i"]);
-    expect(submits[0].params.prompt).toBe(`snack bar at night. warm anime. ${PROMPT_SUFFIX}`);
+    const made = await runMusicImagesStep(approved, { deps });
+    expect(made.created).toBe(3);
+    expect(made.costUsd).toBeCloseTo(0.3);
+    expect(submits.map((s) => s.model)).toEqual(["gemini-3.1-flash-image", "gemini-3.1-flash-image", "gemini-3.1-flash-image"]);
+    expect(submits[0].prompt).toBe(`snack bar at night. warm anime. ${PROMPT_SUFFIX}`);
     const plan = (await getMusicTrack(episode.id))!.imagePlan!;
     expect(plan).toMatchObject({ version: 1, style: "warm anime" });
     expect(plan.scenes.map((s) => [s.no, s.start, s.end])).toEqual(
@@ -260,9 +254,9 @@ describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·M
     // 2번 프롬프트를 고치고 다시 만들기 → 2번만 새로 만든다(Claude 는 다시 부르지 않음)
     await updateImagePlanText(episode.id, { style: "warm anime", prompts: { 2: "two friends laughing" }, regenerate: [2] });
     const again = fakeImageDeps([]);
-    expect(await runMusicImagesStep(approved, { deps: again.deps })).toEqual({ created: 1, credits: 23 });
-    expect(again.submits[0].params.prompt).toContain("two friends laughing");
-    expect(await runMusicImagesStep(approved, { deps: fakeImageDeps([]).deps })).toEqual({ created: 0, credits: 0 });
+    expect(await runMusicImagesStep(approved, { deps: again.deps })).toMatchObject({ created: 1 });
+    expect(again.submits[0].prompt).toContain("two friends laughing");
+    expect(await runMusicImagesStep(approved, { deps: fakeImageDeps([]).deps })).toEqual({ created: 0, costUsd: 0 });
   });
 
   it("직접 올린 이미지는 그 장면의 이미지가 되고, 구간·가사를 바꾸면 구성을 새로 짠다(번호는 올라간다)", async () => {

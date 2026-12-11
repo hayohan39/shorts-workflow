@@ -3,10 +3,9 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { EpisodeCards } from "@/components/episode-cards";
 import { requireSession } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
-import { getManyMotionsAccount } from "@/pipeline/accounts";
 import { channelLabel, listChannels } from "@/pipeline/channels";
 import { monthlyActualCost, utcMonthStart } from "@/pipeline/costs";
-import { monthlyCredits } from "@/pipeline/credits";
+import { monthlyGenerationUsd } from "@/pipeline/generation-cost";
 import { listEpisodes, uploadedCounts } from "@/pipeline/episodes";
 import { formatUsd } from "@/pipeline/script/pricing";
 import { scriptCostSince } from "@/pipeline/scripts";
@@ -18,14 +17,13 @@ export const dynamic = "force-dynamic";
 /** 첫 화면: 이번 달 사용량, 채널별 현황, 채널을 가리지 않고 지금 내가 볼 에피소드. */
 export default async function HomePage() {
   await requireSession();
-  const [channels, active, uploaded, credits, actual, calculated, account] = await Promise.all([
+  const [channels, active, uploaded, generation, actual, calculated] = await Promise.all([
     listChannels(),
     listEpisodes({ active: true, limit: 200 }),
     uploadedCounts(),
-    monthlyCredits(),
+    monthlyGenerationUsd(),
     monthlyActualCost(),
     scriptCostSince(utcMonthStart()),
-    getManyMotionsAccount(),
   ]);
   const labels = new Map(channels.map((channel) => [channel.slug, channelLabel(channel)]));
   // 사람 차례(검토·고르기·업로드)이거나 실패해서 손봐야 하는 에피소드
@@ -38,14 +36,9 @@ export default async function HomePage() {
 
       <div className="stats">
         <div className="stat">
-          <span className="stat-label">ManyMotions 잔여</span>
-          <strong className="stat-value">{account?.credits != null ? account.credits.toLocaleString("ko-KR") : "—"}</strong>
-          <span className="muted small">{account?.fetchedAt ? `${formatDateTime(account.fetchedAt)} 조회` : "크레딧"}</span>
-        </div>
-        <div className="stat">
-          <span className="stat-label">이번 달 크레딧</span>
-          <strong className="stat-value">{credits.used.toLocaleString("ko-KR")}</strong>
-          <span className="muted small">한도 {credits.limit.toLocaleString("ko-KR")}</span>
+          <span className="stat-label">이번 달 Gemini</span>
+          <strong className="stat-value">{formatUsd(generation.usd)}</strong>
+          <span className="muted small">장면·이미지 {generation.count}개 · 예상</span>
         </div>
         <div className="stat">
           <span className="stat-label">이번 달 Claude</span>

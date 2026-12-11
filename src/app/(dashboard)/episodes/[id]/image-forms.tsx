@@ -73,7 +73,7 @@ export function ClearPlanButton({ episodeId }: { episodeId: number }) {
       label="구성 다시 짜기"
       pendingLabel="지우는 중…"
       secondary
-      note="장면 나누기와 프롬프트를 처음부터 다시 합니다. 다음 이미지 만들기에서 모든 장면을 새로 만듭니다(크레딧)."
+      note="장면 나누기와 프롬프트를 처음부터 다시 합니다. 다음 이미지 만들기에서 모든 장면을 새로 만듭니다(유료)."
     />
   );
 }
@@ -119,7 +119,7 @@ export function ImagePlanForm({
   );
 }
 
-/** 장면 이미지 직접 올리기(크레딧 없음). 브라우저가 Blob 에 바로 올리고 주소를 저장한다. */
+/** 장면 이미지 직접 올리기(무료). 브라우저가 Blob 에 바로 올리고 주소를 저장한다. */
 export function SceneImageUploader({ episodeId, sceneNo }: { episodeId: number; sceneNo: number }) {
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

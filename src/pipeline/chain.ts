@@ -4,10 +4,10 @@ import { confirmLyrics, getMusicTrack, setAutoMake } from "@/pipeline/music/trac
 import type { Step } from "@/pipeline/status";
 
 // 한 Actions 실행 안에서 단계를 이어 간다(cli.ts). 단계가 성공했을 때 다음에 바로 돌릴 단계를 정한다.
-//   장면 생성(render) → 합성: 내레이션이 있으면(음악형은 이미지가 다 되면). 크레딧 없음.
+//   장면 생성(render) → 합성: 내레이션이 있으면(음악형은 이미지가 다 되면). 무료.
 //   하박 "자동 만들기": 가사 맞추기(align) → 가사 확정 → 이미지 만들기(render) → 합성.
-//     버튼을 누를 때 예상 크레딧을 보여 주고, 누르는 것이 실행 확인이다. 표시는 그 실행이 시작할 때 읽고 바로 끈다
-//     (takeAutoMake). 그래서 맞추기가 실패·중단된 뒤 "다시 시도" 를 눌러도 이미지(크레딧)까지 이어 가지 않는다.
+//     버튼을 누를 때 예상 비용을 보여 주고, 누르는 것이 실행 확인이다. 표시는 그 실행이 시작할 때 읽고 바로 끈다
+//     (takeAutoMake). 그래서 맞추기가 실패·중단된 뒤 "다시 시도" 를 눌러도 이미지(유료)까지 이어 가지 않는다.
 
 /** 이번 실행이 자동 만들기인가: 하박 가사 맞추기이고 표시가 켜져 있으면 끄고 true. 시작 전에 한 번 부른다. */
 export async function takeAutoMake(step: Step, episodeId: number): Promise<boolean> {

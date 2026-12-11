@@ -13,6 +13,18 @@
 - 영향: (새 환경변수, 비용, 되돌리는 법)
 ```
 
+## 2026-12-11 ManyMotions 제거: 장면은 Gemini, 내레이션은 Google Chirp 3 HD 만
+
+- 결정: ManyMotions 연동(장면 영상·이미지 생성, ElevenLabs 내레이션, 잔여 크레딧·모델 목록 조회)을 코드와 DB 에서 걷어 낸다.
+  장면 영상·이미지는 Gemini 고정 선택지(Omni 1.2 Flash · Nano Banana 2), 내레이션은 Google Chirp 3 HD 만 쓴다.
+  월 크레딧 한도는 없애고(사용자 결정: 한도 없이), 대시보드에 이번 달 Gemini 예상 비용(생성물의 meta.costUsd 합)만 보여 준다.
+- 이유: Gemini 로 바꾼 뒤 ManyMotions 를 쓰지 않는다(쇼츠 1편 약 $7.3 → 약 $1.0). ElevenLabs 내레이션은 11-29 편집 에이전트 장애 뒤
+  기본에서 내렸고 Chirp 가 무료 한도 안에서 충분하다. 남은 코드는 설정 화면·테스트·워크플로 키만 복잡하게 했다.
+- 검토한 대안: ManyMotions 를 고를 수 있게 남겨 두기(쓰지 않는 경로 유지 비용), 월 한도를 달러로 바꾸기(사용자가 한도 없이를 선택).
+- 영향: 마이그레이션이 `provider_accounts` 테이블, `settings.monthly_credit_limit`, `provider_probes.tools/listings`,
+  `episodes.credits_used` 를 지운다. 예전 생성물의 `assets.credits`·`mm_job_id` 와 ElevenLabs 내레이션 파일은 남는다.
+  GitHub 시크릿 `MANYMOTIONS_API_KEY` 는 더 쓰지 않는다(지워도 됨). 되돌리려면 이 PR 을 revert 하고 테이블·컬럼을 다시 만드는 마이그레이션.
+
 ## 2026-12-11 장면 영상도 Gemini(Omni 1.2 Flash)로
 
 - 결정: 설정의 영상 모델에 "Gemini Omni 1.2 Flash"(`gemini:gemini-omni-1.2-flash`, Interactions API, 720p 9:16)를 추가하고,
