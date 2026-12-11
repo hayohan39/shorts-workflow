@@ -15,6 +15,8 @@ import {
   GEMINI_IMAGE_USD,
   GEMINI_REFERENCE_MAX,
   generateGeminiImage,
+  generateGeminiVideo,
+  geminiVideoUsd,
   isGeminiModel,
   readGeminiKey,
 } from "@/pipeline/providers/gemini";
@@ -43,7 +45,8 @@ export interface CostEstimate {
 }
 
 export function sceneCost(kind: Scene["kind"], modelId: string | null): CostEstimate {
-  if (isGeminiModel(modelId)) return { credits: 0, usd: kind === "image" ? GEMINI_IMAGE_USD : 0 };
+  // 영상 장면은 5초로 만든다(대본 형식 RULES.sceneSeconds, 내레이션이 더 길면 합성이 느리게 재생해 맞춘다).
+  if (isGeminiModel(modelId)) return { credits: 0, usd: kind === "image" ? GEMINI_IMAGE_USD : geminiVideoUsd(5) };
   return { credits: SCENE_CREDITS[kind], usd: 0 };
 }
 
@@ -81,6 +84,7 @@ export interface RenderStepDeps {
   poll?: PollOptions;
   /** Gemini 모델을 쓸 때만 필요하다(없으면 GEMINI_API_KEY 를 읽는다). */
   geminiKey?: string;
+  geminiPoll?: { intervalMs: number; timeoutMs: number; sleep?: (ms: number) => Promise<void> };
 }
 
 export function defaultRenderDeps(): RenderStepDeps {
@@ -120,13 +124,24 @@ export async function generateToBlob(
   }
 }
 
-/** Gemini 이미지: 캐릭터 참고 이미지(image_urls)를 내려받아 같이 보내고, 받은 이미지를 바로 Blob 에 둔다. */
+/**
+ * Gemini: 영상은 Omni Flash 로 장면 길이(params.duration)만큼, 이미지는 캐릭터 참고 이미지(image_urls)를 내려받아 같이 보낸다.
+ * 받은 파일을 바로 Blob 에 둔다(크레딧 0, 예상 달러를 돌려준다).
+ */
 async function generateGeminiToBlob(
   deps: RenderStepDeps,
   input: { kind: Scene["kind"]; modelId: string; params: Record<string, unknown>; pathname: string },
 ) {
-  if (input.kind !== "image") throw new Error("Gemini 는 아직 이미지만 만듭니다. 설정에서 영상 모델을 바꾸세요.");
   const fetchImpl = deps.fetchImpl ?? fetch;
+  if (input.kind === "video") {
+    const seconds = Number(input.params.duration) || 5;
+    const video = await generateGeminiVideo(
+      { modelId: input.modelId, prompt: String(input.params.prompt ?? ""), seconds, aspectRatio: String(input.params.aspect_ratio ?? "9:16") },
+      { key: deps.geminiKey ?? readGeminiKey(), fetchImpl, poll: deps.geminiPoll },
+    );
+    const { url } = await deps.put(input.pathname, video.bytes, video.mimeType);
+    return { url, sourceUrl: "gemini", jobId: null, credits: 0, attempts: 1, costUsd: geminiVideoUsd(seconds) };
+  }
   const urls = Array.isArray(input.params.image_urls) ? (input.params.image_urls as string[]) : [];
   const references = await Promise.all(
     urls.slice(0, GEMINI_REFERENCE_MAX).map(async (url) => {
