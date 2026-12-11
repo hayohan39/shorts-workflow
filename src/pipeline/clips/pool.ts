@@ -8,12 +8,20 @@ import type { ClipCandidate, ClipSourceId, SourceAdapter } from "@/pipeline/clip
 // 편집형 채널의 소재 풀(새새 열매). Claude 없이 무료 소스만 쓴다.
 //   - 같은 소재(소스·ID)는 다시 넣지 않는다(채널 풀 전체 기준).
 //   - 검색어는 가장 오래 안 쓴 것부터 몇 개만, 같은 검색어는 다음 페이지를 가져온다(결과가 없으면 1쪽으로 돌아간다).
-//   - 아직 안 쓴 소재가 충분하면 그날은 모으지 않는다.
+//   - 추천 때: 아직 안 쓴 소재가 충분하면(POOL_TARGET) 모으지 않는다.
+//   - 매일 채우기(clips-daily, 켜져 있을 때): 소재가 충분해도 오래 안 쓴 검색어로 더 모아 새 종류가 꾸준히 들어오게 하고,
+//     안 쓴 소재가 POOL_MAX 를 넘으면 여러 번 보여 줬고 오래된 것부터 뺀다(스토리·에피소드에 들어간 것은 빼지 않는다).
+//   - 스토리 추천에는 검색어(새 종류)별로 묶어 덜 보여 준 것부터 보여 준다(availablePoolItems).
 //   - 새 채널이라 새 소재만: iNaturalist 는 조류(Aves) 관찰만, 다른 소스는 제목·태그에 검색어나 "bird" 가 들어간 것만.
 //   - 상업적 이용이 되는 라이선스만(isCommercialUse), 쓸 수 있는 크기·길이만(isSelectable).
 
 /** 안 쓴 소재가 이만큼 있으면 수집하지 않는다. */
 export const POOL_TARGET = 60;
+/** 매일 채우기로 커지는 풀의 상한(안 쓴 소재). */
+export const POOL_MAX = 200;
+/** 스토리 요청 하나에 보여 주는 검색어 수와 검색어마다 소재 수(같은 새로 장면 여러 개를 짤 수 있게 묶는다). */
+export const STORY_KEYWORDS = 8;
+export const STORY_ITEMS_PER_KEYWORD = 5;
 /** 한 번에 쓰는 검색어 수 */
 export const KEYWORDS_PER_RUN = 3;
 /** 검색어 하나·소스 하나에 요청할 결과 수 */
@@ -71,18 +79,62 @@ export async function poolStock(channel: string): Promise<number> {
 }
 
 /**
- * 스토리에 쓸 수 있는 풀 소재(최근에 모은 것부터): 에피소드에 쓰지 않았고, 아직 보지 않았거나 저장한 스토리에 들어 있지 않은 것.
+ * 스토리에 쓸 풀 소재: 에피소드에 쓰지 않았고, 아직 보지 않았거나 저장한 스토리에 들어 있지 않은 것.
+ * 검색어(새 종류)별로 묶어 덜 보여 준 검색어 STORY_KEYWORDS 개에서 STORY_ITEMS_PER_KEYWORD 개씩(덜 보여 준·새 것부터) 고르고,
+ * 모자라면 나머지에서 덜 보여 준 것부터 채운다. 매번 같은 최신 소재만 보이지 않게 한다.
  */
-export async function availablePoolItems(channel: string, limit = 40): Promise<StoredClip[]> {
+export async function availablePoolItems(channel: string, limit = STORY_KEYWORDS * STORY_ITEMS_PER_KEYWORD): Promise<StoredClip[]> {
   const rows = await query<{ id: number }>(
-    `select c.id from clip_candidates c join clip_collections k on k.id = c.collection_id
-      where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null
-        and not exists (
-          select 1 from ideas i where i.channel = $1 and i.status in ('new', 'saved') and c.id = any(i.clip_ids))
-      order by c.id desc limit $2`,
-    [channel, limit],
+    `with items as (
+        select c.id, c.keyword, c.pool_shown_count as shown
+          from clip_candidates c join clip_collections k on k.id = c.collection_id
+         where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null
+           and not exists (
+             select 1 from ideas i where i.channel = $1 and i.status in ('new', 'saved') and c.id = any(i.clip_ids))
+      ), groups as (
+        select keyword, row_number() over (order by avg(shown), max(id) desc) as g
+          from items group by keyword having count(*) >= 2
+         order by g limit $2
+      ), picked as (
+        select id, g, r from (
+          select i.id, g.g, row_number() over (partition by i.keyword order by i.shown, i.id desc) as r
+            from items i join groups g using (keyword)
+        ) grouped where r <= $3
+      )
+      select id from (
+        select id, 0 as pass, g, r, 0 as shown from picked
+        union all
+        select id, 1, 0, 0, shown from items where id not in (select id from picked)
+      ) all_items
+      order by pass, g, r, shown, id desc
+      limit $4`,
+    [channel, STORY_KEYWORDS, STORY_ITEMS_PER_KEYWORD, limit],
   );
   return getClips(rows.map((row) => row.id));
+}
+
+/** 스토리 요청에 보여 준 소재: 보여 준 횟수를 센다(다음엔 덜 보여 준 것부터). */
+export async function markPoolShown(ids: number[]): Promise<void> {
+  await query("update clip_candidates set pool_shown_count = pool_shown_count + 1 where id = any($1::int[])", [ids]);
+}
+
+/**
+ * 안 쓴 소재가 max 를 넘으면 넘는 만큼 뺀다: 여러 번 보여 줬고 오래된 것부터.
+ * 에피소드에 쓴 것·채택한 것·아직 남아 있는 스토리(새로·저장·폐기)에 들어 있는 것은 빼지 않는다. 뺀 개수를 돌려준다.
+ */
+export async function prunePool(channel: string, max = POOL_MAX): Promise<number> {
+  const rows = await query<{ id: number }>(
+    `delete from clip_candidates where id in (
+        select c.id from clip_candidates c join clip_collections k on k.id = c.collection_id
+         where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null and c.blob_url is null
+           and not exists (select 1 from ideas i where i.channel = $1 and i.status <> 'used' and c.id = any(i.clip_ids))
+           and not exists (select 1 from episode_clips e where e.clip_id = c.id)
+         order by c.pool_shown_count asc, c.id desc
+         offset $2)
+      returning id`,
+    [channel, max],
+  );
+  return rows.length;
 }
 
 /** 에피소드로 만든 스토리의 소재를 "사용됨" 으로 표시한다. */
@@ -105,6 +157,8 @@ export interface PoolResult {
   /** 안 쓴 소재가 충분해 건너뛰었는가 */
   skipped: boolean;
   added: number;
+  /** 매일 채우기에서 풀이 POOL_MAX 를 넘어 뺀 소재 수 */
+  pruned: number;
   stock: number;
   keywords: string[];
   errors: string[];
@@ -113,10 +167,10 @@ export interface PoolResult {
 /** 소재 풀 채우기 한 번. 소스 하나가 실패해도 나머지로 계속하고, 이유는 errors 에 남긴다. */
 export async function collectPool(
   channel: string,
-  deps: { adapters: SourceAdapter[]; fetchImpl?: typeof fetch; now?: () => number },
+  deps: { adapters: SourceAdapter[]; fetchImpl?: typeof fetch; now?: () => number; daily?: boolean },
 ): Promise<PoolResult> {
   const stock = await poolStock(channel);
-  if (stock >= POOL_TARGET) return { skipped: true, added: 0, stock, keywords: [], errors: [] };
+  if (!deps.daily && stock >= POOL_TARGET) return { skipped: true, added: 0, pruned: 0, stock, keywords: [], errors: [] };
 
   const due = await query<{ keyword: string; page: number }>(
     `select keyword, page from pool_keywords where channel = $1 order by last_used_at nulls first, keyword limit $2`,
@@ -180,7 +234,15 @@ export async function collectPool(
       for (const [index, clip] of added.entries()) await insertClip(client, collection.id, clip, index + 1, fetchedAt);
     });
   }
-  return { skipped: false, added: added.length, stock: stock + added.length, keywords: due.map((row) => row.keyword), errors };
+  const pruned = deps.daily ? await prunePool(channel) : 0;
+  return {
+    skipped: false,
+    added: added.length,
+    pruned,
+    stock: stock + added.length - pruned,
+    keywords: due.map((row) => row.keyword),
+    errors,
+  };
 }
 
 /**

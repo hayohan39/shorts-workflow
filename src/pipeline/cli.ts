@@ -6,7 +6,7 @@
 //   npm run pipeline -- fail probe "" <message>
 //   npm run pipeline -- run  clips|clips-adopt <collectionId>   영상 클립 수집 / 채택(다운로드·변환·Blob)
 //   npm run pipeline -- fail clips|clips-adopt <collectionId> <message>
-//   npm run pipeline -- run  clips-daily                       매일 자동 수집(켜져 있을 때만, 태그 하나)
+//   npm run pipeline -- run  clips-daily                       편집형 소재 풀 매일 채우기(켜져 있을 때만)
 //   npm run pipeline -- run  ideas <ideaRunId>                 채널 추천(기획안) 만들기
 //   npm run pipeline -- fail ideas <ideaRunId> <message>
 //   npm run pipeline -- run  ideas-daily                       매일 실행: 자동 추천이 켜져 있고 주기가 된 채널만
@@ -26,14 +26,14 @@ import { adoptClips } from "@/pipeline/clips/adopt";
 import { fillScenesFromPicks } from "@/pipeline/clips/picks";
 import { collectClips } from "@/pipeline/clips/collect";
 import { createAdapters } from "@/pipeline/clips/sources";
+import { collectPool } from "@/pipeline/clips/pool";
+import { channelLabel, listChannels } from "@/pipeline/channels";
 import { freshPixabayPhotoUrl } from "@/pipeline/clips/sources/pixabay";
 import {
-  createDailyCollection,
   failAdopt,
   failCollection,
   finishAdopt,
   isDailyEnabled,
-  pickDailyTag,
   startAdopt,
   startCollection,
 } from "@/pipeline/clips/store";
@@ -208,21 +208,30 @@ async function clips(command: string | undefined, step: "clips" | "clips-adopt",
   }
 }
 
-/** 매일 자동 수집: 켜져 있으면 최근 7일 안에 쓰지 않은 태그 하나로 수집한다. */
+/** 매일 소재 풀 채우기: 켜져 있으면 편집형 채널마다 오래 안 쓴 검색어로 새 소재를 더한다(무료 소스, Claude 없음). */
 async function clipsDaily(command: string | undefined): Promise<number> {
   if (command !== "run") throw new Error(USAGE);
-  const title = "### 영상 클립 매일 수집";
+  const title = "### 편집형 소재 풀 매일 채우기";
   if (!(await isDailyEnabled())) {
     await summary([title, "", "⏭️ 꺼져 있어 건너뜀 (클립 보관함 화면에서 켤 수 있습니다)"]);
     return 0;
   }
-  const tag = await pickDailyTag();
-  if (!tag) {
-    await summary([title, "", "⏭️ 쓸 수 있는 태그가 없습니다(켜진 태그가 없거나 모두 최근 7일 안에 썼습니다)."]);
-    return 0;
+  const lines = [title, ""];
+  let failed = false;
+  for (const channel of (await listChannels()).filter((item) => item.route === "clips")) {
+    try {
+      const result = await collectPool(channel.slug, { adapters: createAdapters(), daily: true });
+      lines.push(
+        `- ${channelLabel(channel)}: 새 소재 ${result.added}개 (${result.keywords.join(", ") || "검색어 없음"}) · 정리 ${result.pruned}개 · 안 쓴 소재 ${result.stock}개`,
+        ...result.errors.map((error) => `  - ⚠️ ${redact(error)}`),
+      );
+    } catch (error) {
+      failed = true;
+      lines.push(`- ${channelLabel(channel)}: ❌ ${redact(error instanceof Error ? error.message : String(error))}`);
+    }
   }
-  const collection = await createDailyCollection(tag);
-  return clips("run", "clips", String(collection.id), "");
+  await summary(lines);
+  return failed ? 1 : 0;
 }
 
 function ideaLines(result: IdeaRunResult): string[] {

@@ -254,4 +254,52 @@ describe.skipIf(!testDatabaseUrl)("소재 풀·스토리 (실제 DB)", () => {
     await query("update ideas set status = 'discarded' where status = 'new'");
     expect(await store.dueIdeaChannels()).toEqual(["saesae"]);
   });
+  it("매일 채우기는 소재가 충분해도 모으고 넘치면 정리하며, 스토리 추천에는 새 종류별로 덜 보여 준 것부터 보여 준다", async () => {
+    const pool = await import("@/pipeline/clips/pool");
+    const { query } = await import("@/lib/db");
+    // 다른 테스트의 소재와 섞이지 않게 편집형 채널을 하나 더 만든다.
+    await query(
+      "insert into channels (slug, name, route, youtube_token_secret) values ('pooltest', '풀 테스트', 'clips', 'YOUTUBE_REFRESH_TOKEN_POOLTEST')",
+    );
+    const keywords = Array.from({ length: 10 }, (_, i) => `pk${i}`);
+    await pool.setPoolKeywords("pooltest", keywords.join("\n"));
+    // 실제 소스처럼 소재마다 검색어를 남긴다.
+    const source = adapter((keyword, page) => Array.from({ length: 6 }, (_, i) => bird(`${keyword}-${page}-${i}`, { keyword })));
+
+    // 추천 때 수집은 60개가 넘으면 건너뛰지만, 매일 채우기는 그래도 오래 안 쓴 검색어 3개로 더 모은다.
+    for (let day = 0; day < 4; day++) await pool.collectPool("pooltest", { adapters: [source], daily: true });
+    expect(await pool.poolStock("pooltest")).toBe(72); // 하루 3개 검색어 × 6개, 나흘
+    expect(await pool.collectPool("pooltest", { adapters: [source] })).toMatchObject({ skipped: true });
+    const daily = await pool.collectPool("pooltest", { adapters: [source], daily: true });
+    expect(daily).toMatchObject({ skipped: false, added: 18, pruned: 0, stock: 90 });
+
+    // 스토리 추천: 검색어 8개 × 5개씩, 같은 검색어끼리 묶어서
+    const first = await pool.availablePoolItems("pooltest");
+    const perKeyword = (items: { keyword: string }[]) =>
+      items.reduce((map, item) => map.set(item.keyword, (map.get(item.keyword) ?? 0) + 1), new Map<string, number>());
+    expect(first).toHaveLength(40);
+    expect(perKeyword(first).size).toBe(pool.STORY_KEYWORDS);
+    expect(Math.max(...perKeyword(first).values())).toBe(pool.STORY_ITEMS_PER_KEYWORD);
+    // 보여 준 소재는 센다 → 다음엔 아직 안 보여 준 검색어부터
+    await pool.markPoolShown(first.map((item) => item.id));
+    const second = await pool.availablePoolItems("pooltest");
+    const shownKeywords = new Set(first.map((item) => item.keyword));
+    expect(shownKeywords.has(second[0].keyword)).toBe(false);
+    expect(second.slice(0, 10).every((item) => !first.some((seen) => seen.id === item.id))).toBe(true);
+
+    // 넘치면 여러 번 보여 줬고 오래된 것부터 뺀다(스토리에 들어 있는 것은 남긴다)
+    const kept = second[0].id;
+    await query(
+      "insert into ideas (channel, title, hook, outline, target_seconds, clip_ids) values ('pooltest', 't', '?', '-', 30, $1)",
+      [[kept]],
+    );
+    expect(await pool.prunePool("pooltest", 20)).toBe(69); // 90 - 스토리 1개 - 남길 20개
+    const left = await query<{ id: number; shown: number }>(
+      `select c.id, c.pool_shown_count as shown from clip_candidates c join clip_collections k on k.id = c.collection_id
+        where k.kind = 'pool' and k.channel = 'pooltest'`,
+    );
+    expect(left).toHaveLength(21);
+    expect(left.some((row) => row.id === kept)).toBe(true);
+    expect(left.every((row) => row.shown === 0)).toBe(true);
+  });
 });
