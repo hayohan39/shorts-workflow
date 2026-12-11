@@ -3,7 +3,8 @@ import { promisify } from "node:util";
 import type { Timeline } from "@/pipeline/compose/timeline";
 
 // ffmpeg 로 장면·내레이션·자막을 합쳐 1080×1920·30fps MP4 를 만든다.
-//   영상 장면: 화면을 꽉 채우게 자르고, 원본보다 길면 마지막 프레임을 늘린다(원본 소리는 쓰지 않는다).
+//   영상 장면: 화면을 꽉 채우게 자르고, 원본이 장면(내레이션)보다 짧으면 최대 MAX_SLOWDOWN 배까지 느리게 재생하고,
+//     그래도 모자라면 처음부터 다시 돈다(예전에는 마지막 프레임을 멈춰 늘려 영상이 끊겨 보였다). 원본 소리는 쓰지 않는다.
 //   이미지 장면: 2배로 키운 뒤 천천히 확대하면서 좌우로 조금씩 이동(장면마다 방향을 바꾼다).
 //   소리: 내레이션만(음악형은 음원 구간 + 앞뒤 페이드), 음량 정규화(-14 LUFS) 후 영상 길이에 맞춘다.
 //   자막: 같은 폴더의 subs.ass 를 입힌다(경로 이스케이프를 피하려고 ffmpeg 를 그 폴더에서 실행한다).
@@ -23,6 +24,17 @@ export interface ComposeInputs {
   output: string;
   /** 음악형: 음원의 이 시각(초)부터 영상 길이만큼 쓰고, 앞뒤를 짧게 페이드한다. */
   audioStart?: number;
+  /** 영상 장면의 원본 길이(초, 장면 번호 → 초). 모르면 느리게 하지 않고 반복만 한다. */
+  videoSeconds?: Map<number, number>;
+}
+
+/** 영상 장면을 늦출 수 있는 최대 배율(2 = 절반 속도). 이보다 느리면 어색해서, 넘는 만큼은 처음부터 다시 돈다. */
+export const MAX_SLOWDOWN = 2;
+
+/** 원본을 장면 길이에 맞추는 재생 배율(1 = 그대로, 2 = 절반 속도). 원본이 더 길면 1(앞부분만 쓴다). */
+export function slowdownFor(sourceSeconds: number | undefined, sceneSeconds: number): number {
+  if (!sourceSeconds || sourceSeconds <= 0 || sourceSeconds >= sceneSeconds) return 1;
+  return Math.min(sceneSeconds / sourceSeconds, MAX_SLOWDOWN);
 }
 
 /** 음악 구간 끝을 부드럽게 줄이는 길이(초). */
@@ -38,9 +50,11 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
     if (!file) throw new Error(`${scene.no}번 장면 파일이 없습니다.`);
     const d = scene.duration.toFixed(3);
     if (scene.kind === "video") {
-      args.push("-i", file);
+      const slow = slowdownFor(inputs.videoSeconds?.get(scene.no), scene.duration);
+      // 끝없이 반복 입력(-stream_loop -1)해 두고 장면 길이에서 자른다 → 늦춰도 모자라면 처음부터 다시 돈다.
+      args.push("-stream_loop", "-1", "-i", file);
       filters.push(
-        `[${index}:v]${fill},fps=${FPS},tpad=stop_mode=clone:stop_duration=${d},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p[v${index}]`,
+        `[${index}:v]${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ""}${fill},fps=${FPS},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p[v${index}]`,
       );
     } else {
       const frames = Math.max(1, Math.round(scene.duration * FPS));

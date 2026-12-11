@@ -64,6 +64,14 @@ export async function runComposeStep(
     ]);
 
     const voice = await probeMedia(path.join(dir, "narration.mp3"));
+    // 영상 장면의 원본 길이: 내레이션보다 짧으면 느리게 재생해 맞춘다(ffmpeg.ts 의 slowdownFor).
+    const videoSeconds = new Map(
+      await Promise.all(
+        planned
+          .filter((scene) => scene.kind === "video")
+          .map(async (scene) => [scene.no, (await probeMedia(path.join(dir, files.get(scene.no)!))).duration] as const),
+      ),
+    );
     const timeline = planTimeline(planned, voice.duration);
     // 쇼츠는 1분 미만. 내레이션 실제 길이로 정해지는 영상 길이가 넘으면 합성하지 않는다.
     if (timeline.total > MAX_VIDEO_SECONDS) {
@@ -76,7 +84,7 @@ export async function runComposeStep(
     await writeFile(path.join(dir, SUBTITLE_FILE), buildAss(timeline, channel?.videoNotice));
 
     await progress(`영상 합성 중 (${timeline.total.toFixed(1)}초 영상, 보통 1분 안팎)`);
-    await runFfmpeg(buildFfmpegArgs(timeline, { scenes: files, narration: "narration.mp3", output: "final.mp4" }), dir);
+    await runFfmpeg(buildFfmpegArgs(timeline, { scenes: files, narration: "narration.mp3", output: "final.mp4", videoSeconds }), dir);
     const info = await probeMedia(path.join(dir, "final.mp4"));
     const problems = checkOutput(info, timeline.total);
     if (problems.length) throw new Error(`합성 결과 검사 실패: ${problems.join(", ")}`);
