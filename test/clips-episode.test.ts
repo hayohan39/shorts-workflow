@@ -54,16 +54,17 @@ describe.skipIf(!testDatabaseUrl)("에피소드 연동: 채택한 클립으로 �
 
   it("이미지 장면을 클립(영상, 0크레딧)으로 채우면 장면 생성에서 빠지고, 빼면 다시 생성 대상이 된다", async () => {
     const { listAssets } = await import("@/pipeline/assets");
-    const { scenesDone, estimateSceneCredits } = await import("@/pipeline/steps/render");
+    const { scenesDone, estimateScenes } = await import("@/pipeline/steps/render");
     const { latestScript } = await import("@/pipeline/scripts");
     const { fillSceneWithClip, removeSceneClip } = await import("@/pipeline/clips/episode");
     const { episode, waves, notAdopted } = await setup();
     const script = (await latestScript(episode.id))!;
     const remaining = async () => {
       const done = scenesDone(await listAssets(episode.id), script.version);
-      return { done, credits: estimateSceneCredits(script.scenes.filter((scene) => !done.has(scene.no))) };
+      const models = { video: "kling", image: "seedream" };
+      return { done, credits: estimateScenes(script.scenes.filter((scene) => !done.has(scene.no)), models).credits };
     };
-    expect((await remaining()).credits).toBe(105 * 2 + 23 * 2);
+    expect((await remaining()).credits).toBe(525 * 2 + 30 * 2);
 
     await expect(fillSceneWithClip(episode, 2, notAdopted.id)).rejects.toThrow("채택한 클립만");
     await expect(fillSceneWithClip(episode, 9, waves.id)).rejects.toThrow("없는 장면");
@@ -73,10 +74,10 @@ describe.skipIf(!testDatabaseUrl)("에피소드 연동: 채택한 클립으로 �
 
     const filled = await remaining();
     expect(filled.done.get(2)?.id).toBe(asset.id);
-    expect(filled.credits).toBe(105 * 2 + 23); // 2번(이미지 23크레딧)은 건너뛴다
+    expect(filled.credits).toBe(525 * 2 + 30); // 2번(이미지 30크레딧)은 건너뛴다
 
     await removeSceneClip(episode, asset.id);
-    expect((await remaining()).credits).toBe(105 * 2 + 23 * 2);
+    expect((await remaining()).credits).toBe(525 * 2 + 30 * 2);
     await expect(removeSceneClip(episode, asset.id)).rejects.toThrow("이미 빠졌거나");
   });
 

@@ -121,6 +121,8 @@ jobs:
           GOOGLE_TTS_API_KEY: ${{ (inputs.step == 'voice' || inputs.step == 'voice-samples') && secrets.GOOGLE_TTS_API_KEY || '' }}
           # 소재 검색(clips, 편집형 채널의 ideas 소재 풀)과 채택(clips-adopt: Pixabay 사진 새 주소 받기)에만 넘긴다. 없으면 Pixabay 만 꺼진다.
           PIXABAY_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas' || inputs.step == 'clips-adopt') && secrets.PIXABAY_API_KEY || '' }}
+          # 장면·하박 이미지 생성(render)에만 넘긴다. 설정에서 Gemini 이미지 모델을 골랐을 때 쓴다(Google AI Studio 키, 선불).
+          GEMINI_API_KEY: ${{ inputs.step == 'render' && secrets.GEMINI_API_KEY || '' }}
           # 유튜브 업로드(upload)와 예약 시각 변경(reschedule)에만 넘긴다. 발급 방법: docs/youtube-setup.md
           # 리프레시 토큰은 채널마다 따로다(channels.youtube_token_secret). 업로드 단계가 에피소드 채널의 것만 읽는다.
           YOUTUBE_CLIENT_ID: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_CLIENT_ID || '' }}

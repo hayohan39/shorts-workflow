@@ -35,6 +35,11 @@ describe("채널 대표 캐릭터", () => {
       front,
     ]);
     expect(referenceUrls(["a", "b", "c", "d", "e"], true)).toEqual(["a", "b", "c", "d"]);
+    // Gemini 이미지 모델이면 편집 모델 없이 같은 모델이 참고 이미지(최대 3장)를 받는다
+    const many = { ...on, imageUrls: [front, side, front + "?3", side + "?4"] };
+    expect(
+      withCharacterModel(activeCharacter(many), { image: "gemini:gemini-3.1-flash-image", imageRef: null, imageRefMulti: false }),
+    ).toMatchObject({ modelId: "gemini:gemini-3.1-flash-image", imageUrls: [front, side, front + "?3"] });
   });
 
   it("업로드 경로는 채널 폴더, 주소는 우리 Blob 의 그 채널 폴더만", () => {

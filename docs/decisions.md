@@ -13,6 +13,18 @@
 - 영향: (새 환경변수, 비용, 되돌리는 법)
 ```
 
+## 2026-12-11 장면 이미지: Gemini(Nano Banana 2) 직접 호출 추가
+
+- 결정: 설정의 이미지 모델에 "Gemini Nano Banana 2"(`gemini:gemini-3.1-flash-image`, 9:16 2K)를 추가한다. 고르면 장면·하박 이미지와
+  캐릭터 참고 장면(참고 이미지 최대 3장)을 Google Gemini API(AI Studio 키, 선불)로 바로 만든다. ManyMotions 는 그대로 고를 수 있다.
+  영상(Gemini Omni 1.2 Flash, Interactions API)은 성공 응답 형식을 시험 생성으로 확인한 뒤 붙인다.
+- 이유: ManyMotions 실제 차감이 영상 5초 525크레딧(≈ $3.4), 이미지 30크레딧(≈ $0.19)으로 비싸다(Starter $29 = 4,500크레딧).
+  Gemini 이미지는 장당 약 $0.10(2K)이고, 2026-12-11 시험에서 라쿤씨 참고 이미지 3장으로 손이 3개였던 장면을 바르게 다시 만들었다.
+  Veo 3.1 은 Gemini API 에서 10/22 종료되어 이 키의 모델 목록에 없다.
+- 검토한 대안: fal.ai 직접(같은 Kling·Seedream, 약 1/7 가격 — 키·충전 필요), Veo 3.1(종료), ManyMotions 유지.
+- 영향: GitHub Secret `GEMINI_API_KEY`(render 단계에만). 비용은 AI Studio 선불 잔액에서 빠진다(자산 meta.costUsd 에 예상액 기록).
+  ManyMotions 예상 크레딧을 실제 차감액으로 고쳤다(영상 105 → 525, 이미지 23 → 30).
+
 ## 2026-12-10 매일 자동 수집 → 편집형 소재 풀 매일 채우기, 스토리 추천 소재 골고루
 
 - 결정: 태그 기반 "매일 자동 수집"(Claude Haiku 로 검색어를 만들어 보관함에 수집)을 없애고, 같은 매일 실행에서

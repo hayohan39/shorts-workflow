@@ -5,12 +5,12 @@ import { formatClock } from "@/lib/format";
 import type { LyricLine } from "@/pipeline/music/lyrics";
 import { canEditImages } from "@/pipeline/music/rules";
 import { sceneCount, type ImagePlan } from "@/pipeline/music/scenes";
-import { SCENE_CREDITS } from "@/pipeline/steps/render";
+import { costLabel, sceneCost } from "@/pipeline/steps/render";
 import { ClearPlanButton, ImagePlanForm, ReopenMusicButton, SceneImageUploader } from "./image-forms";
 import { RunStepButton } from "./run-step-button";
 
 // 하박 이미지 탭: 장면 구성(구간을 가사 줄 경계로 2~3 장면) · 장면별 이미지 · 프롬프트 고치기 · 직접 올리기.
-// 이미지 만들기(render)는 ManyMotions 크레딧을 쓴다. 버튼에 예상 크레딧을 적고, 누르는 것이 실행 확인이다.
+// 이미지 만들기(render)는 설정한 이미지 모델(ManyMotions 크레딧 또는 Gemini 달러)을 쓴다. 버튼에 예상 비용을 적고, 누르는 것이 실행 확인이다.
 
 export function MusicImagesPanel({
   episode,
@@ -20,6 +20,7 @@ export function MusicImagesPanel({
   segmentSeconds,
   canDispatch,
   dispatchReason,
+  imageModel,
 }: {
   episode: Episode;
   plan: ImagePlan | null;
@@ -29,16 +30,19 @@ export function MusicImagesPanel({
   segmentSeconds: number;
   canDispatch: boolean;
   dispatchReason: string | null;
+  /** 설정된 이미지 모델(예상 비용 안내용). */
+  imageModel: string | null;
 }) {
   if (episode.status === "queued") {
     return <p className="empty muted">가사 탭에서 가사를 확정하면 곡에 맞는 이미지를 만듭니다.</p>;
   }
   const editable = canEditImages(episode);
   const missing = plan ? plan.scenes.filter((scene) => !images.has(scene.no)).length : sceneCount(segmentSeconds);
-  const credits = missing * SCENE_CREDITS.image;
+  const one = sceneCost("image", imageModel);
+  const cost = costLabel({ credits: one.credits * missing, usd: one.usd * missing });
   const runLabel = plan
-    ? `남은 이미지 ${missing}장 만들기 (약 ${credits}크레딧)`
-    : `이미지 만들기 (${missing}장 · 약 ${credits}크레딧 + 프롬프트 Claude $0.01 미만)`;
+    ? `남은 이미지 ${missing}장 만들기 (${cost})`
+    : `이미지 만들기 (${missing}장 · ${cost} + 프롬프트 Claude $0.01 미만)`;
 
   return (
     <>

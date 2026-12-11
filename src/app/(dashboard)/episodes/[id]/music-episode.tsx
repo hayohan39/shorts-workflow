@@ -12,7 +12,7 @@ import { listAssets } from "@/pipeline/assets";
 import { canEditMusic, musicSegment } from "@/pipeline/music/rules";
 import { sceneCount, sceneImages } from "@/pipeline/music/scenes";
 import { getMusicTrack } from "@/pipeline/music/track";
-import { SCENE_CREDITS } from "@/pipeline/steps/render";
+import { costLabel, currentModels, sceneCost } from "@/pipeline/steps/render";
 import { musicUploadFields, musicUploadText } from "@/pipeline/music/upload";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
 import { isStage, ROUTE_ICONS, ROUTE_LABELS, ROUTE_STAGES, stageLabel, workflow, type Stage } from "@/pipeline/workflow";
@@ -57,7 +57,8 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
   const availability = dispatchAvailability();
   const retryStep = runnableStep(episode);
   const plan = track?.imagePlan ?? null;
-  const assets = await listAssets(episode.id);
+  const [assets, models] = await Promise.all([listAssets(episode.id), currentModels()]);
+  const imageCost = sceneCost("image", models.image);
   const images = plan ? sceneImages(assets, plan.version) : new Map();
   const finalVideo = assets.find((asset) => asset.kind === "final" && asset.url) ?? null;
   const scenesLeft = plan
@@ -215,9 +216,10 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
                     lyrics={track.lyrics}
                     aligned={Boolean(lines?.length)}
                     disabled={!editable}
-                    autoLabel={`자동 만들기 (가사 → 이미지 ${sceneCount(track.durationSeconds)}장 → 영상 · 약 ${(
-                      sceneCount(track.durationSeconds) * SCENE_CREDITS.image
-                    ).toLocaleString("ko-KR")}크레딧 + Claude $0.02 미만 · 10분 안팎)`}
+                    autoLabel={`자동 만들기 (가사 → 이미지 ${sceneCount(track.durationSeconds)}장 → 영상 · ${costLabel({
+                      credits: sceneCount(track.durationSeconds) * imageCost.credits,
+                      usd: sceneCount(track.durationSeconds) * imageCost.usd,
+                    })} + Claude $0.02 미만 · 10분 안팎)`}
                   />
                 ) : (
                   <pre className="raw prewrap">{track.lyrics}</pre>
@@ -240,6 +242,7 @@ export async function MusicEpisode({ episode, channel, tab: tabParam }: { episod
               segmentSeconds={segment.seconds}
               canDispatch={availability.ok}
               dispatchReason={availability.ok ? null : availability.reason}
+              imageModel={models.image}
             />
           ) : (
             <Empty>가사를 맞추고 확정하면 곡에 맞는 이미지를 만듭니다.</Empty>
