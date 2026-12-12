@@ -208,7 +208,7 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
     await changeCharacterImages("raccoon", "add", front);
     await changeCharacterImages("raccoon", "primary", front);
     expect((await getChannel("raccoon"))?.character.imageUrls).toEqual([front, side]);
-    await updateCharacter("raccoon", { name: "라쿤씨", description: "", enabled: true });
+    await updateCharacter("raccoon", { name: "라쿤씨", description: "", imageNotes: "발톱은 그리지 않는다.", enabled: true });
 
     const make = async (topic: string) => {
       const submission = validSubmission();
@@ -222,12 +222,17 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
     const { deps, submits } = fakeDeps(() => "ok");
     await runRenderStep(episode, { deps });
     const images = submits.filter((s) => s.type === "image");
-    expect(images.find((s) => s.prompt === validSubmission().scenes[1].prompt)?.references).toBe(2);
+    const withCharacter = images.find((s) => s.prompt.startsWith(validSubmission().scenes[1].prompt))!;
+    expect(withCharacter.references).toBe(2);
+    // 표현 지침은 캐릭터 장면 프롬프트에만 붙고, 저장하는 프롬프트(다시 만들기 기본값)는 대본 그대로
+    expect(withCharacter.prompt).toContain("Character drawing rules (must follow): 발톱은 그리지 않는다.");
+    expect(images.find((s) => s.prompt === validSubmission().scenes[3].prompt)).toBeDefined();
+    expect((await listAssets(episode.id)).find((a) => a.sceneNo === 2)?.meta.prompt).toBe(validSubmission().scenes[1].prompt);
     expect(images.find((s) => s.prompt === validSubmission().scenes[3].prompt)?.references).toBe(0);
     expect((await listAssets(episode.id)).find((a) => a.sceneNo === 2)?.meta).toMatchObject({ character: true });
 
     // 꺼 두면 캐릭터 장면 표시가 있어도 글로만
-    await updateCharacter("raccoon", { name: "라쿤씨", description: "", enabled: false });
+    await updateCharacter("raccoon", { name: "라쿤씨", description: "", imageNotes: "", enabled: false });
     const off = fakeDeps(() => "ok");
     await runRenderStep(await make("캐릭터 끔"), { deps: off.deps });
     expect(off.submits.filter((s) => s.type === "image").every((s) => s.references === 0)).toBe(true);

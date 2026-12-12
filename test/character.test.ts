@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { activeCharacter, characterUploadPath, isCharacterBlobUrl, parseCharacterUploadPath } from "@/pipeline/character";
+import {
+  activeCharacter,
+  characterPrompt,
+  characterUploadPath,
+  isCharacterBlobUrl,
+  parseCharacterUploadPath,
+} from "@/pipeline/character";
 import { characterLines } from "@/pipeline/script/prompt";
 import { toDraft } from "@/pipeline/script/schema";
 import { characterRefs } from "@/pipeline/steps/render";
@@ -8,7 +14,7 @@ import { validSubmission } from "./helpers/script";
 const BLOB = "https://abc123.public.blob.vercel-storage.com";
 const front = `${BLOB}/channels/raccoon/character-front.png`;
 const side = `${BLOB}/channels/raccoon/character-side.png`;
-const on = { imageUrls: [front, side], name: "라쿤씨", description: "안경 쓴 너구리", enabled: true };
+const on = { imageUrls: [front, side], name: "라쿤씨", description: "안경 쓴 너구리", imageNotes: "", enabled: true };
 
 describe("채널 대표 캐릭터", () => {
   it("켜져 있고 참고 이미지가 있을 때만 장면 생성에 쓴다(아니면 기존대로)", () => {
@@ -21,6 +27,13 @@ describe("채널 대표 캐릭터", () => {
     expect(characterRefs(activeCharacter(many))?.imageUrls).toEqual([front, side, front + "?3"]);
     expect(characterRefs(activeCharacter(on))?.imageUrls).toEqual([front, side]);
     expect(characterRefs(null)).toBeNull();
+  });
+
+  it("표현 지침이 있으면 캐릭터 장면 이미지 프롬프트 끝에 붙인다", () => {
+    expect(characterPrompt("raccoon waving", { imageNotes: " 발톱은 그리지 않는다. " })).toBe(
+      "raccoon waving\n\nCharacter drawing rules (must follow): 발톱은 그리지 않는다.",
+    );
+    expect(characterPrompt("raccoon waving", { imageNotes: "  " })).toBe("raccoon waving");
   });
 
   it("업로드 경로는 채널 폴더, 주소는 우리 Blob 의 그 채널 폴더만", () => {

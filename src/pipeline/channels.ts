@@ -3,6 +3,7 @@ import {
   CHARACTER_DESCRIPTION_MAX,
   CHARACTER_IMAGES_MAX,
   CHARACTER_NAME_MAX,
+  CHARACTER_NOTES_MAX,
   isCharacterBlobUrl,
   type ChannelCharacter,
 } from "@/pipeline/character";
@@ -49,11 +50,12 @@ interface ChannelRow {
   character_image_urls: string[];
   character_name: string;
   character_description: string;
+  character_image_notes: string;
   character_enabled: boolean;
 }
 
 const COLUMNS = `slug, name, emoji, route, default_seconds, ideas_auto, ideas_every_days, youtube_channel_id, youtube_token_secret,
-  description_footer, video_notice, character_image_urls, character_name, character_description, character_enabled`;
+  description_footer, video_notice, character_image_urls, character_name, character_description, character_image_notes, character_enabled`;
 
 export const CHANNEL_NAME_MAX = 40;
 export const DESCRIPTION_FOOTER_MAX = 300;
@@ -77,6 +79,7 @@ function toChannel(row: ChannelRow): Channel {
       imageUrls: row.character_image_urls,
       name: row.character_name,
       description: row.character_description,
+      imageNotes: row.character_image_notes,
       enabled: row.character_enabled,
     },
   };
@@ -153,18 +156,23 @@ export async function updateIdeaSettings(slug: string, input: { auto: boolean; e
 /** 대표 캐릭터의 이름·설명·사용 여부. 이미지 없이 켜도 되지만 장면 생성에는 이미지가 있을 때만 쓴다. */
 export async function updateCharacter(
   slug: string,
-  input: { name: string; description: string; enabled: boolean },
+  input: { name: string; description: string; imageNotes: string; enabled: boolean },
 ): Promise<Channel> {
   const name = input.name.trim();
   const description = input.description.trim();
+  const imageNotes = input.imageNotes.trim();
   if (name.length > CHARACTER_NAME_MAX) throw new RangeError(`캐릭터 이름은 ${CHARACTER_NAME_MAX}자 이내로 입력하세요.`);
   if (description.length > CHARACTER_DESCRIPTION_MAX) {
     throw new RangeError(`캐릭터 설명은 ${CHARACTER_DESCRIPTION_MAX}자 이내로 입력하세요.`);
   }
+  if (imageNotes.length > CHARACTER_NOTES_MAX) {
+    throw new RangeError(`캐릭터 표현 지침은 ${CHARACTER_NOTES_MAX}자 이내로 입력하세요.`);
+  }
   const [row] = await query<ChannelRow>(
-    `update channels set character_name = $2, character_description = $3, character_enabled = $4, updated_at = now()
+    `update channels set character_name = $2, character_description = $3, character_enabled = $4,
+        character_image_notes = $5, updated_at = now()
       where slug = $1 returning ${COLUMNS}`,
-    [slug, name, description, input.enabled],
+    [slug, name, description, input.enabled, imageNotes],
   );
   if (!row) throw new RangeError("채널을 찾을 수 없습니다.");
   return toChannel(row);

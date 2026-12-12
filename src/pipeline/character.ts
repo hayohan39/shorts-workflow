@@ -4,6 +4,7 @@
 
 export const CHARACTER_NAME_MAX = 40;
 export const CHARACTER_DESCRIPTION_MAX = 300;
+export const CHARACTER_NOTES_MAX = 300;
 export const CHARACTER_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const CHARACTER_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 /** 참고 이미지 최대 장수. 첫 장이 대표. */
@@ -15,8 +16,16 @@ export interface ChannelCharacter {
   name: string;
   /** 생김새·성격 설명(프롬프트에 같이 넣는다) */
   description: string;
+  /** 그릴 때 지킬 표현 지침(예: 발톱·미세한 털 결은 그리지 않기). 캐릭터 장면 이미지 프롬프트 끝에 붙는다. 없으면 빈 문자열 */
+  imageNotes: string;
   /** 장면 생성에 쓸지 */
   enabled: boolean;
+}
+
+/** 캐릭터 장면의 이미지 프롬프트: 표현 지침이 있으면 끝에 붙인다(이미지 모델이 꼭 지키게). */
+export function characterPrompt(prompt: string, character: Pick<ChannelCharacter, "imageNotes">): string {
+  const notes = character.imageNotes.trim();
+  return notes ? `${prompt}\n\nCharacter drawing rules (must follow): ${notes}` : prompt;
 }
 
 /** 장면 생성에 실제로 쓸 캐릭터: 켜져 있고 이미지가 한 장 이상 있을 때만. */

@@ -5,6 +5,7 @@ import { upload } from "@vercel/blob/client";
 import { useActionState, useState, useTransition, type ChangeEvent } from "react";
 import {
   CHARACTER_DESCRIPTION_MAX,
+  CHARACTER_NOTES_MAX,
   CHARACTER_IMAGE_MAX_BYTES,
   CHARACTER_IMAGE_TYPES,
   CHARACTER_IMAGES_MAX,
@@ -117,7 +118,7 @@ export function CharacterForm({ slug, character, usage }: { slug: string; charac
         <small className="muted">
           {full
             ? `${CHARACTER_IMAGES_MAX}장까지입니다. 하나를 지운 뒤 올리세요.`
-            : "여러 장을 한 번에 골라도 됩니다. 정면·옆모습·전신처럼 여러 각도를 올리면 생김새를 더 잘 맞춥니다. 첫 장이 대표이고, 한 장만 받는 모델에는 대표만 보냅니다(jpg·png·webp, 한 장 10MB 까지)."}
+            : "여러 장을 한 번에 골라도 됩니다. 정면·옆모습·전신처럼 여러 각도를 올리면 생김새를 더 잘 맞춥니다. 첫 장이 대표이고, 이미지를 만들 때 앞의 3장까지 함께 보냅니다(jpg·png·webp, 한 장 10MB 까지)."}
         </small>
       </label>
       {progress ? <p className="small">{progress}…</p> : null}
@@ -141,6 +142,17 @@ export function CharacterForm({ slug, character, usage }: { slug: string; charac
           <small className="muted">
             Claude 가 어느 장면에 캐릭터를 넣을지 정할 때 참고합니다. 생김새는 참고 이미지로 맞춥니다.
           </small>
+        </label>
+        <label className="field">
+          <span>표현 지침 (선택)</span>
+          <textarea
+            name="imageNotes"
+            rows={3}
+            maxLength={CHARACTER_NOTES_MAX}
+            defaultValue={character.imageNotes}
+            placeholder="예: 발톱은 그리지 않는다. 털은 매끈하고 부드럽게, 털 한 올 한 올 같은 미세한 표현은 하지 않는다."
+          />
+          <small className="muted">캐릭터가 나오는 장면 이미지를 만들 때 프롬프트 끝에 그대로 붙여 꼭 지키게 합니다.</small>
         </label>
         <label className="choice small">
           <input type="checkbox" name="enabled" defaultChecked={character.enabled} />
