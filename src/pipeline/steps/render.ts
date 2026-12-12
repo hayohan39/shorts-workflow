@@ -1,5 +1,5 @@
 import type { Episode } from "@/pipeline/episodes";
-import { activeCharacter } from "@/pipeline/character";
+import { activeCharacter, characterPrompt } from "@/pipeline/character";
 import { getChannel } from "@/pipeline/channels";
 import { listAssets, saveAsset, type Asset } from "@/pipeline/assets";
 import { createBlobPut, readBlobToken, type BlobPut } from "@/pipeline/providers/blob";
@@ -169,7 +169,9 @@ export async function runRenderStep(
     const params =
       scene.kind === "video"
         ? { prompt: scene.prompt, duration: scene.seconds, aspect_ratio: "9:16" }
-        : { prompt: scene.prompt, aspect_ratio: "9:16", ...(withRef ? { image_urls: character.imageUrls } : {}) };
+        : withRef
+          ? { prompt: characterPrompt(scene.prompt, character), aspect_ratio: "9:16", image_urls: character.imageUrls }
+          : { prompt: scene.prompt, aspect_ratio: "9:16" };
     const made = await generateToBlob(deps, {
       kind: scene.kind,
       modelId,

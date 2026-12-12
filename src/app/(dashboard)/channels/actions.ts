@@ -40,13 +40,14 @@ export async function updateChannelAction(_prev: ChannelSettingsState, formData:
 
 // ── 추천(기획안) ─────────────────────────────────────────
 
-/** 채널 대표 캐릭터의 이름·설명·사용 여부. */
+/** 채널 대표 캐릭터의 이름·설명·표현 지침·사용 여부. */
 export async function updateCharacterAction(_prev: ChannelSettingsState, formData: FormData): Promise<ChannelSettingsState> {
   await requireSession();
   try {
     await updateCharacter(String(formData.get("slug") ?? ""), {
       name: String(formData.get("name") ?? ""),
       description: String(formData.get("description") ?? ""),
+      imageNotes: String(formData.get("imageNotes") ?? ""),
       enabled: formData.get("enabled") === "on",
     });
   } catch (error) {
