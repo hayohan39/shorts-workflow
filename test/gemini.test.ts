@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { generateGeminiImage, generateGeminiVideo, isGeminiModel, readGeminiKey } from "@/pipeline/providers/gemini";
-import { estimateScenesUsd, generateToBlob, sceneModels, sceneUsd, usdLabel, type RenderStepDeps } from "@/pipeline/steps/render";
+import {
+  estimateScenesUsd,
+  generateToBlob,
+  sceneModels,
+  sceneUsd,
+  usdLabel,
+  videoSceneSeconds,
+  type RenderStepDeps,
+} from "@/pipeline/steps/render";
 
 const IMAGE = "gemini:gemini-3.1-flash-image";
 const VIDEO = "gemini:gemini-omni-1.2-flash";
@@ -179,10 +187,37 @@ describe("Gemini 이미지", () => {
     expect(seen).toEqual(["15s", "3s"]);
   });
 
+  it("영상 길이는 그 장면 내레이션이 읽히는 길이(합성 타임라인과 같은 나눔)에 맞춰 올림, 3~15초", () => {
+    const scenes = [
+      { no: 1, kind: "video" as const, narration: "가".repeat(30) },
+      { no: 2, kind: "image" as const, narration: "가".repeat(10) },
+      { no: 3, kind: "video" as const, narration: "가".repeat(60) },
+    ];
+    // 실제 내레이션 20초를 글자 수 비율(30:10:60)로: 6초 · 2초 · 12초(+마지막 여유 0.4초 → 13초)
+    expect([...videoSceneSeconds(scenes, 20)]).toEqual([
+      [1, 6],
+      [2, 3],
+      [3, 13],
+    ]);
+    // 내레이션이 아직 없으면 4.4자/초로 어림: 30자 6.8초 → 7초
+    expect(videoSceneSeconds(scenes, null).get(1)).toBe(7);
+    // 아주 길면 15초까지
+    expect(videoSceneSeconds(scenes, 60).get(3)).toBe(15);
+  });
+
   it("예상 비용(달러)과 모델: 설정이 Gemini 모델이 아니면(예전 ManyMotions 값) 기본 Gemini 모델", () => {
     expect(sceneUsd("image")).toBe(0.1);
     expect(sceneUsd("video")).toBeCloseTo(0.35); // 5초 × $0.07
-    expect(usdLabel(estimateScenesUsd([{ kind: "video" }, { kind: "image" }]))).toBe("약 $0.45");
+    // 영상은 내레이션 글자 수로 어림한 길이(22자 ÷ 4.4자/초 = 5초)만큼
+    expect(
+      usdLabel(
+        estimateScenesUsd([
+          { kind: "video", narration: "가".repeat(22) },
+          { kind: "image", narration: "" },
+        ]),
+      ),
+    ).toBe("약 $0.45");
+    expect(usdLabel(estimateScenesUsd([{ kind: "video", narration: "가".repeat(40) }]))).toBe("약 $0.70"); // 9.1초 → 10초
     expect(usdLabel(0.1)).toBe("약 $0.10");
     expect(sceneModels({ videoModel: "kling", imageModel: null })).toEqual({ video: VIDEO, image: IMAGE });
     expect(sceneModels({ videoModel: VIDEO, imageModel: IMAGE })).toEqual({ video: VIDEO, image: IMAGE });

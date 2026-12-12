@@ -9,6 +9,8 @@ interface Submit {
   model: string;
   prompt: string;
   references: number;
+  /** 영상 요청 길이(예: "7s") */
+  duration?: string;
 }
 
 describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob)", () => {
@@ -59,7 +61,13 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
         });
       }
       if (url.endsWith("/interactions")) {
-        submits.push({ type: "video", model: body.model, prompt: body.input, references: 0 });
+        submits.push({
+          type: "video",
+          model: body.model,
+          prompt: body.input,
+          references: 0,
+          duration: body.response_format.duration,
+        });
         if (behave(body.input) === "fail") return json({ id: "i", status: "failed" });
         return json({
           id: "i",
@@ -117,6 +125,36 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
     const again = fakeDeps(() => "ok");
     expect(await runRenderStep(episode, { deps: again.deps })).toEqual({ created: 0, costUsd: 0 });
     expect(again.submits).toHaveLength(0);
+  });
+
+  it("영상은 내레이션 실제 길이에 맞춰 장면마다 길이를 정해 요청한다(내레이션이 없으면 글자 수로 어림)", async () => {
+    const { runRenderStep, videoSceneSeconds } = await import("@/pipeline/steps/render");
+    const { saveAsset } = await import("@/pipeline/assets");
+    const episode = await approvedEpisode("영상 길이");
+    await saveAsset({
+      episodeId: episode.id,
+      kind: "voice",
+      model: "chirp3-hd",
+      credits: 0,
+      url: "https://blob.example/n.mp3",
+      meta: {},
+    });
+    const { deps, submits } = fakeDeps(() => "ok");
+    const read: string[] = [];
+    deps.narrationSeconds = async (url) => {
+      read.push(url);
+      return 40;
+    };
+    await runRenderStep(episode, { deps });
+    expect(read).toEqual(["https://blob.example/n.mp3"]);
+    const expected = videoSceneSeconds(validSubmission().scenes, 40);
+    const videos = validSubmission().scenes.filter((scene) => scene.kind === "video");
+    expect(
+      submits
+        .filter((s) => s.type === "video")
+        .map((s) => s.duration)
+        .sort(),
+    ).toEqual(videos.map((scene) => `${expected.get(scene.no)}s`).sort());
   });
 
   it("장면 하나 다시 만들기: 그 장면만 고친 프롬프트로, 예전 생성물은 비용 합계에 남고, 합성 뒤에도 장면 생성을 허용한다", async () => {
