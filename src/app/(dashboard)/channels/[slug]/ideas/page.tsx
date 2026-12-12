@@ -101,9 +101,9 @@ function IdeaCard({
             <strong>🎵 Suno 프롬프트</strong>
             {idea.musicStyle ? <span className="muted"> · 느낌 {idea.musicStyle}</span> : null}
           </p>
-          <p className="small">{sunoPrompt(idea.outline)}</p>
+          <p className="small">{sunoPrompt(idea.outline, idea.hook)}</p>
           <div className="row">
-            <CopyButton text={sunoPrompt(idea.outline)} label="프롬프트 복사" />
+            <CopyButton text={sunoPrompt(idea.outline, idea.hook)} label="프롬프트 복사" />
           </div>
         </div>
       ) : (

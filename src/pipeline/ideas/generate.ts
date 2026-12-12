@@ -36,9 +36,11 @@ export const MUSIC_IDEAS_SYSTEM_PROMPT = `당신은 한국어 유튜브 쇼츠 �
 - 재치를 하나 넣는다: 소소한 반전, 공감 가는 순간(주문이 꼬임, 마지막에 하나 더 추가, 질문이 꼬리를 무는 것 등).
 - 웹 검색은 요즘 유행하는 메뉴·밈을 확인할 때만 짧게 쓴다.
 - title: 쇼츠 제목, 40자 이내. 상황이 바로 보이고 피식 웃기게.
-- hook: 한 줄 아이디어(이 노래의 재치 포인트). 짧게.
-- outline: Suno 노래 설명 칸에 그대로 붙여 넣을 프롬프트 1~2문장, 공백 포함 ${SUNO_PROMPT_MAX}자 이내. 명확한 상황(누가 어디서 무엇을), 주문이면 정확한 메뉴·개수·옵션, 그 밖에는 정확한 상황(인원·날짜·요청 사항 등), 대략의 느낌(예: chill 한 한국어 랩)만 담는다. 줄거리·장면 순서·가사는 쓰지 않는다.
-  예: "카페 키오스크 앞에서 아이스 아메리카노 그란데 얼음 반·샷 추가와 초코쿠키 하나를 주문하는 chill 한 한국어 랩. 뒷줄 눈치 보다 주문이 자꾸 바뀐다."
+- hook: 이 노래의 재치 포인트 한 문장(반전·공감 순간). Suno 프롬프트 끝에 "재치 포인트: …" 로 그대로 붙으니, Suno 가 노래에 살릴 수 있게 구체적으로 쓴다.
+- outline: Suno 노래 설명 칸에 붙여 넣을 프롬프트 1~2문장. 명확한 상황(누가 어디서 무엇을), 주문이면 정확한 메뉴·개수·옵션, 그 밖에는 정확한 상황(인원·날짜·요청 사항 등), 대략의 느낌(예: chill 한 한국어 랩)만 담는다. 재치 포인트는 hook 에 쓰고 outline 에서 되풀이하지 않는다. 줄거리·장면 순서·가사는 쓰지 않는다.
+  outline 과 hook 을 붙인 글(사이에 "재치 포인트: ")이 공백 포함 ${SUNO_PROMPT_MAX}자 이내여야 한다.
+  예: outline "카페 키오스크 앞에서 아이스 아메리카노 그란데 얼음 반·샷 추가와 초코쿠키 하나를 주문하는 chill 한 한국어 랩."
+      hook "뒷줄 눈치를 보다가 결제 직전에 주문이 자꾸 바뀐다."
 - style: 대략의 장르·분위기 2~4단어(영어, 예: "chill lo-fi hip hop"). 템포·악기·보컬까지 정하지 않는다. 실존 가수·곡 이름은 넣지 않는다.
 - target_seconds: 쇼츠에 쓸 노래 길이(초). 영상은 절대 1분을 넘지 않는다.
 - reason: 왜 재밌는지 한 문장.
@@ -148,9 +150,11 @@ export function checkIdeas(submission: Submission, categories: string[], music =
     if (!idea.title.trim() || !idea.hook.trim() || !idea.outline.some((line) => line.trim())) {
       problems.push(`${index + 1}번째 기획안에 제목·훅·목차 중 빈 것이 있다.`);
     }
-    const prompt = sunoPrompt(idea.outline.join("\n"));
+    const prompt = sunoPrompt(idea.outline.join("\n"), idea.hook);
     if (music && prompt.length > SUNO_PROMPT_MAX) {
-      problems.push(`${index + 1}번째 outline(Suno 프롬프트)이 ${prompt.length}자다. ${SUNO_PROMPT_MAX}자 이내로 줄인다.`);
+      problems.push(
+        `${index + 1}번째 Suno 프롬프트(outline + 재치 포인트 hook)가 ${prompt.length}자다. ${SUNO_PROMPT_MAX}자 이내로 줄인다.`,
+      );
     }
   });
   return problems;
