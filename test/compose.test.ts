@@ -87,7 +87,11 @@ describe("ffmpeg 인자", () => {
     // 정수 픽셀로 반올림해 떨리던 zoompan 대신 소수점 좌표를 보간하는 perspective, 영상은 프레임을 섞어 30fps
     expect(joined).not.toContain("zoompan");
     expect(joined).toContain("perspective=");
-    expect(joined).toContain("[0:v]framerate=fps=30,scale=");
+    expect(joined).toContain("[0:v]framerate=fps=30,split[a0][b0]");
+    // 가로가 긴 소재는 가운데 정사각형 + 흐린 배경(9:16 소재는 그대로 꽉 참)
+    expect(joined).toContain("[b0]crop='min(iw,ih)':ih,scale=1080:1920:force_original_aspect_ratio=decrease");
+    expect(joined).toContain("boxblur=");
+    expect(joined).toContain("[bg1][fg1]overlay=(W-w)/2:(H-h)/2,perspective=");
     expect(joined).toContain("concat=n=4:v=1:a=0");
     expect(joined).toContain("ass=subs.ass");
     expect(joined).toContain("[4:a]loudnorm=I=-14");
@@ -111,8 +115,8 @@ describe("ffmpeg 인자", () => {
         [3, 99],
       ]),
     }).join(" ");
-    expect(joined).toContain("[0:v]setpts=1.500*PTS,framerate=fps=30,scale=");
-    expect(joined).toContain("[2:v]framerate=fps=30,scale="); // 3번은 원본이 길어 그대로
+    expect(joined).toContain("[0:v]setpts=1.500*PTS,framerate=fps=30,split[");
+    expect(joined).toContain("[2:v]framerate=fps=30,split["); // 3번은 원본이 길어 그대로
   });
 
   it("이미지 확대·이동은 매 프레임 소수점 좌표로 계산한다(정수 반올림 떨림 없음), 방향은 장면마다 번갈아", () => {
