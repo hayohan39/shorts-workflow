@@ -5,7 +5,10 @@ import type { Timeline } from "@/pipeline/compose/timeline";
 // ffmpeg 로 장면·내레이션·자막을 합쳐 1080×1920·30fps MP4 를 만든다.
 //   영상 장면: 화면을 꽉 채우게 자르고, 원본이 장면(내레이션)보다 짧으면 최대 MAX_SLOWDOWN 배까지 느리게 재생하고,
 //     그래도 모자라면 처음부터 다시 돈다(예전에는 마지막 프레임을 멈춰 늘려 영상이 끊겨 보였다). 원본 소리는 쓰지 않는다.
-//   이미지 장면: 2배로 키운 뒤 천천히 확대하면서 좌우로 조금씩 이동(장면마다 방향을 바꾼다).
+//     원본(24fps)을 늦추면 12~16fps 가 되는데, 그대로 30fps 로 맞추면 같은 프레임이 2~3장씩 불규칙하게 반복돼
+//     화면이 덜덜 떨린다(2026-12-12 #16 실측: 평균 5px 이동이 0px·10px 로 번갈아 튐). 앞뒤 프레임을 섞어 30fps 로 채운다.
+//   이미지 장면: 천천히 확대하면서 좌우로 조금씩 이동(장면마다 방향을 바꾼다). zoompan 은 자르는 위치·크기를 정수 픽셀로
+//     반올림해 프레임마다 0.5~1px 씩 흔들렸다(움직임 자체는 프레임당 0.3px). perspective 로 소수점 좌표를 보간해 부드럽게 옮긴다.
 //   소리: 내레이션만(음악형은 음원 구간 + 앞뒤 페이드), 음량 정규화(-14 LUFS) 후 영상 길이에 맞춘다.
 //   자막: 같은 폴더의 subs.ass 를 입힌다(경로 이스케이프를 피하려고 ffmpeg 를 그 폴더에서 실행한다).
 
@@ -42,6 +45,28 @@ export const MUSIC_FADE_OUT = 1.5;
 
 const fill = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},setsar=1`;
 
+/** 이미지 장면이 끝날 때까지 확대하는 비율(1.12 = 12%). */
+export const KEN_BURNS_ZOOM = 0.12;
+
+/**
+ * 이미지 장면의 천천히 확대 + 좌우 이동. 매 프레임 보여 줄 영역(확대만큼 작은 사각형)의 네 꼭짓점을 소수점 좌표로 주면
+ * perspective 가 그 영역을 화면 크기로 보간한다(정수 픽셀로 반올림하지 않아 떨리지 않는다). on = 출력 프레임 번호.
+ * leftToRight: 짝수 번째 장면은 왼쪽→오른쪽, 홀수 번째는 오른쪽→왼쪽.
+ */
+export function kenBurns(seconds: number, leftToRight: boolean): string {
+  const frames = Math.max(1, Math.round(seconds * FPS));
+  const progress = leftToRight ? `on/${frames}` : `(1-on/${frames})`;
+  const zoom = `(1+${KEN_BURNS_ZOOM}*on/${frames})`;
+  const w = `(W/${zoom})`;
+  const h = `(H/${zoom})`;
+  const x = `((W-${w})*${progress})`;
+  const y = `((H-${h})/2)`;
+  return (
+    `perspective=x0='${x}':y0='${y}':x1='${x}+${w}':y1='${y}':x2='${x}':y2='${y}+${h}':x3='${x}+${w}':y3='${y}+${h}'` +
+    `:interpolation=cubic:eval=frame`
+  );
+}
+
 export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): string[] {
   const args = ["-y", "-hide_banner", "-loglevel", "error"];
   const filters: string[] = [];
@@ -53,18 +78,14 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
       const slow = slowdownFor(inputs.videoSeconds?.get(scene.no), scene.duration);
       // 끝없이 반복 입력(-stream_loop -1)해 두고 장면 길이에서 자른다 → 늦춰도 모자라면 처음부터 다시 돈다.
       args.push("-stream_loop", "-1", "-i", file);
+      // framerate: 원본 해상도에서 앞뒤 프레임을 섞어 30fps 로(장면이 바뀌는 반복 지점은 섞지 않는다). 늦추지 않아도 24→30fps 떨림을 없앤다.
       filters.push(
-        `[${index}:v]${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ""}${fill},fps=${FPS},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p[v${index}]`,
+        `[${index}:v]${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ""}framerate=fps=${FPS},${fill},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p[v${index}]`,
       );
     } else {
-      const frames = Math.max(1, Math.round(scene.duration * FPS));
-      // 짝수 번째 이미지는 왼쪽→오른쪽, 홀수 번째는 오른쪽→왼쪽으로 이동.
-      const x = index % 2 === 0 ? `(iw-iw/zoom)*on/${frames}` : `(iw-iw/zoom)*(1-on/${frames})`;
       args.push("-loop", "1", "-framerate", String(FPS), "-t", d, "-i", file);
       filters.push(
-        `[${index}:v]scale=${WIDTH * 2}:${HEIGHT * 2}:force_original_aspect_ratio=increase,crop=${WIDTH * 2}:${HEIGHT * 2},` +
-          `zoompan=z='1+0.12*on/${frames}':x='${x}':y='ih/2-(ih/zoom/2)':d=1:s=${WIDTH}x${HEIGHT}:fps=${FPS},` +
-          `trim=duration=${d},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[v${index}]`,
+        `[${index}:v]${fill},${kenBurns(scene.duration, index % 2 === 0)},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p[v${index}]`,
       );
     }
   });

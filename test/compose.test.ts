@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assTime, buildAss, buildCues, highlightNumbers, splitLines } from "@/pipeline/compose/ass";
-import { buildFfmpegArgs, checkOutput, MAX_SLOWDOWN, slowdownFor } from "@/pipeline/compose/ffmpeg";
+import { buildFfmpegArgs, checkOutput, KEN_BURNS_ZOOM, kenBurns, MAX_SLOWDOWN, slowdownFor } from "@/pipeline/compose/ffmpeg";
 import { MIN_SCENE_SECONDS, planTimeline, TAIL_SECONDS } from "@/pipeline/compose/timeline";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 import { validSubmission } from "./helpers/script";
@@ -84,7 +84,10 @@ describe("ffmpeg 인자", () => {
     expect(joined).toContain("-stream_loop -1 -i a.mp4");
     expect(joined).not.toContain("tpad"); // 마지막 프레임을 멈춰 늘리지 않는다
     expect(joined).not.toContain("setpts=2"); // 원본 길이를 모르면 느리게 하지 않는다
-    expect(joined).toContain("zoompan=");
+    // 정수 픽셀로 반올림해 떨리던 zoompan 대신 소수점 좌표를 보간하는 perspective, 영상은 프레임을 섞어 30fps
+    expect(joined).not.toContain("zoompan");
+    expect(joined).toContain("perspective=");
+    expect(joined).toContain("[0:v]framerate=fps=30,scale=");
     expect(joined).toContain("concat=n=4:v=1:a=0");
     expect(joined).toContain("ass=subs.ass");
     expect(joined).toContain("[4:a]loudnorm=I=-14");
@@ -108,8 +111,17 @@ describe("ffmpeg 인자", () => {
         [3, 99],
       ]),
     }).join(" ");
-    expect(joined).toContain("[0:v]setpts=1.500*PTS,scale=");
-    expect(joined).toContain("[2:v]scale="); // 3번은 원본이 길어 그대로
+    expect(joined).toContain("[0:v]setpts=1.500*PTS,framerate=fps=30,scale=");
+    expect(joined).toContain("[2:v]framerate=fps=30,scale="); // 3번은 원본이 길어 그대로
+  });
+
+  it("이미지 확대·이동은 매 프레임 소수점 좌표로 계산한다(정수 반올림 떨림 없음), 방향은 장면마다 번갈아", () => {
+    const right = kenBurns(7, true);
+    expect(right).toContain("eval=frame");
+    expect(right).toContain("interpolation=cubic");
+    expect(right).toContain("on/210"); // 7초 × 30fps
+    expect(right).toContain(`(1+${KEN_BURNS_ZOOM}*on/210)`);
+    expect(kenBurns(7, false)).toContain("(1-on/210)");
   });
 
   it("결과 검사", () => {
