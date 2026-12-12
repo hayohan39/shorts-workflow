@@ -74,6 +74,7 @@ function IdeaCard({
   music: boolean;
   example: ChannelExample | null;
 }) {
+  const prompt = music ? sunoPrompt(idea.outline, { hook: idea.hook, style: idea.musicStyle }) : "";
   return (
     <li className="card idea-card">
       <div className="row between">
@@ -99,11 +100,10 @@ function IdeaCard({
         <div className="stack suno-prompt">
           <p className="small">
             <strong>🎵 Suno 프롬프트</strong>
-            {idea.musicStyle ? <span className="muted"> · 느낌 {idea.musicStyle}</span> : null}
           </p>
-          <p className="small">{sunoPrompt(idea.outline)}</p>
+          <p className="small">{prompt}</p>
           <div className="row">
-            <CopyButton text={sunoPrompt(idea.outline)} label="프롬프트 복사" />
+            <CopyButton text={prompt} label="프롬프트 복사" />
           </div>
         </div>
       ) : (
