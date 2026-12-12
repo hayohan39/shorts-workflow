@@ -86,7 +86,7 @@ describe("하박 추천 (Suno 노래 시나리오)", () => {
     );
     expect(fields.topic).toBe(" 맥도날드 주문 랩 ");
     expect(fields.outline).toBe(
-      "Suno 프롬프트: 키오스크에서 빅맥세트 주문. 마지막에 맥플러리 추가. 재치 포인트: 주문이 자꾸 바뀐다\n\n느낌: chill lo-fi hip hop",
+      "Suno 프롬프트: 키오스크에서 빅맥세트 주문. 마지막에 맥플러리 추가. 재치 포인트: 주문이 자꾸 바뀐다. 느낌: chill lo-fi hip hop",
     );
     expect(fields.scriptDirection).toBe("느긋하게\n기획: 맥도날드 주문 랩 / 아이디어: 주문이 자꾸 바뀐다");
     const long = musicEpisodeFromIdea({ hook: "h", musicStyle: null }, { title: "t", outline: "", direction: "가".repeat(600) });
@@ -94,24 +94,27 @@ describe("하박 추천 (Suno 노래 시나리오)", () => {
     expect(long.outline).toBe("Suno 프롬프트: 재치 포인트: h");
   });
 
-  it("Suno 프롬프트(목차 + 재치 포인트)가 200자를 넘으면 한 번 줄이게 한다(다른 채널은 길이를 보지 않는다)", () => {
-    // 목차 170자 + ". 재치 포인트: " 10자 + hook 30자 = 210자
-    const long = { ...song("주문 랩"), outline: ["가".repeat(110), "나".repeat(59)], hook: "다".repeat(30) };
+  it("Suno 프롬프트(목차 + 재치 포인트 + 느낌)가 200자를 넘으면 한 번 줄이게 한다(다른 채널은 길이를 보지 않는다)", () => {
+    // 목차 140자 + ". 재치 포인트: " 10자 + hook 30자 + ". 느낌: " 6자 + style 24자 = 210자
+    const long = { ...song("주문 랩"), outline: ["가".repeat(80), "나".repeat(59)], hook: "다".repeat(30), style: "r".repeat(24) };
     const others = CATEGORIES.slice(1).map(song);
     expect(checkIdeas({ ideas: [long, ...others] }, CATEGORIES, true)).toEqual([
-      "1번째 Suno 프롬프트(outline + 재치 포인트 hook)가 210자다. 200자 이내로 줄인다.",
+      "1번째 Suno 프롬프트(outline + 재치 포인트 hook + 느낌 style)가 210자다. 200자 이내로 줄인다.",
     ]);
     expect(checkIdeas({ ideas: [long, ...others] }, CATEGORIES)).toEqual([]);
   });
 
-  it("Suno 프롬프트: 목차 줄을 잇고 재치 포인트(💡)를 덧붙인다. 목차에 이미 있으면 다시 붙이지 않는다", () => {
+  it("Suno 프롬프트: 목차 줄을 잇고 재치 포인트(💡)·느낌을 덧붙인다. 목차에 이미 있으면 다시 붙이지 않는다", () => {
     expect(sunoPrompt(" 한 줄\n\n 두 줄 ")).toBe("한 줄 두 줄");
-    expect(sunoPrompt("빵집에서 소금빵 세 개를 주문하는 chill 한 한국어 랩.", "마지막에 베이글로 바꾼다.")).toBe(
-      "빵집에서 소금빵 세 개를 주문하는 chill 한 한국어 랩. 재치 포인트: 마지막에 베이글로 바꾼다.",
-    );
-    expect(sunoPrompt("소금빵 주문 랩", " 마지막에 바뀐다 ")).toBe("소금빵 주문 랩. 재치 포인트: 마지막에 바뀐다");
-    expect(sunoPrompt("주문 랩. 마지막에 바뀐다.", "마지막에 바뀐다.")).toBe("주문 랩. 마지막에 바뀐다.");
-    expect(sunoPrompt("주문 랩.", "  ")).toBe("주문 랩.");
+    expect(
+      sunoPrompt("빵집에서 소금빵 세 개를 주문하는 chill 한 한국어 랩.", {
+        hook: "마지막에 베이글로 바꾼다.",
+        style: " chill boom bap ",
+      }),
+    ).toBe("빵집에서 소금빵 세 개를 주문하는 chill 한 한국어 랩. 재치 포인트: 마지막에 베이글로 바꾼다. 느낌: chill boom bap");
+    expect(sunoPrompt("소금빵 주문 랩", { hook: " 마지막에 바뀐다 " })).toBe("소금빵 주문 랩. 재치 포인트: 마지막에 바뀐다");
+    expect(sunoPrompt("주문 랩. 마지막에 바뀐다.", { hook: "마지막에 바뀐다.", style: null })).toBe("주문 랩. 마지막에 바뀐다.");
+    expect(sunoPrompt("주문 랩.", { hook: "  ", style: "lo-fi" })).toBe("주문 랩. 느낌: lo-fi");
   });
 });
 
