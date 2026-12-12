@@ -18,7 +18,7 @@ import {
   usdLabel,
   type RenderStepDeps,
 } from "@/pipeline/steps/render";
-import { activeCharacter } from "@/pipeline/character";
+import { activeCharacter, characterPrompt } from "@/pipeline/character";
 import { getChannel } from "@/pipeline/channels";
 
 // 하박 이미지 만들기(음악형의 render 단계). Gemini 이미지(장당 약 $0.10)와 Claude(프롬프트, $0.01 미만)를 쓴다.
@@ -100,7 +100,9 @@ export async function runMusicImagesStep(
     const made = await generateToBlob(deps, {
       kind: "image",
       modelId,
-      params: { prompt, aspect_ratio: "9:16", ...(withRef ? { image_urls: character.imageUrls } : {}) },
+      params: withRef
+        ? { prompt: characterPrompt(prompt, character), aspect_ratio: "9:16", image_urls: character.imageUrls }
+        : { prompt, aspect_ratio: "9:16" },
       pathname: `music/${episode.id}/scene-${scene.no}.jpg`,
     });
     await saveAsset({
