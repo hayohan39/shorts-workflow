@@ -21,7 +21,7 @@ import { getSettings } from "@/pipeline/settings";
 import { formatUsd } from "@/pipeline/script/pricing";
 import { lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
 import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
-import { estimateScenesUsd, sceneUsd, scenesDone, usdLabel } from "@/pipeline/steps/render";
+import { estimateScenesUsd, sceneUsd, scenesDone, usdLabel, VIDEO_USD_PER_SECOND_LABEL } from "@/pipeline/steps/render";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
 import { buildUploadText, hasAiScenes } from "@/pipeline/youtube/metadata";
 import { isStale, runnableStep } from "@/pipeline/trigger";
@@ -395,7 +395,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                   canDispatch && canRedoScenes(episode)
                     ? {
                         afterCompose: episode.status === "video_review",
-                        cost: { video: usdLabel(sceneUsd("video")), image: usdLabel(sceneUsd("image")) },
+                        cost: { video: VIDEO_USD_PER_SECOND_LABEL, image: usdLabel(sceneUsd("image")) },
                       }
                     : null
                 }
