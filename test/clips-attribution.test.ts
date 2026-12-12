@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { probeMedia, runFfmpeg } from "@/pipeline/compose/ffmpeg";
-import { buildConvertArgs, clipsToAdopt } from "@/pipeline/clips/adopt";
+import { buildConvertArgs, clipsToAdopt, convertWithFfmpeg } from "@/pipeline/clips/adopt";
 import { attributionText, buildManifest, hasShareAlike, selectedClips } from "@/pipeline/clips/attribution";
 import type { ClipCollection, StoredClip } from "@/pipeline/clips/store";
 import { clip } from "./helpers/clips";
@@ -93,6 +95,10 @@ describe("채택 대상·변환", () => {
     expect(args.join(" ")).toContain("-ss 49.8 -t 15 -i https://cdn.test/a.webm");
     expect(args.at(-1)).toBe("out.mp4");
     expect(buildConvertArgs({ url: "in.mkv", start: 0, length: 5 }, "o.mp4")).not.toContain("-ss");
+    // 입력 쪽 건너뛰기가 안 되는 원본(원격 Ogg)은 -i 뒤에서 건너뛴다
+    expect(buildConvertArgs({ url: "https://cdn.test/a.ogv", start: 20, length: 15 }, "o.mp4", "output").join(" ")).toContain(
+      "-i https://cdn.test/a.ogv -ss 20 -t 15",
+    );
   });
 });
 
@@ -125,4 +131,25 @@ describe.skipIf(!hasFfmpeg)("채택 변환 (실제 ffmpeg)", () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  it("원격 Ogg 에서 건너뛰기가 실패해 비면, 처음부터 읽어 그 구간을 다시 만든다", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "clips-ogv-"));
+    // 구간 요청(Range)을 받지 않는 서버: 입력 쪽 건너뛰기가 실패해 빈 영상이 나오던 상황을 그대로 만든다.
+    const server = createServer(async (_req, res) => res.end(await readFile(path.join(dir, "in.ogv"))));
+    try {
+      execFileSync("ffmpeg", [
+        ...["-hide_banner", "-loglevel", "error", "-y"],
+        ...["-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:duration=12"],
+        ...["-c:v", "libtheora", path.join(dir, "in.ogv")],
+      ]);
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as AddressInfo;
+      const output = path.join(dir, "out.mp4");
+      await convertWithFfmpeg({ url: `http://127.0.0.1:${port}/in.ogv`, start: 5, length: 3 }, output);
+      expect((await probeMedia(output)).duration).toBeCloseTo(3, 0);
+    } finally {
+      server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

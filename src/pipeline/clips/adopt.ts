@@ -13,6 +13,8 @@ import type { BlobPut } from "@/pipeline/providers/blob";
 // 상업적 이용이 되는 라이선스(isCommercialUse)가 아니면 받지 않는다.
 // 소스 파일은 webm·ogv 등 형식이 제각각이고 핫링크가 금지된 곳(Pixabay)도 있어 우리 저장소로 옮긴다.
 // ffmpeg 가 원본 주소에서 쓰는 구간(30초 초과는 15초, clipSegment)만 읽는다. 긴 원본을 통째로 받지 않는다.
+// 원격 Ogg(.ogv) 처럼 입력 쪽에서 건너뛰기(-i 앞 -ss)가 실패하면 ffmpeg 가 오류 없이 빈 영상을 낸다(2026-12-12 Wikimedia
+// 클립). 그때만 처음부터 읽어 내려가는 출력 쪽 건너뛰기(-i 뒤 -ss)로 한 번 더 만든다.
 // 원본 소리는 쓰지 않는다(합성 때 내레이션만 쓴다). 클립 하나가 실패하면 거기서 멈추고, 다시 채택하면 남은 것부터 한다.
 // 에피소드(clips 길)에서 찾은 수집은 그 에피소드가 장면에 고른 클립만 채택한다(나머지는 받지 않는다).
 
@@ -33,19 +35,20 @@ export interface AdoptDeps {
   freshUrl?: (clip: StoredClip) => Promise<string | null>;
 }
 
-export function buildConvertArgs(source: ConvertSource, output: string): string[] {
+/** seek: "input" = 원본에서 바로 그 위치로 건너뛴다(빠름), "output" = 처음부터 읽으며 버린다(느리지만 어떤 형식이든 된다). */
+export function buildConvertArgs(source: ConvertSource, output: string, seek: "input" | "output" = "input"): string[] {
   const remote = /^https?:\/\//.test(source.url);
+  const range = [...(source.start > 0 ? ["-ss", String(source.start)] : []), "-t", String(source.length)];
   return [
     "-y",
     "-hide_banner",
     "-loglevel",
     "error",
     ...(remote ? ["-user_agent", USER_AGENT] : []),
-    ...(source.start > 0 ? ["-ss", String(source.start)] : []),
-    "-t",
-    String(source.length),
+    ...(seek === "input" ? range : []),
     "-i",
     source.url,
+    ...(seek === "output" ? range : []),
     "-map",
     "0:v:0",
     "-an",
@@ -92,9 +95,14 @@ async function imageWithFfmpeg(url: string, output: string): Promise<void> {
   if (!info.width) throw new Error("변환한 사진이 비어 있습니다.");
 }
 
-async function convertWithFfmpeg(source: ConvertSource, output: string): Promise<void> {
-  await runFfmpeg(buildConvertArgs(source, output), path.dirname(output));
-  if (!((await probeMedia(output)).duration > 0)) throw new Error("변환한 영상이 비어 있습니다.");
+export async function convertWithFfmpeg(source: ConvertSource, output: string): Promise<void> {
+  const converted = async (seek: "input" | "output") => {
+    await runFfmpeg(buildConvertArgs(source, output, seek), path.dirname(output));
+    return (await probeMedia(output)).duration > 0;
+  };
+  if (await converted("input")) return;
+  if (source.start > 0 && (await converted("output"))) return;
+  throw new Error("변환한 영상이 비어 있습니다.");
 }
 
 const needsAdopt = (clip: StoredClip) =>
