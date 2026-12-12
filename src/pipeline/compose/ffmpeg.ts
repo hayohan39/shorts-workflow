@@ -9,6 +9,9 @@ import type { Timeline } from "@/pipeline/compose/timeline";
 //     화면이 덜덜 떨린다(2026-12-12 #16 실측: 평균 5px 이동이 0px·10px 로 번갈아 튐). 앞뒤 프레임을 섞어 30fps 로 채운다.
 //   이미지 장면: 천천히 확대하면서 좌우로 조금씩 이동(장면마다 방향을 바꾼다). zoompan 은 자르는 위치·크기를 정수 픽셀로
 //     반올림해 프레임마다 0.5~1px 씩 흔들렸다(움직임 자체는 프레임당 0.3px). perspective 로 소수점 좌표를 보간해 부드럽게 옮긴다.
+//   화면 채우기(frameScene): 가로가 긴 소재(무료 클립의 16:9 영상·사진)를 9:16 으로 꽉 채우면 폭의 1/3 만 남아 피사체가
+//     잘렸다(2026-12-12 새새 열매). 가운데 정사각형으로 잘라 화면 폭에 맞추고, 남는 위아래는 같은 소재를 흐리게 깔아 채운다.
+//     세로 9:16 소재(AI 장면)는 그대로 꽉 차서 예전과 같다.
 //   소리: 내레이션만(음악형은 음원 구간 + 앞뒤 페이드), 음량 정규화(-14 LUFS) 후 영상 길이에 맞춘다.
 //   자막: 같은 폴더의 subs.ass 를 입힌다(경로 이스케이프를 피하려고 ffmpeg 를 그 폴더에서 실행한다).
 
@@ -43,7 +46,24 @@ export function slowdownFor(sourceSeconds: number | undefined, sceneSeconds: num
 /** 음악 구간 끝을 부드럽게 줄이는 길이(초). */
 export const MUSIC_FADE_OUT = 1.5;
 
-const fill = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},setsar=1`;
+/** 흐린 배경: 화면을 꽉 채우게 자른 뒤 작게 줄여 흐리고 다시 키운다(크게 흐리는 것보다 빠르다). 조금 어둡게 해 앞 화면이 돋보이게. */
+const BACKDROP =
+  `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},` +
+  `scale=${WIDTH / 4}:${HEIGHT / 4},boxblur=10:2,scale=${WIDTH}:${HEIGHT},eq=brightness=-0.06,setsar=1`;
+/** 앞 화면: 가로가 길면 가운데 정사각형으로 자르고, 화면 안에 들어가게 줄인다(세로 9:16 이면 화면과 같은 크기). */
+const FOREGROUND = `crop='min(iw,ih)':ih,scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,setsar=1`;
+
+/**
+ * 장면 하나를 1080×1920 화면에 놓는 필터 체인. before 는 나누기 전(속도·프레임), after 는 화면을 만든 뒤(확대·자르기).
+ * 결과 라벨은 [v<index>].
+ */
+export function frameScene(index: number, before: string, after: string): string {
+  return (
+    `[${index}:v]${before}split[a${index}][b${index}];` +
+    `[a${index}]${BACKDROP}[bg${index}];[b${index}]${FOREGROUND}[fg${index}];` +
+    `[bg${index}][fg${index}]overlay=(W-w)/2:(H-h)/2,${after}[v${index}]`
+  );
+}
 
 /** 이미지 장면이 끝날 때까지 확대하는 비율(1.12 = 12%). */
 export const KEN_BURNS_ZOOM = 0.12;
@@ -80,12 +100,20 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
       args.push("-stream_loop", "-1", "-i", file);
       // framerate: 원본 해상도에서 앞뒤 프레임을 섞어 30fps 로(장면이 바뀌는 반복 지점은 섞지 않는다). 늦추지 않아도 24→30fps 떨림을 없앤다.
       filters.push(
-        `[${index}:v]${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ""}framerate=fps=${FPS},${fill},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p[v${index}]`,
+        frameScene(
+          index,
+          `${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ""}framerate=fps=${FPS},`,
+          `trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`,
+        ),
       );
     } else {
       args.push("-loop", "1", "-framerate", String(FPS), "-t", d, "-i", file);
       filters.push(
-        `[${index}:v]${fill},${kenBurns(scene.duration, index % 2 === 0)},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p[v${index}]`,
+        frameScene(
+          index,
+          "",
+          `${kenBurns(scene.duration, index % 2 === 0)},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`,
+        ),
       );
     }
   });
