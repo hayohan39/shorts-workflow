@@ -3,7 +3,7 @@ import type { NewIdea } from "@/pipeline/ideas/store";
 import { roundCost } from "@/pipeline/script/pricing";
 import { modelProfile } from "@/pipeline/script/model";
 import { TARGET_SECONDS } from "@/pipeline/script/schema";
-import { SUNO_PROMPT_MAX, sunoPrompt } from "@/pipeline/music/suno";
+import { SUNO_LENGTH, SUNO_PROMPT_MAX, sunoPrompt } from "@/pipeline/music/suno";
 import type { SendMessage } from "@/pipeline/script/generate";
 
 // 채널 추천: 카테고리마다 쇼츠 거리 하나씩 기획안(제목·훅·목차·길이)을 받는다.
@@ -38,11 +38,11 @@ export const MUSIC_IDEAS_SYSTEM_PROMPT = `당신은 한국어 유튜브 쇼츠 �
 - title: 쇼츠 제목, 40자 이내. 상황이 바로 보이고 피식 웃기게.
 - hook: 이 노래의 재치 포인트 한 문장(반전·공감 순간). Suno 프롬프트 끝에 "재치 포인트: …" 로 그대로 붙으니, Suno 가 노래에 살릴 수 있게 구체적으로 쓴다.
 - outline: Suno 노래 설명 칸에 붙여 넣을 프롬프트 1~2문장. 명확한 상황(누가 어디서 무엇을), 주문이면 정확한 메뉴·개수·옵션, 그 밖에는 정확한 상황(인원·날짜·요청 사항 등), 대략의 느낌(예: chill 한 한국어 랩)만 담는다. 재치 포인트는 hook 에 쓰고 outline 에서 되풀이하지 않는다. 줄거리·장면 순서·가사는 쓰지 않는다.
-  outline 뒤에 "재치 포인트: <hook>", "느낌: <style>" 이 붙은 글 전체가 공백 포함 ${SUNO_PROMPT_MAX}자 이내여야 한다.
+  outline 뒤에 "재치 포인트: <hook>", "느낌: <style>", "길이: ${SUNO_LENGTH}" 이 붙은 글 전체가 공백 포함 ${SUNO_PROMPT_MAX}자 이내여야 한다.
   예: outline "카페 키오스크 앞에서 아이스 아메리카노 그란데 얼음 반·샷 추가와 초코쿠키 하나를 주문하는 chill 한 한국어 랩."
       hook "뒷줄 눈치를 보다가 결제 직전에 주문이 자꾸 바뀐다."
 - style: 대략의 장르·분위기 2~4단어(영어, 예: "chill lo-fi hip hop"). Suno 프롬프트 끝에 "느낌: …" 으로 붙는다. 템포·악기·보컬까지 정하지 않는다. 실존 가수·곡 이름은 넣지 않는다.
-- target_seconds: 쇼츠에 쓸 노래 길이(초). 영상은 절대 1분을 넘지 않는다.
+- target_seconds: 쇼츠에 쓸 노래 길이(초). 보통 40초, 30~55초 사이에서 고른다(Suno 프롬프트에 ${SUNO_LENGTH} 로 요청한다). 영상은 절대 1분을 넘지 않는다.
 - reason: 왜 재밌는지 한 문장.
 - "최근 주제"와 같거나 비슷한 상황은 고르지 않는다. 실존 가수·곡을 흉내 내지 않고, 가게나 사람을 비방하지 않는다.
 - 모든 글은 맞춤법·띄어쓰기를 지킨 자연스러운 한국어로 쓴다(style 만 영어). 제출 전에 오탈자를 다시 읽는다.`;
