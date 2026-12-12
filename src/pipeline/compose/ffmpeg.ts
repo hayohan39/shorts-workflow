@@ -5,8 +5,12 @@ import type { Timeline } from "@/pipeline/compose/timeline";
 // ffmpeg 로 장면·내레이션·자막을 합쳐 1080×1920·30fps MP4 를 만든다.
 //   영상 장면: 화면을 꽉 채우게 자르고, 원본이 장면(내레이션)보다 짧으면 최대 MAX_SLOWDOWN 배까지 느리게 재생하고,
 //     그래도 모자라면 처음부터 다시 돈다(예전에는 마지막 프레임을 멈춰 늘려 영상이 끊겨 보였다). 원본 소리는 쓰지 않는다.
-//     원본(24fps)을 늦추면 12~16fps 가 되는데, 그대로 30fps 로 맞추면 같은 프레임이 2~3장씩 불규칙하게 반복돼
-//     화면이 덜덜 떨린다(2026-12-12 #16 실측: 평균 5px 이동이 0px·10px 로 번갈아 튐). 앞뒤 프레임을 섞어 30fps 로 채운다.
+//     흔들림을 두 가지로 잡는다(2026-12-12 #16 실측):
+//       1) 생성 영상 자체가 손으로 든 카메라처럼 프레임마다 0.7~3.7px 흔들린다 → 합성 전에 장면마다 흔들림 보정
+//          (stabilizeArgs: vidstabdetect → vidstabtransform, 720×1280 작업본). 의도한 카메라 이동은 부드럽게 남는다.
+//       2) 원본(24fps)을 늦추면 12~16fps 가 되는데, 그대로 30fps 로 맞추면 같은 프레임이 불규칙하게 반복돼 덜덜 떨린다
+//          (평균 5px 이동이 0px·10px 로 번갈아 튐). 프레임 섞기(framerate)는 겹쳐 보이는 잔상이 남아, 움직임을 따라
+//          중간 프레임을 새로 그리는 minterpolate(mci)로 30fps 를 채운다(작업본 해상도에서, 10초 장면에 약 50초).
 //   이미지 장면: 천천히 확대하면서 좌우로 조금씩 이동(장면마다 방향을 바꾼다). zoompan 은 자르는 위치·크기를 정수 픽셀로
 //     반올림해 프레임마다 0.5~1px 씩 흔들렸다(움직임 자체는 프레임당 0.3px). perspective 로 소수점 좌표를 보간해 부드럽게 옮긴다.
 //   소리: 내레이션만(음악형은 음원 구간 + 앞뒤 페이드), 음량 정규화(-14 LUFS) 후 영상 길이에 맞춘다.
@@ -45,6 +49,39 @@ export const MUSIC_FADE_OUT = 1.5;
 
 const fill = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},setsar=1`;
 
+/** 영상 장면 작업본(흔들림 보정·중간 프레임 계산) 크기. 생성 영상이 720p 라 손실이 없고, 4K 무료 클립도 계산량이 일정하다. */
+export const WORK_WIDTH = 720;
+export const WORK_HEIGHT = 1280;
+
+/**
+ * 영상 장면 흔들림 보정 두 단계(작업 폴더에서 실행). 1단계가 프레임별 흔들림을 trf 파일에 적고, 2단계가 그만큼 되돌려
+ * 작업본(720×1280, 소리 없음)을 만든다. smoothing=30: 앞뒤 1초 정도의 움직임은 의도한 카메라 이동으로 남긴다.
+ * optzoom=1: 보정하며 생기는 가장자리 빈 곳이 안 보이게 필요한 만큼만 확대한다.
+ */
+export function stabilizeArgs(input: string, output: string): { detect: string[]; transform: string[] } {
+  const work = `scale=${WORK_WIDTH}:${WORK_HEIGHT}:force_original_aspect_ratio=increase,crop=${WORK_WIDTH}:${WORK_HEIGHT},setsar=1`;
+  const trf = `${output}.trf`;
+  const base = ["-y", "-hide_banner", "-loglevel", "error", "-i", input];
+  return {
+    detect: [...base, "-vf", `${work},vidstabdetect=shakiness=5:accuracy=15:result=${trf}`, "-f", "null", "-"],
+    transform: [
+      ...base,
+      "-vf",
+      `${work},vidstabtransform=input=${trf}:smoothing=30:optzoom=1:interpol=bicubic`,
+      "-an",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "14",
+      "-pix_fmt",
+      "yuv420p",
+      output,
+    ],
+  };
+}
+
 /** 이미지 장면이 끝날 때까지 확대하는 비율(1.12 = 12%). */
 export const KEN_BURNS_ZOOM = 0.12;
 
@@ -78,9 +115,9 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
       const slow = slowdownFor(inputs.videoSeconds?.get(scene.no), scene.duration);
       // 끝없이 반복 입력(-stream_loop -1)해 두고 장면 길이에서 자른다 → 늦춰도 모자라면 처음부터 다시 돈다.
       args.push("-stream_loop", "-1", "-i", file);
-      // framerate: 원본 해상도에서 앞뒤 프레임을 섞어 30fps 로(장면이 바뀌는 반복 지점은 섞지 않는다). 늦추지 않아도 24→30fps 떨림을 없앤다.
+      // minterpolate: 움직임을 따라 중간 프레임을 그려 30fps 로(반복 지점처럼 장면이 바뀌면 섞지 않는다). 늦추지 않아도 24→30fps 떨림을 없앤다.
       filters.push(
-        `[${index}:v]${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ""}framerate=fps=${FPS},${fill},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p[v${index}]`,
+        `[${index}:v]${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ""}minterpolate=fps=${FPS}:mi_mode=mci,${fill},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p[v${index}]`,
       );
     } else {
       args.push("-loop", "1", "-framerate", String(FPS), "-t", d, "-i", file);

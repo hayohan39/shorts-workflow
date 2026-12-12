@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { getChannel } from "@/pipeline/channels";
 import { buildAss } from "@/pipeline/compose/ass";
-import { buildFfmpegArgs, checkOutput, probeMedia, runFfmpeg, SUBTITLE_FILE } from "@/pipeline/compose/ffmpeg";
+import { buildFfmpegArgs, checkOutput, probeMedia, runFfmpeg, stabilizeArgs, SUBTITLE_FILE } from "@/pipeline/compose/ffmpeg";
 import { planTimeline } from "@/pipeline/compose/timeline";
 import type { Episode } from "@/pipeline/episodes";
 import { listAssets, saveAsset } from "@/pipeline/assets";
@@ -72,6 +72,10 @@ export async function runComposeStep(
           .map(async (scene) => [scene.no, (await probeMedia(path.join(dir, files.get(scene.no)!))).duration] as const),
       ),
     );
+    await progress("영상 장면 흔들림 보정 중");
+    for (const scene of planned.filter((item) => item.kind === "video")) {
+      files.set(scene.no, await stabilize(dir, files.get(scene.no)!));
+    }
     const timeline = planTimeline(planned, voice.duration);
     // 쇼츠는 1분 미만. 내레이션 실제 길이로 정해지는 영상 길이가 넘으면 합성하지 않는다.
     if (timeline.total > MAX_VIDEO_SECONDS) {
@@ -83,7 +87,7 @@ export async function runComposeStep(
     const channel = await getChannel(episode.channel);
     await writeFile(path.join(dir, SUBTITLE_FILE), buildAss(timeline, channel?.videoNotice));
 
-    await progress(`영상 합성 중 (${timeline.total.toFixed(1)}초 영상, 보통 1분 안팎)`);
+    await progress(`영상 합성 중 (${timeline.total.toFixed(1)}초 영상, 보통 2~4분)`);
     await runFfmpeg(buildFfmpegArgs(timeline, { scenes: files, narration: "narration.mp3", output: "final.mp4", videoSeconds }), dir);
     const info = await probeMedia(path.join(dir, "final.mp4"));
     const problems = checkOutput(info, timeline.total);
@@ -108,5 +112,19 @@ export async function runComposeStep(
     return { assetId: asset.id, seconds: info.duration };
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** 영상 장면 흔들림 보정(ffmpeg.ts 의 stabilizeArgs). 실패하면 원본을 그대로 쓴다(보정은 화질 개선일 뿐 합성을 막지 않는다). */
+async function stabilize(dir: string, name: string): Promise<string> {
+  const output = name.replace(/\.mp4$/, "-stable.mp4");
+  const args = stabilizeArgs(name, output);
+  try {
+    await runFfmpeg(args.detect, dir);
+    await runFfmpeg(args.transform, dir);
+    return output;
+  } catch (error) {
+    console.warn(`${name} 흔들림 보정 실패, 원본으로 합성: ${error instanceof Error ? error.message : String(error)}`);
+    return name;
   }
 }

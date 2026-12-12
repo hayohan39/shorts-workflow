@@ -5,7 +5,15 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assTime, buildAss, buildCues, highlightNumbers, splitLines } from "@/pipeline/compose/ass";
-import { buildFfmpegArgs, checkOutput, KEN_BURNS_ZOOM, kenBurns, MAX_SLOWDOWN, slowdownFor } from "@/pipeline/compose/ffmpeg";
+import {
+  buildFfmpegArgs,
+  checkOutput,
+  KEN_BURNS_ZOOM,
+  kenBurns,
+  MAX_SLOWDOWN,
+  slowdownFor,
+  stabilizeArgs,
+} from "@/pipeline/compose/ffmpeg";
 import { MIN_SCENE_SECONDS, planTimeline, TAIL_SECONDS } from "@/pipeline/compose/timeline";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 import { validSubmission } from "./helpers/script";
@@ -84,10 +92,10 @@ describe("ffmpeg 인자", () => {
     expect(joined).toContain("-stream_loop -1 -i a.mp4");
     expect(joined).not.toContain("tpad"); // 마지막 프레임을 멈춰 늘리지 않는다
     expect(joined).not.toContain("setpts=2"); // 원본 길이를 모르면 느리게 하지 않는다
-    // 정수 픽셀로 반올림해 떨리던 zoompan 대신 소수점 좌표를 보간하는 perspective, 영상은 프레임을 섞어 30fps
+    // 정수 픽셀로 반올림해 떨리던 zoompan 대신 소수점 좌표를 보간하는 perspective, 영상은 움직임 보간으로 30fps
     expect(joined).not.toContain("zoompan");
     expect(joined).toContain("perspective=");
-    expect(joined).toContain("[0:v]framerate=fps=30,scale=");
+    expect(joined).toContain("[0:v]minterpolate=fps=30:mi_mode=mci,scale=");
     expect(joined).toContain("concat=n=4:v=1:a=0");
     expect(joined).toContain("ass=subs.ass");
     expect(joined).toContain("[4:a]loudnorm=I=-14");
@@ -111,8 +119,8 @@ describe("ffmpeg 인자", () => {
         [3, 99],
       ]),
     }).join(" ");
-    expect(joined).toContain("[0:v]setpts=1.500*PTS,framerate=fps=30,scale=");
-    expect(joined).toContain("[2:v]framerate=fps=30,scale="); // 3번은 원본이 길어 그대로
+    expect(joined).toContain("[0:v]setpts=1.500*PTS,minterpolate=fps=30:mi_mode=mci,scale=");
+    expect(joined).toContain("[2:v]minterpolate=fps=30:mi_mode=mci,scale="); // 3번은 원본이 길어 그대로
   });
 
   it("이미지 확대·이동은 매 프레임 소수점 좌표로 계산한다(정수 반올림 떨림 없음), 방향은 장면마다 번갈아", () => {
@@ -122,6 +130,15 @@ describe("ffmpeg 인자", () => {
     expect(right).toContain("on/210"); // 7초 × 30fps
     expect(right).toContain(`(1+${KEN_BURNS_ZOOM}*on/210)`);
     expect(kenBurns(7, false)).toContain("(1-on/210)");
+  });
+
+  it("영상 장면 흔들림 보정: 720×1280 작업본에서 흔들림을 재고(1단계) 되돌린다(2단계)", () => {
+    const { detect, transform } = stabilizeArgs("scene-1.mp4", "scene-1-stable.mp4");
+    expect(detect.join(" ")).toContain("-i scene-1.mp4 -vf scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280");
+    expect(detect.join(" ")).toContain("vidstabdetect=shakiness=5:accuracy=15:result=scene-1-stable.mp4.trf");
+    expect(detect.slice(-3)).toEqual(["-f", "null", "-"]);
+    expect(transform.join(" ")).toContain("vidstabtransform=input=scene-1-stable.mp4.trf:smoothing=30:optzoom=1");
+    expect(transform.at(-1)).toBe("scene-1-stable.mp4");
   });
 
   it("결과 검사", () => {
