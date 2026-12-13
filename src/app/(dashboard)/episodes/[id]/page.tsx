@@ -20,7 +20,7 @@ import { ExampleButtons } from "@/components/example-buttons";
 import { getSettings } from "@/pipeline/settings";
 import { formatUsd } from "@/pipeline/script/pricing";
 import { lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
-import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
+import { canReopenScript, isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { estimateScenesUsd, sceneUsd, scenesDone, usdLabel, VIDEO_USD_PER_SECOND_LABEL } from "@/pipeline/steps/render";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
 import { buildUploadText, hasAiScenes } from "@/pipeline/youtube/metadata";
@@ -59,6 +59,7 @@ import { UploadKit } from "./upload-kit";
 import { MusicEpisode } from "./music-episode";
 import { VideoReview } from "./video-review";
 import { ScriptReview } from "./script-review";
+import { ReopenScriptButton } from "./reopen-script-button";
 
 export const dynamic = "force-dynamic";
 
@@ -318,6 +319,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
             {script ? (
               <>
                 <ScriptReview script={script} rules={rules} reviewing={episode.status === "script_review" && !busy} />
+                {canReopenScript(episode) ? <ReopenScriptButton episodeId={episode.id} /> : null}
                 <ExampleButtons kind="script" sourceId={episode.id} saved={example} noteMax={EXAMPLE_NOTE_MAX} />
               </>
             ) : byClips && !picked ? (

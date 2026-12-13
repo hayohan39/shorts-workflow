@@ -4,6 +4,7 @@ import { watchUrl } from "@/pipeline/youtube/links";
 import { redact } from "@/lib/health";
 import { DIRECTION_MAX, isTargetSeconds, TARGET_SECONDS } from "@/pipeline/script/schema";
 import {
+  canReopenScript,
   statusForDecision,
   statusForDone,
   statusForRequest,
@@ -12,6 +13,7 @@ import {
   type Status,
   type Step,
   type StepState,
+  TransitionError,
 } from "@/pipeline/status";
 
 export type UploadPrivacy = "private" | "unlisted" | "public";
@@ -479,6 +481,17 @@ export async function setReschedule(id: number, scheduledAt: Date, now = Date.no
     [id, scheduledAt],
   );
   if (!rows.length) throw new RangeError("유튜브에 올린 영상만, 다른 작업이 끝난 뒤에 바꿀 수 있습니다.");
+}
+
+/**
+ * 승인한 대본을 다시 고치기: 대본 검토로 되돌린다. 만들어 둔 내레이션·장면은 지우지 않는다. 대본을 고쳐 새 버전이
+ * 되면 장면은 그 버전으로 다시 만들고, 내레이션도 다시 만들어야 합성된다(compose 가 대본 버전을 확인한다).
+ */
+export function reopenScript(id: number): Promise<Episode> {
+  return updateLocked(id, (episode) => {
+    if (!canReopenScript(episode)) throw new TransitionError("지금은 대본을 다시 고칠 수 없습니다(진행 중이거나 업로드한 뒤).");
+    return { status: "script_review", step: null, step_state: null, step_progress: null, error: null };
+  });
 }
 
 /** 사람의 승인·반려. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canReopenScript,
   STATUSES,
   STEP_RULES,
   STEPS,
@@ -15,6 +16,23 @@ const idle = (status: EpisodeState["status"], step: EpisodeState["step"] = null)
   status,
   step,
   stepState: step ? "done" : null,
+});
+
+describe("승인한 대본 다시 고치기", () => {
+  it("승인 뒤·업로드 전, 진행 중이 아닐 때만(음악형 제외). 승인 뒤 단계에서 실패했어도 된다", () => {
+    const at = (status: EpisodeState["status"], step: EpisodeState["step"] = null, route: "ai" | "clips" | "music" = "ai") => ({
+      ...idle(status, step),
+      route,
+    });
+    for (const status of ["approved", "rendering", "video_review", "ready"] as const) expect(canReopenScript(at(status))).toBe(true);
+    expect(canReopenScript(at("video_review", null, "clips"))).toBe(true);
+    for (const status of ["queued", "script_review", "uploaded"] as const) expect(canReopenScript(at(status))).toBe(false);
+    expect(canReopenScript(at("video_review", null, "music"))).toBe(false);
+    expect(canReopenScript({ ...at("rendering", "render"), stepState: "running" })).toBe(false);
+    expect(canReopenScript(at("failed", "compose"))).toBe(true);
+    expect(canReopenScript(at("failed", "script"))).toBe(false);
+    expect(canReopenScript(at("failed", "upload"))).toBe(false);
+  });
 });
 
 describe("단계 규칙", () => {

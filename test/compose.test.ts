@@ -206,6 +206,10 @@ describe.skipIf(!testDatabaseUrl || !hasFfmpeg)("영상 합성 (실제 DB·실�
       });
     }
     await expect(runComposeStep((await getEpisode(episode.id))!, { deps })).rejects.toThrow("내레이션이 없습니다");
+    // 대본을 다시 고쳐 버전이 바뀌면 예전 대본의 내레이션으로는 합성하지 않는다
+    const stale = await saveAsset({ episodeId: episode.id, kind: "voice", model: "chirp3-hd", credits: 0, url: "https://blob.example/n.mp3", meta: { scriptVersion: 0 } });
+    await expect(runComposeStep((await getEpisode(episode.id))!, { deps })).rejects.toThrow("대본이 바뀌었습니다");
+    await query("delete from assets where id = $1", [stale.id]);
     await saveAsset({ episodeId: episode.id, kind: "voice", model: "eleven_v3", credits: 80, url: "https://blob.example/n.mp3", meta: { voiceName: "Sian" } });
 
     const result = await runComposeStep((await getEpisode(episode.id))!, { deps });
