@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { probeMedia, runFfmpeg } from "@/pipeline/compose/ffmpeg";
-import { buildConvertArgs, clipsToAdopt, convertWithFfmpeg } from "@/pipeline/clips/adopt";
+import { buildConvertArgs, clipsToAdopt, convertWithFfmpeg, downloadSource, MAX_DOWNLOAD_BYTES } from "@/pipeline/clips/adopt";
 import { attributionText, buildManifest, hasShareAlike, selectedClips } from "@/pipeline/clips/attribution";
 import type { ClipCollection, StoredClip } from "@/pipeline/clips/store";
 import { clip } from "./helpers/clips";
@@ -99,6 +99,32 @@ describe("채택 대상·변환", () => {
     expect(buildConvertArgs({ url: "https://cdn.test/a.ogv", start: 20, length: 15 }, "o.mp4", "output").join(" ")).toContain(
       "-i https://cdn.test/a.ogv -ss 20 -t 15",
     );
+  });
+});
+
+describe("Wikimedia 원본 한 번에 받기", () => {
+  it("429 면 Retry-After 만큼 기다렸다 다시 받고, 너무 큰 파일·실패 응답은 오류로", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "clips-download-"));
+    try {
+      const waits: number[] = [];
+      const replies = [
+        new Response("slow down", { status: 429, headers: { "retry-after": "7" } }),
+        new Response("ogv-bytes", { status: 200, headers: { "content-length": "9" } }),
+      ];
+      const fetchImpl = (async () => replies.shift()!) as unknown as typeof fetch;
+      const file = path.join(dir, "a.ogv");
+      await downloadSource("https://upload.wikimedia.org/a.ogv", file, { fetchImpl, sleep: async (ms) => void waits.push(ms) });
+      expect(waits).toEqual([7000]);
+      expect(await readFile(file, "utf8")).toBe("ogv-bytes");
+
+      const big = (async () =>
+        new Response("x", { headers: { "content-length": String(MAX_DOWNLOAD_BYTES + 1) } })) as unknown as typeof fetch;
+      await expect(downloadSource("https://upload.wikimedia.org/b.ogv", file, { fetchImpl: big })).rejects.toThrow("다른 클립을 고르세요");
+      const missing = (async () => new Response("no", { status: 404 })) as unknown as typeof fetch;
+      await expect(downloadSource("https://upload.wikimedia.org/c.ogv", file, { fetchImpl: missing })).rejects.toThrow("HTTP 404");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

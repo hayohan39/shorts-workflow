@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { probeMedia, runFfmpeg } from "@/pipeline/compose/ffmpeg";
-import { USER_AGENT } from "@/pipeline/clips/http";
+import { fetchSource, USER_AGENT } from "@/pipeline/clips/http";
 import { isCommercialUse } from "@/pipeline/clips/license";
 import { clipSegment } from "@/pipeline/clips/select";
 import { listPicks } from "@/pipeline/clips/picks";
@@ -13,6 +13,8 @@ import type { BlobPut } from "@/pipeline/providers/blob";
 // 상업적 이용이 되는 라이선스(isCommercialUse)가 아니면 받지 않는다.
 // 소스 파일은 webm·ogv 등 형식이 제각각이고 핫링크가 금지된 곳(Pixabay)도 있어 우리 저장소로 옮긴다.
 // ffmpeg 가 원본 주소에서 쓰는 구간(30초 초과는 15초, clipSegment)만 읽는다. 긴 원본을 통째로 받지 않는다.
+// Wikimedia 는 한 파일에 짧은 요청을 여러 번 보내면(원격 구간 찾기) 429(요청 한도)를 자주 낸다(Actions 는 공유 IP).
+// 그래서 Wikimedia 소재는 파일을 한 번에 받아(429 면 Retry-After 만큼 기다려 다시) 로컬에서 자른다. 크기는 MAX_DOWNLOAD_BYTES 까지.
 // 원격 Ogg(.ogv) 처럼 입력 쪽에서 건너뛰기(-i 앞 -ss)가 실패하면 ffmpeg 가 오류 없이 빈 영상을 낸다(2026-12-12 Wikimedia
 // 클립). 그때만 처음부터 읽어 내려가는 출력 쪽 건너뛰기(-i 뒤 -ss)로 한 번 더 만든다.
 // 원본 소리는 쓰지 않는다(합성 때 내레이션만 쓴다). 클립 하나가 실패하면 거기서 멈추고, 다시 채택하면 남은 것부터 한다.
@@ -31,11 +33,35 @@ export interface AdoptDeps {
   /** 원본 사진 → JPEG(긴 쪽 폭 최대 2160px). 테스트에서 바꿔 끼운다. */
   convertImage?: (url: string, output: string) => Promise<void>;
   progress?: (text: string) => Promise<void>;
+  /** 원본을 파일로 한 번에 받는다(Wikimedia). 테스트에서 바꿔 끼운다. */
+  download?: (url: string, file: string) => Promise<void>;
   /** 내려받기 직전에 새 주소가 필요한 소재(Pixabay 사진)면 새 주소, 아니면 null(저장된 주소를 쓴다). */
   freshUrl?: (clip: StoredClip) => Promise<string | null>;
 }
 
 /** seek: "input" = 원본에서 바로 그 위치로 건너뛴다(빠름), "output" = 처음부터 읽으며 버린다(느리지만 어떤 형식이든 된다). */
+/** 한 번에 받는 원본의 최대 크기. 이보다 크면 받지 않고 오류로 알린다(다른 클립을 고르게). */
+export const MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024;
+
+/** 원본 파일을 한 번에 받는다. 429·503 은 fetchSource 가 Retry-After 만큼 기다려 다시 시도한다. */
+export async function downloadSource(
+  url: string,
+  file: string,
+  options: { fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<void> {
+  const response = await fetchSource(url, { source: "wikimedia", headers: { accept: "*/*" }, ...options });
+  if (!response.ok) throw new Error(`원본 내려받기 실패 (HTTP ${response.status})`);
+  const size = Number(response.headers.get("content-length"));
+  if (size > MAX_DOWNLOAD_BYTES) {
+    throw new Error(
+      `원본이 ${Math.round(size / 1024 / 1024)}MB 라 받지 않습니다(${MAX_DOWNLOAD_BYTES / 1024 / 1024}MB 까지). 다른 클립을 고르세요.`,
+    );
+  }
+  const body = Buffer.from(await response.arrayBuffer());
+  if (body.length > MAX_DOWNLOAD_BYTES) throw new Error("원본이 너무 커서 받지 않습니다. 다른 클립을 고르세요.");
+  await writeFile(file, body);
+}
+
 export function buildConvertArgs(source: ConvertSource, output: string, seek: "input" | "output" = "input"): string[] {
   const remote = /^https?:\/\//.test(source.url);
   const range = [...(source.start > 0 ? ["-ss", String(source.start)] : []), "-t", String(source.length)];
@@ -117,6 +143,7 @@ export function clipsToAdopt(clips: StoredClip[]): StoredClip[] {
 export async function adoptClips(collectionId: number, deps: AdoptDeps): Promise<number> {
   const convert = deps.convert ?? convertWithFfmpeg;
   const convertImage = deps.convertImage ?? imageWithFfmpeg;
+  const download = deps.download ?? ((url: string, file: string) => downloadSource(url, file));
   const collection = await getCollection(collectionId);
   const pending = collection?.episodeId
     ? (await listPicks(collection.episodeId)).filter((clip) => clip.collectionId === collectionId && needsAdopt(clip))
@@ -128,7 +155,13 @@ export async function adoptClips(collectionId: number, deps: AdoptDeps): Promise
       const image = clip.media === "image";
       const output = path.join(dir, image ? `${clip.id}.jpg` : `${clip.id}.mp4`);
       try {
-        const source = (await deps.freshUrl?.(clip)) ?? clip.downloadUrl!;
+        const remote = (await deps.freshUrl?.(clip)) ?? clip.downloadUrl!;
+        // Wikimedia 는 한 번에 받아 로컬에서 자른다(원격 구간 찾기의 잦은 요청이 429 를 낸다).
+        let source = remote;
+        if (clip.source === "wikimedia") {
+          source = path.join(dir, `${clip.id}-source${path.extname(new URL(remote).pathname)}`);
+          await download(remote, source);
+        }
         if (image) await convertImage(source, output);
         else await convert({ url: source, ...clipSegment(clip.durationSec!) }, output);
         const file = await readFile(output);
