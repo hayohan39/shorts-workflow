@@ -202,6 +202,28 @@ describe.skipIf(!testDatabaseUrl)("영상 클립 수집·교체·채택 (실제 
     expect(await store.getCollection(created.id)).toMatchObject({ adoptStatus: "done", adoptError: null });
   });
 
+  it("채택: Wikimedia 소재는 원본을 한 번에 받아(429 대비) 로컬 파일에서 자른다", async () => {
+    const store = await import("@/pipeline/clips/store");
+    const { collectClips } = await import("@/pipeline/clips/collect");
+    const { adoptClips } = await import("@/pipeline/clips/adopt");
+    const created = await store.createSearchCollection("박새");
+    const remote = "https://upload.wikimedia.org/wikipedia/commons/3/37/Blue_tit.ogv";
+    const tits = [clip({ sourceId: "w1", keyword: "tit", durationSec: 80, downloadUrl: remote })];
+    const started = await store.startCollection(created.id, null);
+    await collectClips(started!, { adapters: [fakeAdapter({ tit: tits })], send: async () => keywordMessage(["tit"]), fetchImpl: fetchOk });
+    // 가짜 소스는 Pixabay 로 모으므로, 모은 뒤 출처만 Wikimedia 로 바꾼다.
+    const { query } = await import("@/lib/db");
+    await query("update clip_candidates set source = 'wikimedia' where collection_id = $1", [created.id]);
+
+    const put = vi.fn(async (pathname: string) => ({ url: `https://blob.test/${pathname}` }));
+    const download = vi.fn(async (_url: string, file: string) => writeFile(file, "ogv"));
+    const convert = vi.fn(async (_source: ConvertSource, output: string) => writeFile(output, "mp4"));
+    expect(await adoptClips(created.id, { put, convert, download })).toBe(1);
+    expect(download).toHaveBeenCalledWith(remote, expect.stringMatching(/-source\.ogv$/));
+    const local = download.mock.calls[0][1];
+    expect(convert.mock.calls[0][0]).toEqual({ url: local, start: 20, length: 15 });
+  });
+
   it("매일 풀 채우기 켜기·끄기(마이그레이션이 켜 둔다)", async () => {
     const store = await import("@/pipeline/clips/store");
     expect(await store.isDailyEnabled()).toBe(true);
