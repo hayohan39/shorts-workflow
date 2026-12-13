@@ -12,6 +12,7 @@ import { fillScenesFromPicks } from "@/pipeline/clips/picks";
 import {
   createEpisode,
   decide,
+  reopenScript,
   deleteEpisode,
   episodeBlobFolders,
   getEpisode,
@@ -267,6 +268,22 @@ export async function rejectScriptAction(_prev: SimpleState, formData: FormData)
   if (dispatchAvailability().ok) await triggerStep(id, "script", createDispatcher());
   refresh();
   return {};
+}
+
+/** 승인한 대본을 다시 고치기: 대본 검토로 되돌린다(만든 내레이션·장면은 남는다). */
+export async function reopenScriptAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {
+  await requireSession();
+  const id = episodeId(formData);
+  if (!id) return { error: "잘못된 요청입니다." };
+  try {
+    await reopenScript(id);
+  } catch (error) {
+    refresh();
+    if (error instanceof TransitionError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
 }
 
 /** 대본 직접 수정: 내레이션·제목·설명란·해시태그를 고친 새 버전을 저장한다(승인은 따로). */

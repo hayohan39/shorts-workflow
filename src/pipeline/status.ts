@@ -193,6 +193,18 @@ export function statusForDone(episode: EpisodeState, step: Step): Status {
 }
 
 /** 사람의 승인·반려 직후의 상태. */
+/** 승인한 대본을 다시 고칠 수 있는 상태(대본 검토로 되돌린다). 업로드한 뒤에는 되돌리지 않는다. */
+const REOPEN_SCRIPT_FROM: readonly Status[] = ["approved", "rendering", "video_review", "ready"];
+/** 대본 승인 뒤 단계에서 실패했으면 그 실패 상태에서도 되돌릴 수 있다. */
+const REOPEN_SCRIPT_FAILED_STEPS: readonly Step[] = ["voice", "render", "compose"];
+
+/** 승인한 대본을 다시 고칠 수 있는가(음악형은 대본이 없어 제외, 진행 중이면 끝난 뒤에). */
+export function canReopenScript(episode: EpisodeState & { route: Route }): boolean {
+  if (episode.route === "music" || isBusy(episode)) return false;
+  if (episode.status === "failed") return episode.step !== null && REOPEN_SCRIPT_FAILED_STEPS.includes(episode.step);
+  return REOPEN_SCRIPT_FROM.includes(episode.status);
+}
+
 export function statusForDecision(episode: EpisodeState, decision: Decision): Status {
   if (isBusy(episode)) {
     throw new TransitionError("진행 중인 단계가 끝난 뒤에 다시 시도하세요.");

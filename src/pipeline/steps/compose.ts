@@ -43,6 +43,10 @@ export async function runComposeStep(
   if (missing.length) throw new Error(`장면 ${missing.join("·")}번이 없습니다. 장면 생성을 먼저 끝내세요.`);
   const narration = assets.find((asset) => asset.kind === "voice" && asset.url);
   if (!narration?.url) throw new Error("내레이션이 없습니다. 내레이션을 먼저 만드세요.");
+  // 대본을 다시 고쳐 새 버전이 됐으면, 예전 대본으로 만든 내레이션으로 합성하지 않는다.
+  if (typeof narration.meta.scriptVersion === "number" && narration.meta.scriptVersion !== script.version) {
+    throw new Error("대본이 바뀌었습니다. 바뀐 대본으로 내레이션을 다시 만드세요.");
+  }
 
   const deps = options.deps ?? defaultComposeDeps();
   const dir = await mkdtemp(path.join(os.tmpdir(), `compose-${episode.id}-`));

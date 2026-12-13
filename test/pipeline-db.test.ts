@@ -108,6 +108,18 @@ describe.skipIf(!testDatabaseUrl)("파이프라인 DB (실제 DB)", () => {
     });
   });
 
+  it("승인한 대본 다시 고치기: 대본 검토로 되돌리고 단계 표시를 지운다. 업로드 전까지만", async () => {
+    const { createEpisode, getEpisode, reopenScript } = await import("@/pipeline/episodes");
+    const { query } = await import("@/lib/db");
+    const episode = await createEpisode({ topic: "다시 고치기", outline: "" });
+    await expect(reopenScript(episode.id)).rejects.toThrow("다시 고칠 수 없습니다");
+    await query("update episodes set status = 'video_review', step = 'compose', step_state = 'done' where id = $1", [episode.id]);
+    expect(await reopenScript(episode.id)).toMatchObject({ status: "script_review", step: null, stepState: null });
+    await query("update episodes set status = 'uploaded' where id = $1", [episode.id]);
+    await expect(reopenScript(episode.id)).rejects.toThrow("다시 고칠 수 없습니다");
+    expect((await getEpisode(episode.id))?.status).toBe("uploaded");
+  });
+
   it("구현되지 않은 단계는 실패로 기록된다", async () => {
     const { createEpisode } = await import("@/pipeline/episodes");
     const { runStep } = await import("@/pipeline/runner");
