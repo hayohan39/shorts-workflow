@@ -74,7 +74,7 @@ function IdeaCard({
   music: boolean;
   example: ChannelExample | null;
 }) {
-  const prompt = music ? sunoPrompt(idea.outline, { hook: idea.hook, style: idea.musicStyle }) : "";
+  const prompt = music ? sunoPrompt(idea.outline, idea.musicStyle) : "";
   return (
     <li className="card idea-card">
       <div className="row between">
@@ -84,7 +84,7 @@ function IdeaCard({
         </span>
       </div>
       <strong className="card-title idea-title">{idea.title}</strong>
-      <p className="idea-hook">{music ? `💡 ${idea.hook}` : `“${idea.hook}”`}</p>
+      {!music && <p className="idea-hook">“{idea.hook}”</p>}
       {clips.length ? (
         <ol className="story-strip">
           {clips.map((clip, index) => (
