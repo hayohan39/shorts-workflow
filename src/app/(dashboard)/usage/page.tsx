@@ -209,6 +209,24 @@ export default async function UsagePage({ searchParams }: PageProps<"/usage">) {
         </>
       ) : null}
 
+      {report.videoEpisodes.length ? (
+        <>
+          <h2>AI 영상 생성비 상위 5편</h2>
+          <p className="muted small">선택 기간에 생성한 장면 영상만 집계합니다. 다시 만든 영상은 포함하고 삭제한 쇼츠는 제외합니다.</p>
+          <ol className="usage-rows usage-top">
+            {report.videoEpisodes.map((episode) => (
+              <li key={episode.id} className="usage-row">
+                <span className="usage-row-name">
+                  <Link href={`/episodes/${episode.id}`}>#{episode.id} {episode.topic}</Link>
+                  <span className="muted small"> {episode.label} · {episode.calls}회 · {episode.seconds}초</span>
+                </span>
+                <strong className="usage-num">{formatUsd(episode.usd)}</strong>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : null}
+
       {report.episodes.length ? (
         <>
           <h2>비용이 많이 든 쇼츠</h2>

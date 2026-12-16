@@ -88,6 +88,13 @@ describe.skipIf(!testDatabaseUrl)("사용량 기록·집계 (실제 DB)", () => 
     expect(report.episodes).toEqual([expect.objectContaining({ id: episode.id })]);
     expect(report.days.at(-1)?.usd).toBeCloseTo(report.totals.usd);
     expect(report.anthropicBilled).toBeNull();
+
+    await recordUsage({ kind: "scene_image", provider: "gemini", episodeId: episode.id, units: 1, usd: 0.1 });
+    await recordUsage({ kind: "scene_video", provider: "gemini", episodeId: episode.id, units: 5, usd: 0.35 });
+    const updated = await usageReport("month");
+    expect(updated.videoEpisodes).toEqual([
+      expect.objectContaining({ id: episode.id, calls: 2, seconds: 13, usd: 0.91 }),
+    ]);
   });
 
   it("기록이 실패해도 호출은 그대로 끝난다", async () => {

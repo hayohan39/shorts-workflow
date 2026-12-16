@@ -182,6 +182,7 @@ export interface UsageReport {
   days: DailyUsage[];
   channels: { channel: string | null; label: string; usd: number; calls: number }[];
   models: (UsageTotals & { model: string; provider: UsageProvider })[];
+  videoEpisodes: { id: number; topic: string; label: string; calls: number; seconds: number; usd: number }[];
   episodes: { id: number; topic: string; label: string; usd: number }[];
   /** Anthropic 실제 청구(같은 기간, UTC 날짜 기준). 조회한 적 없으면 null */
   anthropicBilled: number | null;
@@ -193,7 +194,7 @@ export async function usageReport(range: UsageRange, now = new Date()): Promise<
   const since = rangeStartDay(range, now);
   // 한국 날짜 기준으로 자른다. since 가 null 이면 전체.
   const where = `($1::date is null or (u.created_at at time zone '${TIME_ZONE}')::date >= $1::date)`;
-  const [kindRows, dayRows, channelRows, modelRows, episodeRows, billedRows] = await Promise.all([
+  const [kindRows, dayRows, channelRows, modelRows, episodeRows, videoRows, billedRows] = await Promise.all([
     query<{
       kind: UsageKind;
       usd: string;
@@ -242,6 +243,13 @@ export async function usageReport(range: UsageRange, now = new Date()): Promise<
       `select e.id, e.topic, c.name, c.emoji, sum(u.usd) as usd
          from usage_events u join episodes e on e.id = u.episode_id left join channels c on c.slug = e.channel
         where ${where} group by e.id, e.topic, c.name, c.emoji having sum(u.usd) > 0 order by usd desc limit 5`,
+      [since],
+    ),
+    query<{ id: number; topic: string; name: string | null; emoji: string | null; calls: number; seconds: string; usd: string }>(
+      `select e.id, e.topic, c.name, c.emoji, count(*)::int as calls, sum(u.units) as seconds, sum(u.usd) as usd
+         from usage_events u join episodes e on e.id = u.episode_id left join channels c on c.slug = e.channel
+        where ${where} and u.kind = 'scene_video'
+        group by e.id, e.topic, c.name, c.emoji having sum(u.usd) > 0 order by usd desc, e.id desc limit 5`,
       [since],
     ),
     query<{ usd: string | null; fetched: Date | null }>(
@@ -312,6 +320,10 @@ export async function usageReport(range: UsageRange, now = new Date()): Promise<
       inputTokens: num(row.input),
       outputTokens: num(row.output),
       webSearches: num(row.searches),
+    })),
+    videoEpisodes: videoRows.map((row) => ({
+      id: row.id, topic: row.topic, label: label(row.name, row.emoji),
+      calls: row.calls, seconds: num(row.seconds), usd: num(row.usd),
     })),
     episodes: episodeRows.map((row) => ({ id: row.id, topic: row.topic, label: label(row.name, row.emoji), usd: num(row.usd) })),
     anthropicBilled: billedRows[0]?.fetched ? num(billedRows[0].usd) : null,
