@@ -24,7 +24,7 @@ import { getSettings, type Settings } from "@/pipeline/settings";
 import { recordUsage } from "@/pipeline/usage";
 
 // 장면 생성(⑤-2): 대본의 장면마다 영상·이미지를 Google Gemini 로 만들어 Vercel Blob 에 저장한다(2026-12-11~, ManyMotions 제거).
-//   영상: Gemini Omni 1.2 Flash(720p) · 이미지: Nano Banana 2(2K, 캐릭터 참고 이미지 최대 3장)
+//   영상: Gemini Omni 1.2 Flash(720p) · 이미지: Nano Banana 3(2K, 캐릭터 참고 이미지 최대 3장)
 //   영상 길이는 그 장면 내레이션이 읽히는 길이에 맞춘다(videoSceneSeconds). 5초로 만들어 늘려 재생하면 화면이
 //   끊겨 보여서다(2026-12-12). 합성의 느리게 재생은 작은 차이를 메우는 안전장치로만 남는다.
 // 장면들을 한꺼번에 요청하고 각각 끝나기를 기다린다. 일부가 실패해도 끝난 장면은 저장하고,
@@ -48,7 +48,7 @@ export function videoSceneSeconds(
   return new Map(planTimeline(scenes, Math.max(total, 1)).scenes.map((scene) => [scene.no, clampVideoSeconds(scene.duration)]));
 }
 
-/** 장면을 만들 모델. 설정에 Gemini 모델이 있으면 그것, 없으면(예전 ManyMotions 값 포함) 기본 Gemini 모델. */
+/** 기존 대본의 영상 설정은 유지한다. 이미지는 저장된 이전 모델과 관계없이 현재 2K 단가에 맞춘다. */
 export interface SceneModels {
   video: string;
   image: string;
@@ -57,7 +57,7 @@ export interface SceneModels {
 export function sceneModels(settings: Pick<Settings, "videoModel" | "imageModel">): SceneModels {
   return {
     video: isGeminiModel(settings.videoModel) ? settings.videoModel! : GEMINI_VIDEO_MODEL,
-    image: isGeminiModel(settings.imageModel) ? settings.imageModel! : GEMINI_IMAGE_MODEL,
+    image: GEMINI_IMAGE_MODEL,
   };
 }
 

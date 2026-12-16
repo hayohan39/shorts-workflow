@@ -10,7 +10,7 @@ import {
   type RenderStepDeps,
 } from "@/pipeline/steps/render";
 
-const IMAGE = "gemini:gemini-3.1-flash-image";
+const IMAGE = "gemini:gemini-nano-banana-3";
 const VIDEO = "gemini:gemini-omni-1.2-flash";
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
@@ -32,7 +32,7 @@ const imageReply = {
       content: { parts: [{ inlineData: { mimeType: "image/jpeg", data: Buffer.from("jpg").toString("base64") } }] },
     },
   ],
-  usageMetadata: { candidatesTokenCount: 1120 },
+  usageMetadata: { candidatesTokenCount: 1680 },
 };
 
 describe("Gemini 이미지", () => {
@@ -50,9 +50,9 @@ describe("Gemini 이미지", () => {
       { modelId: IMAGE, prompt: "raccoon", references: [{ data: png, mimeType: "image/png" }], aspectRatio: "9:16" },
       { key: "k", fetchImpl },
     );
-    expect(image).toMatchObject({ mimeType: "image/jpeg", outputTokens: 1120 });
+    expect(image).toMatchObject({ mimeType: "image/jpeg", outputTokens: 1680 });
     expect(image.bytes.toString()).toBe("jpg");
-    expect(calls[0].url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent");
+    expect(calls[0].url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent");
     expect((calls[0].init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("k");
     const body = JSON.parse(String(calls[0].init?.body));
     expect(body.generationConfig).toEqual({
@@ -109,7 +109,7 @@ describe("Gemini 이미지", () => {
       },
       pathname: "episodes/1/scene-5.jpg",
     });
-    expect(made).toEqual({ url: "https://blob.example/episodes/1/scene-5.jpg", costUsd: 0.1, units: 1 });
+    expect(made).toEqual({ url: "https://blob.example/episodes/1/scene-5.jpg", costUsd: 0.0504, units: 1 });
     expect(uploads).toEqual([{ pathname: "episodes/1/scene-5.jpg", type: "image/jpeg" }]);
     expect(calls.map((call) => call.url).slice(0, 2)).toEqual([
       "https://blob.example/ref-1.png",
@@ -225,7 +225,7 @@ describe("Gemini 이미지", () => {
   });
 
   it("예상 비용(달러)과 모델: 설정이 Gemini 모델이 아니면(예전 ManyMotions 값) 기본 Gemini 모델", () => {
-    expect(sceneUsd("image")).toBe(0.1);
+    expect(sceneUsd("image")).toBe(0.0504);
     expect(sceneUsd("video")).toBeCloseTo(0.35); // 5초 × $0.07
     // 영상은 내레이션 글자 수로 어림한 길이(22자 ÷ 4.4자/초 = 5초)만큼
     expect(
@@ -235,9 +235,10 @@ describe("Gemini 이미지", () => {
           { kind: "image", narration: "" },
         ]),
       ),
-    ).toBe("약 $0.45");
+    ).toBe("약 $0.40");
     expect(usdLabel(estimateScenesUsd([{ kind: "video", narration: "가".repeat(40) }]))).toBe("약 $0.70"); // 9.1초 → 10초
     expect(usdLabel(0.1)).toBe("약 $0.10");
+    expect(sceneModels({ videoModel: VIDEO, imageModel: "gemini:gemini-3.1-flash-image" }).image).toBe(IMAGE);
     expect(sceneModels({ videoModel: "kling", imageModel: null })).toEqual({ video: VIDEO, image: IMAGE });
     expect(sceneModels({ videoModel: VIDEO, imageModel: IMAGE })).toEqual({ video: VIDEO, image: IMAGE });
   });

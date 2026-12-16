@@ -107,7 +107,7 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
     expect(result.created).toBe(4);
     expect(submits).toHaveLength(4);
     expect(submits.filter((s) => s.type === "video").every((s) => s.model === "gemini-omni-1.2-flash")).toBe(true);
-    expect(submits.filter((s) => s.type === "image").every((s) => s.model === "gemini-3.1-flash-image")).toBe(true);
+    expect(submits.filter((s) => s.type === "image").every((s) => s.model === "gemini-nano-banana-3")).toBe(true);
     expect(uploads.sort()).toEqual(
       [1, 2, 3, 4].map((no) => expect.stringMatching(new RegExp(`^episodes/${episode.id}/scene-${no}\\.`))),
     );
@@ -263,10 +263,18 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
 
   it("절약형 네 장면은 이미지 요청 네 번만 발생한다", async () => {
     const { runRenderStep } = await import("@/pipeline/steps/render");
+    const { query } = await import("@/lib/db");
+    await query("update settings set image_model = 'gemini:gemini-3.1-flash-image'");
     const episode = await approvedEpisode("절약형", imageSubmission());
     const { deps, submits } = fakeDeps(() => "ok");
     const result = await runRenderStep(episode, { deps });
     expect(submits.map((s) => s.type)).toEqual(["image", "image", "image", "image"]);
-    expect(result.costUsd).toBeCloseTo(0.4);
+    expect(submits.every((s) => s.model === "gemini-nano-banana-3")).toBe(true);
+    expect(result.costUsd).toBeCloseTo(0.2016, 5);
+    const events = await query<{ model: string; usd: string }>(
+      "select model, usd from usage_events where episode_id = $1 and kind = 'scene_image'", [episode.id],
+    );
+    expect(events).toHaveLength(4);
+    expect(events.every((e) => e.model === "gemini:gemini-nano-banana-3" && Number(e.usd) === 0.0504)).toBe(true);
   });
 });

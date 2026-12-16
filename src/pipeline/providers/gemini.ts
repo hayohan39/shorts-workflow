@@ -1,18 +1,18 @@
 import type { ModelOption } from "@/pipeline/model-option";
 
 // Google Gemini API(AI Studio 키, 선불 충전)로 장면 이미지·영상을 만든다.
-//   - 이미지: Nano Banana 2(gemini-3.1-flash-image, generateContent). 같은 모델이 캐릭터 참고 이미지(최대 3장)를 받는다.
+//   - 이미지: Nano Banana 3(gemini-nano-banana-3, generateContent). 같은 모델이 캐릭터 참고 이미지(최대 3장)를 받는다.
 //   - 영상: Gemini Omni 1.2 Flash(Interactions API). 2026-12-11 시험(3초 360p): 약 20초 만에 바로 완료로 응답하고,
 //     영상은 steps[].content[] 의 uri(같은 키로 내려받음)에 있다. 길이 3~15초, 해상도 360p·720p·1080p·4k, 소리 포함(합성 때 안 씀).
 // 설정의 모델 ID 는 "gemini:<모델>" 로 저장한다(예전 ManyMotions 모델 ID 와 구분).
 // 2026-12-11 확인: 이 키로 Veo 는 목록에 없고(10/22 종료), 이미지 시험 1장(9:16, 1K)이 참고 이미지 3장과 함께 정상 생성됐다.
 
 export const GEMINI_PREFIX = "gemini:";
-export const GEMINI_IMAGE_MODEL = `${GEMINI_PREFIX}gemini-3.1-flash-image`;
-/** 9:16 2K ≈ 1536×2752. 1080×1920 영상에서 천천히 확대해도 선명하다(1K 는 768×1376 이라 흐릿해진다). */
+export const GEMINI_IMAGE_MODEL = `${GEMINI_PREFIX}gemini-nano-banana-3`;
+/** 9:16 2K ≈ 1530×2720. 1080×1920 영상에서 천천히 확대해도 선명하다(1K 는 756×1344 이라 흐릿해진다). */
 export const GEMINI_IMAGE_SIZE = "2K";
-/** 이미지 1장 예상 비용(USD, 2K). 실제 청구액은 AI Studio 결제 화면에서 본다. */
-export const GEMINI_IMAGE_USD = 0.1;
+/** 이미지 1장 표준 출력 비용(USD, 2K). 입력·생각 토큰 제외. 실제 청구액은 AI Studio 결제 화면에서 본다. */
+export const GEMINI_IMAGE_USD = 0.0504;
 /** 한 번에 보내는 캐릭터 참고 이미지 수. */
 export const GEMINI_REFERENCE_MAX = 3;
 
@@ -30,7 +30,7 @@ export const GEMINI_VIDEO_SECONDS = { min: 3, max: 15 };
 export const GEMINI_IMAGE_OPTIONS: ModelOption[] = [
   {
     id: GEMINI_IMAGE_MODEL,
-    label: `Gemini Nano Banana 2 (Google 직접, 2K, 장당 약 $${GEMINI_IMAGE_USD.toFixed(2)})`,
+    label: `Gemini Nano Banana 3 (Google 직접, 2K, 장당 약 $${GEMINI_IMAGE_USD.toFixed(4)})`,
     detail: `캐릭터 참고 이미지 최대 ${GEMINI_REFERENCE_MAX}장`,
   },
 ];
