@@ -238,8 +238,8 @@ describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·G
     const { deps, submits } = fakeImageDeps([["snack bar at night", "friends sharing tteokbokki", "empty plates at dawn"]]);
     const made = await runMusicImagesStep(approved, { deps });
     expect(made.created).toBe(3);
-    expect(made.costUsd).toBeCloseTo(0.3);
-    expect(submits.map((s) => s.model)).toEqual(["gemini-3.1-flash-image", "gemini-3.1-flash-image", "gemini-3.1-flash-image"]);
+    expect(made.costUsd).toBeCloseTo(0.1512, 5);
+    expect(submits.map((s) => s.model)).toEqual(["gemini-nano-banana-3", "gemini-nano-banana-3", "gemini-nano-banana-3"]);
     expect(submits[0].prompt).toBe(`snack bar at night. warm anime. ${PROMPT_SUFFIX}`);
     const plan = (await getMusicTrack(episode.id))!.imagePlan!;
     expect(plan).toMatchObject({ version: 1, style: "warm anime" });

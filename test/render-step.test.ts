@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RenderStepDeps } from "@/pipeline/steps/render";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
-import { validSubmission } from "./helpers/script";
+import { imageSubmission, validSubmission } from "./helpers/script";
 
 type Outcome = "ok" | "fail";
 interface Submit {
@@ -28,13 +28,13 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
     await drop();
   });
 
-  async function approvedEpisode(topic: string) {
+  async function approvedEpisode(topic: string, submission = validSubmission()) {
     const { query } = await import("@/lib/db");
     const { createEpisode, getEpisode } = await import("@/pipeline/episodes");
     const { saveScript } = await import("@/pipeline/scripts");
     const { toDraft } = await import("@/pipeline/script/schema");
     const episode = await createEpisode({ topic, outline: "" });
-    await saveScript(episode.id, toDraft(validSubmission()), { source: "generated", warnings: [], model: null, usage: null });
+    await saveScript(episode.id, toDraft(submission), { source: "generated", warnings: [], model: null, usage: null });
     await query("update episodes set status = 'approved' where id = $1", [episode.id]);
     return (await getEpisode(episode.id))!;
   }
@@ -47,7 +47,7 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
     const fetchImpl = (async (url: string, init?: RequestInit) => {
       if (url.includes(".public.blob.vercel-storage.com/"))
         return new Response(new Uint8Array([1]), { headers: { "content-type": "image/png" } });
-      if (url === "https://files.example/video.mp4") return new Response(new Uint8Array([2]));
+      if (url === "https://generativelanguage.googleapis.com/v1beta/files/1:download") return new Response(new Uint8Array([2]));
       const body = JSON.parse(String(init?.body ?? "{}"));
       const image = url.match(/\/models\/([^:]+):generateContent$/);
       if (image) {
@@ -75,7 +75,7 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
           steps: [
             {
               type: "model_output",
-              content: [{ type: "video", uri: "https://files.example/video.mp4", mime_type: "video/mp4" }],
+              content: [{ type: "video", uri: "https://generativelanguage.googleapis.com/v1beta/files/1:download", mime_type: "video/mp4" }],
             },
           ],
         });
@@ -107,7 +107,7 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
     expect(result.created).toBe(4);
     expect(submits).toHaveLength(4);
     expect(submits.filter((s) => s.type === "video").every((s) => s.model === "gemini-omni-1.2-flash")).toBe(true);
-    expect(submits.filter((s) => s.type === "image").every((s) => s.model === "gemini-3.1-flash-image")).toBe(true);
+    expect(submits.filter((s) => s.type === "image").every((s) => s.model === "gemini-nano-banana-3")).toBe(true);
     expect(uploads.sort()).toEqual(
       [1, 2, 3, 4].map((no) => expect.stringMatching(new RegExp(`^episodes/${episode.id}/scene-${no}\\.`))),
     );
@@ -259,5 +259,22 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
     const retry = fakeDeps(() => "ok");
     expect(await runRenderStep(episode, { deps: retry.deps })).toMatchObject({ created: 1 });
     expect(retry.submits.map((s) => s.prompt)).toEqual([lastPrompt]);
+  });
+
+  it("절약형 네 장면은 이미지 요청 네 번만 발생한다", async () => {
+    const { runRenderStep } = await import("@/pipeline/steps/render");
+    const { query } = await import("@/lib/db");
+    await query("update settings set image_model = 'gemini:gemini-3.1-flash-image'");
+    const episode = await approvedEpisode("절약형", imageSubmission());
+    const { deps, submits } = fakeDeps(() => "ok");
+    const result = await runRenderStep(episode, { deps });
+    expect(submits.map((s) => s.type)).toEqual(["image", "image", "image", "image"]);
+    expect(submits.every((s) => s.model === "gemini-nano-banana-3")).toBe(true);
+    expect(result.costUsd).toBeCloseTo(0.2016, 5);
+    const events = await query<{ model: string; usd: string }>(
+      "select model, usd from usage_events where episode_id = $1 and kind = 'scene_image'", [episode.id],
+    );
+    expect(events).toHaveLength(4);
+    expect(events.every((e) => e.model === "gemini:gemini-nano-banana-3" && Number(e.usd) === 0.0504)).toBe(true);
   });
 });

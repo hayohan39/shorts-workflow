@@ -111,7 +111,7 @@ export default async function SettingsPage() {
             {
               name: "imageModel",
               label: "이미지 모델 (장면 이미지, Gemini)",
-              value: settings.imageModel ?? "",
+              value: settings.imageModel === GEMINI_IMAGE_MODEL ? GEMINI_IMAGE_MODEL : "",
               options: GEMINI_IMAGE_OPTIONS,
               recommended: image?.id ?? null,
               emptyLabel: auto(image),

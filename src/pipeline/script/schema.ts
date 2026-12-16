@@ -96,6 +96,8 @@ const AUTO_NARRATION_MIN = 60;
  * seconds 가 null 이면 자동: 주제·컨셉에 맞게 Claude 가 길이와 장면 수(4~7)를 정하고, 지킬 것은 1분 미만 하나.
  */
 export interface LengthRules {
+  /** 새 생성형 대본은 이미지 전용. 기존 혼합 대본과 편집형의 형식은 유지한다. */
+  imageOnly?: boolean;
   seconds: number | null;
   minScenes: number;
   maxScenes: number;
@@ -143,7 +145,7 @@ export function sceneRangeLabel(rules: Pick<LengthRules, "minScenes" | "maxScene
 export const NARRATION_HARD_MAX = Math.floor((MAX_VIDEO_SECONDS - TAIL_SECONDS) * CHARS_PER_SECOND);
 
 /** submit_script 도구의 입력 스키마 (strict: 모든 객체에 additionalProperties: false). */
-export const SUBMISSION_SCHEMA = {
+export const submissionSchema = (imageOnly: boolean) => ({
   type: "object",
   properties: {
     research: {
@@ -170,12 +172,12 @@ export const SUBMISSION_SCHEMA = {
     },
     scenes: {
       type: "array",
-      description: "사용자 메시지의 분량대로. 1번은 질문형 훅 영상, 각 5초.",
+      description: "사용자 메시지의 분량대로. 1번은 질문형 훅, 각 5초.",
       items: {
         type: "object",
         properties: {
           no: { type: "integer" },
-          kind: { type: "string", enum: ["video", "image"] },
+          kind: { type: "string", enum: imageOnly ? ["image"] : ["video", "image"] },
           seconds: { type: "integer" },
           narration: { type: "string", description: "이 장면의 내레이션(자막으로도 그대로 쓰임)" },
           prompt: { type: "string", description: "영상·이미지 생성 프롬프트(영어 가능). 화면에 글자·숫자·로고 금지" },
@@ -195,7 +197,7 @@ export const SUBMISSION_SCHEMA = {
   },
   required: ["research", "scenes", "title", "summary", "tags"],
   additionalProperties: false,
-} as const;
+} as const);
 
 const compact = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -275,14 +277,14 @@ export function validateScript(draft: ScriptDraft, rules: LengthRules): { errors
   }
   const videos = scenes.filter((scene) => scene.kind === "video").length;
   const images = scenes.filter((scene) => scene.kind === "image").length;
-  const wantVideos = videoScenesFor(scenes.length);
+  const wantVideos = rules.imageOnly ? 0 : videoScenesFor(scenes.length);
   if (videos !== wantVideos || images !== scenes.length - wantVideos) {
     errors.push({
       field: "scenes",
       message: `장면 ${scenes.length}개면 영상 ${wantVideos}개 + 이미지 ${scenes.length - wantVideos}개여야 합니다(현재 영상 ${videos}, 이미지 ${images}).`,
     });
   }
-  if (scenes[0] && scenes[0].kind !== "video") {
+  if (!rules.imageOnly && scenes[0] && scenes[0].kind !== "video") {
     errors.push({ field: "scenes", message: "1번 장면(훅)은 영상이어야 합니다." });
   }
   scenes.forEach((scene) => {

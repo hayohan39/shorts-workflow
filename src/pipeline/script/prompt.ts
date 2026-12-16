@@ -38,7 +38,7 @@ const COMMON_PROMPT = `당신은 한국어 유튜브 쇼츠 채널의 대본 작
 - 맞춤법·띄어쓰기를 지키고 오탈자가 없게 한다. 제출하기 전에 전체 내레이션을 처음부터 이어 읽으며 어색한 연결과 오탈자를 고친다.
 
 형식
-- 장면 수·영상과 이미지 개수·내레이션 글자 수는 "분량"을 그대로 따르고, 장면마다 seconds 는 ${RULES.sceneSeconds} 이다. 1번 장면은 영상이고, 첫 2초 안에 시청자에게 던지는 질문형 훅으로 시작해 물음표로 끝난다. 나머지 영상은 핵심 장면에 쓴다.
+- 장면 수·영상과 이미지 개수·내레이션 글자 수는 "분량"을 그대로 따르고, 장면마다 seconds 는 ${RULES.sceneSeconds} 이다. 1번 장면은 첫 2초 안에 시청자에게 던지는 질문형 훅으로 시작해 물음표로 끝난다.
 - 목차는 이야기의 뼈대로 순서대로 따르되, 한 편의 이야기로 이어지게 합치거나 다듬어도 된다. 내레이션 글자 수 상한을 넘기면 영상이 길어지니 반드시 지킨다.
 - 장면의 narration 은 그 장면에서 읽는 문장이고 자막으로도 그대로 쓰인다. 숫자·연도는 아라비아 숫자로 쓴다. 마크다운·강조 기호(별표·밑줄·# 등)와 링크는 쓰지 않는다(음성으로 바꿀 때 서식으로 읽혀 글자가 사라질 수 있다). 범위는 "28~30일"처럼 써도 된다.
 - prompt 는 영상·이미지 생성 모델용 묘사다(영어 가능). 화면 안에 글자·숫자·로고·자막이 나오지 않게 한다. 의사 가운 차림 인물처럼 전문가로 보이는 사람은 넣지 않는다. 실사풍 사람이 나오면 realistic_person 을 true 로 한다.
@@ -90,7 +90,7 @@ export function buildUserPrompt(input: PromptInput): string {
       "이 편은 미리 고른 무료 영상 클립·사진을 장면 순서대로 화면에 쓴다(AI 로 영상·이미지를 만들지 않는다). 사진은 천천히 확대·이동해 보여 준다.",
       "각 장면의 narration 은 그 장면 클립의 화면과 어울리게 쓰고, prompt 에는 그 클립 화면을 짧게 묘사한다.",
       "다만 이야기는 하나로 이어 간다. 화면 속 새가 바뀌어도 \"이 새도…\"처럼 장면마다 다른 이야기를 시작하지 말고, 주제와 이어지는 말로 연결한다.",
-      "클립은 실제 촬영 영상이라 realistic_person 은 모두 false 로 한다. 장면 kind 규칙(영상·이미지 개수)은 형식대로 지킨다.",
+      "클립은 실제 촬영 영상이라 realistic_person 은 모두 false 로 한다. 1번 장면의 kind는 video로 한다. 장면 kind 규칙(영상·이미지 개수)은 형식대로 지킨다.",
     );
     input.clips.forEach((clip, index) => {
       const kind = clip.media === "image" ? ", 사진" : clip.seconds ? `, 원본 ${clip.seconds}초` : "";
@@ -123,7 +123,7 @@ export function buildUserPrompt(input: PromptInput): string {
 
 /** 분량 한 줄. 고정 길이는 장면 수·글자 수를 정확히, 자동은 1분 미만만 지키고 나머지는 주제에 맞게(가이드만). */
 export function lengthLine(rules: LengthRules): string {
-  const sceneMix = (count: number) => `AI 영상 ${videoScenesFor(count)}개 + AI 이미지 ${count - videoScenesFor(count)}개`;
+  const sceneMix = (count: number) => rules.imageOnly ? "첫 장면 포함 모두 정지 이미지(kind image)" : `AI 영상 ${videoScenesFor(count)}개 + AI 이미지 ${count - videoScenesFor(count)}개`;
   if (rules.seconds !== null) {
     return (
       `${rules.seconds}초 영상 — 장면 ${rules.minScenes}개(${sceneMix(rules.minScenes)}), ` +
@@ -134,7 +134,7 @@ export function lengthLine(rules: LengthRules): string {
   const scenes =
     rules.minScenes === rules.maxScenes
       ? `장면 ${rules.minScenes}개(고른 클립 수, ${sceneMix(rules.minScenes)})`
-      : `장면 ${rules.minScenes}~${rules.maxScenes}개 중 내용에 맞게(약 8초에 하나). AI 영상은 장면 수의 절반(올림)·최대 3개, 나머지는 AI 이미지`;
+      : `장면 ${rules.minScenes}~${rules.maxScenes}개 중 내용에 맞게(약 8초에 하나). ${rules.imageOnly ? "첫 장면 포함 모두 정지 이미지(kind image)" : "첫 장면은 영상, AI 영상은 장면 수의 절반(올림)·최대 3개, 나머지는 AI 이미지"}`;
   return (
     `길이 자동 — 주제·컨셉에 맞게 정한다. 핵심만, 보통 ${AUTO_GUIDE_SECONDS[0]}~${AUTO_GUIDE_SECONDS[1]}초` +
     `(내레이션 공백 제외 약 ${low}~${high}자). 1분 미만이어야 한다(내레이션 최대 ${NARRATION_HARD_MAX}자). ${scenes}`

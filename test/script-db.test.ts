@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SendMessage } from "@/pipeline/script/generate";
 import { lengthRules } from "@/pipeline/script/schema";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
-import { validSubmission } from "./helpers/script";
+import { imageSubmission } from "./helpers/script";
 
 const reply = (input: unknown) =>
   ({
@@ -40,10 +40,11 @@ describe.skipIf(!testDatabaseUrl)("대본 단계 (실제 DB)", () => {
     const prompts: string[] = [];
     const send: SendMessage = async (params) => {
       prompts.push(String(params.messages[0].content));
-      return reply(validSubmission());
+      return reply(imageSubmission());
     };
     await runScriptStep((await getEpisode(episode.id))!, { send });
     const v1 = await latestScript(episode.id);
+    expect(v1?.scenes.map((scene) => scene.kind)).toEqual(["image", "image", "image", "image"]);
     expect(v1).toMatchObject({ version: 1, source: "generated", model: "claude-opus-5-5" });
     // 근거 문장의 "완치율"도 걸린다: 자동 반려하지 않고 사람이 문맥을 보고 판단하도록 경고만 남긴다.
     expect(v1?.warnings).toEqual([{ field: "scenes.3", message: '"완치" — 의약품 오인 표현(질병의 치료·처방)' }]);
@@ -70,7 +71,7 @@ describe.skipIf(!testDatabaseUrl)("대본 단계 (실제 DB)", () => {
     await runScriptStep((await getEpisode(episode.id))!, {
       send: async (params) => {
         prompt = String(params.messages[0].content);
-        return reply(validSubmission());
+        return reply(imageSubmission());
       },
     });
     expect(prompt).toContain("최근 편");
@@ -85,7 +86,7 @@ describe.skipIf(!testDatabaseUrl)("대본 단계 (실제 DB)", () => {
     const systems: string[] = [];
     const send: SendMessage = async (params) => {
       systems.push(String(params.system));
-      return reply(validSubmission());
+      return reply(imageSubmission());
     };
     const skin = await createEpisode({ topic: "세라마이드", outline: "", channel: "raccoon" });
     await runScriptStep((await getEpisode(skin.id))!, { send });
@@ -112,7 +113,7 @@ describe.skipIf(!testDatabaseUrl)("대본 단계 (실제 DB)", () => {
     const systems: string[] = [];
     const send: SendMessage = async (params) => {
       systems.push(String(params.system));
-      return reply(validSubmission());
+      return reply(imageSubmission());
     };
     for (const channel of ["raccoon", "saesae"]) {
       const episode = await createEpisode({ topic: "공통", outline: "", channel });
@@ -129,7 +130,7 @@ describe.skipIf(!testDatabaseUrl)("대본 단계 (실제 DB)", () => {
     const { runScriptStep } = await import("@/pipeline/steps/script");
     const { latestScript, saveEditedScript } = await import("@/pipeline/scripts");
     const episode = await createEpisode({ topic: "수정", outline: "" });
-    await runScriptStep((await getEpisode(episode.id))!, { send: async () => reply(validSubmission()) });
+    await runScriptStep((await getEpisode(episode.id))!, { send: async () => reply(imageSubmission()) });
     const base = (await latestScript(episode.id))!;
 
     const edited = await saveEditedScript(

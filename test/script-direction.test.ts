@@ -4,7 +4,7 @@ import { canEditDirection } from "@/pipeline/episodes";
 import { buildUserPrompt } from "@/pipeline/script/prompt";
 import { lengthRules } from "@/pipeline/script/schema";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
-import { validSubmission } from "./helpers/script";
+import { imageSubmission } from "./helpers/script";
 
 const base = {
   topic: "PDRN",
@@ -75,7 +75,7 @@ describe.skipIf(!testDatabaseUrl)("대본 방향 (실제 DB)", () => {
           role: "assistant",
           model: "claude-haiku-5-5",
           stop_reason: "tool_use",
-          content: [{ type: "tool_use", id: "tu", name: "submit_script", input: validSubmission() }],
+          content: [{ type: "tool_use", id: "tu", name: "submit_script", input: imageSubmission() }],
           usage: { input_tokens: 10, output_tokens: 5 },
         } as unknown as Anthropic.Beta.Messages.BetaMessage;
       },

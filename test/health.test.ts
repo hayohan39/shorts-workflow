@@ -23,6 +23,10 @@ describe("summarize", () => {
 });
 
 describe("redact", () => {
+  it("Google API 키를 가린다", () => {
+    expect(redact("key=AIza" + "A".repeat(35))).toBe("key=***");
+  });
+
   it("연결 문자열을 가린다", () => {
     const message = 'connect failed: postgresql://user:secret@ep-x.neon.tech/db?sslmode=require';
     expect(redact(message)).toBe("connect failed: postgres://***");

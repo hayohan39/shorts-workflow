@@ -5,7 +5,7 @@ import { formatUsd, roundCost } from "@/pipeline/script/pricing";
 import { buildSystemPrompt, buildUserPrompt, type PromptInput } from "@/pipeline/script/prompt";
 import {
   countChars,
-  SUBMISSION_SCHEMA,
+  submissionSchema,
   toDraft,
   validateScript,
   type Problem,
@@ -54,14 +54,14 @@ export interface GeneratedScript {
   usage: ScriptUsage;
 }
 
-const SUBMIT_TOOL: Anthropic.Beta.Messages.BetaTool = {
+const submitTool = (imageOnly: boolean): Anthropic.Beta.Messages.BetaTool => ({
   name: TOOL_NAME,
   description: "조사를 마친 뒤 완성된 쇼츠 대본을 제출한다. 반드시 이 도구로 제출해야 작업이 끝난다.",
   strict: true,
   // eager_input_streaming 은 켜지 않는다: 켜면 서버가 입력을 검증하지 않는데, 입력이 작아서
   // 스트리밍 이득보다 strict 스키마 보장이 더 중요하다.
-  input_schema: SUBMISSION_SCHEMA as unknown as Anthropic.Beta.Messages.BetaTool["input_schema"],
-};
+  input_schema: submissionSchema(imageOnly) as unknown as Anthropic.Beta.Messages.BetaTool["input_schema"],
+});
 
 /** 채널마다 다른 대본 지침과 설명란 끝 문구(채널 설정), 모든 채널 공통 지침(설정). */
 export interface ScriptChannel {
@@ -79,7 +79,7 @@ export interface GenerateOptions {
 }
 
 /** 모델에 맞는 요청 옵션(도구 버전·effort·대체 모델). */
-export function requestOptions(model: string, channelGuide = "", commonGuide = ""): Omit<Params, "messages"> {
+export function requestOptions(model: string, channelGuide = "", commonGuide = "", imageOnly = false): Omit<Params, "messages"> {
   const profile = modelProfile(model);
   return {
     model,
@@ -88,7 +88,7 @@ export function requestOptions(model: string, channelGuide = "", commonGuide = "
     tools: [
       { type: profile.webSearch, name: "web_search", max_uses: 12 },
       { type: profile.webFetch, name: "web_fetch", max_uses: 8 },
-      SUBMIT_TOOL,
+      submitTool(imageOnly),
     ],
     ...(profile.effort ? { output_config: { effort: "high" as const } } : {}),
     ...(profile.fallbacks ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
@@ -133,7 +133,7 @@ async function generateLoop(
   usage: ScriptUsage,
 ): Promise<GeneratedScript> {
   const progress = options.onProgress ?? (async () => {});
-  const base = requestOptions(options.model, options.channel?.guide, options.channel?.commonGuide);
+  const base = requestOptions(options.model, options.channel?.guide, options.channel?.commonGuide, input.rules.imageOnly);
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: buildUserPrompt(input) }];
   let corrections = 0;
   let reminded = false;

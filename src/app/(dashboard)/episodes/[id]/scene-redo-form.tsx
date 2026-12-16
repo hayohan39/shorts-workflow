@@ -15,7 +15,7 @@ export function SceneRedoForm({
   episodeId: number;
   sceneNo: number;
   prompt: string;
-  /** "약 $0.10" */
+  /** "약 $0.05" */
   cost: string;
   maxLength: number;
   afterCompose: boolean;

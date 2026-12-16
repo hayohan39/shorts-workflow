@@ -22,7 +22,7 @@ import { activeCharacter, characterPrompt } from "@/pipeline/character";
 import { getChannel } from "@/pipeline/channels";
 import { meterClaude, recordUsage } from "@/pipeline/usage";
 
-// 하박 이미지 만들기(음악형의 render 단계). Gemini 이미지(장당 약 $0.10)와 Claude(프롬프트, $0.01 미만)를 쓴다.
+// 하박 이미지 만들기(음악형의 render 단계). Gemini 이미지(장당 약 $0.05)와 Claude(프롬프트, $0.01 미만)를 쓴다.
 //   1. 구성이 없으면: 구간을 가사 줄 경계로 2~3 장면으로 나누고(music/scenes.ts) Claude 가 장면별 프롬프트를 쓴다.
 //   2. 지금 구성에서 이미지가 없는 장면만 만든다(다시 만들기로 밀어낸 장면 포함). 끝난 장면은 저장하고, 다시 시도하면 나머지만.
 

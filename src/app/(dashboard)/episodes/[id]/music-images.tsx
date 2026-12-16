@@ -10,7 +10,7 @@ import { ClearPlanButton, ImagePlanForm, ReopenMusicButton, SceneImageUploader }
 import { RunStepButton } from "./run-step-button";
 
 // 하박 이미지 탭: 장면 구성(구간을 가사 줄 경계로 2~3 장면) · 장면별 이미지 · 프롬프트 고치기 · 직접 올리기.
-// 이미지 만들기(render)는 Gemini 이미지(장당 약 $0.10)를 쓴다. 버튼에 예상 비용을 적고, 누르는 것이 실행 확인이다.
+// 이미지 만들기(render)는 Gemini 이미지(장당 약 $0.05)를 쓴다. 버튼에 예상 비용을 적고, 누르는 것이 실행 확인이다.
 
 export function MusicImagesPanel({
   episode,
