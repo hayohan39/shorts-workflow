@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { generateScript, ScriptGenerationError, type SendMessage } from "@/pipeline/script/generate";
 import { modelProfile } from "@/pipeline/script/model";
 import { lengthRules, type ScriptSubmission } from "@/pipeline/script/schema";
-import { validSubmission } from "./helpers/script";
+import { imageSubmission, validSubmission } from "./helpers/script";
 
 type Message = Anthropic.Beta.Messages.BetaMessage;
 type Params = Parameters<SendMessage>[0];
@@ -30,6 +30,19 @@ function fake(responses: Message[]) {
 const input = { topic: "PDRN", rules: lengthRules(35), outline: "소개 → 효과", reviewerNote: null, previousNarration: null, recentEpisodes: [] };
 
 describe("대본 생성 (가짜 API)", () => {
+  it.each([null, 35])("절약형은 첫 장면도 이미지로 제한하고 혼합 응답을 교정한다 (%s)", async (seconds) => {
+    const images = imageSubmission();
+    const { send, calls } = fake([submit(validSubmission()), submit(images)]);
+    const rules = { ...lengthRules(seconds), imageOnly: true };
+    const result = await generateScript({ ...input, rules }, { model: "m", send });
+    expect(calls).toHaveLength(2);
+    expect(JSON.stringify(calls[0].messages)).toContain("첫 장면 포함 모두 정지 이미지");
+    expect(calls[0].tools?.at(-1)).toMatchObject({
+      input_schema: { properties: { scenes: { items: { properties: { kind: { enum: ["image"] } } } } } },
+    });
+    expect(result.draft.scenes.every((scene) => scene.kind === "image")).toBe(true);
+  });
+
   it("웹 검색 도구·strict 제출 도구·effort high·서버 대체 모델로 요청하고, 제출을 받으면 끝낸다", async () => {
     const { send, calls } = fake([submit(validSubmission())]);
     const result = await generateScript(input, { model: "claude-opus-5-5", send });

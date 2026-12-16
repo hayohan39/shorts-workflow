@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { exampleLines, ideaContent, scriptContent, type ChannelExample } from "@/pipeline/examples";
 import type { SendMessage } from "@/pipeline/script/generate";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
-import { validSubmission } from "./helpers/script";
+import { imageSubmission } from "./helpers/script";
 
 const example = (verdict: "good" | "bad", content: string, note = ""): ChannelExample => ({
   id: 1,
@@ -126,7 +126,7 @@ describe.skipIf(!testDatabaseUrl)("참고 사례 (실제 DB)", () => {
     const prompts: string[] = [];
     const send: SendMessage = async (params) => {
       prompts.push(String(params.messages[0].content));
-      return reply("submit_script", validSubmission());
+      return reply("submit_script", imageSubmission());
     };
     await runScriptStep((await getEpisode(episode.id))!, { send });
     const saved = await ex.saveScriptExample(episode.id, "bad", "장면마다 끊김");

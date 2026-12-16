@@ -175,7 +175,7 @@ export async function saveEditedScript(
     // 설명란은 사람이 쓴 그대로 둔다(출처·고지 포함 여부는 경고로 알린다).
     description: edit.description.trim(),
   };
-  const { errors, warnings } = validateScript(draft, rules);
+  const { errors, warnings } = validateScript(draft, { ...rules, imageOnly: base.scenes.every((scene) => scene.kind === "image") });
   if (errors.length) throw new RangeError(errors.map((p) => p.message).join(" / "));
   // 채널 설정의 설명란 끝 문구(고지)를 지웠으면 알린다.
   if (descriptionFooter.trim() && !draft.description.includes(descriptionFooter.trim())) {

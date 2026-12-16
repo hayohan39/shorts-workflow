@@ -23,3 +23,10 @@ export function validSubmission(overrides: Partial<ScriptSubmission> = {}): Scri
     ...overrides,
   };
 }
+
+/** 새 생성형 대본의 strict 응답 예시. */
+export function imageSubmission(): ScriptSubmission {
+  const draft = validSubmission();
+  for (const scene of draft.scenes) scene.kind = "image";
+  return draft;
+}

@@ -42,7 +42,10 @@ export async function runScriptStep(
     {
       topic: episode.topic,
       // 편집형은 고른 클립 수가 장면 수.
-      rules: lengthRules(episode.targetSeconds, episode.route === "clips" ? { scenes: picks.length } : {}),
+      rules: {
+        ...lengthRules(episode.targetSeconds, episode.route === "clips" ? { scenes: picks.length } : {}),
+        imageOnly: episode.route === "ai",
+      },
       outline: episode.outline,
       direction: episode.scriptDirection,
       reviewerNote: previous?.reviewerNote ?? null,
