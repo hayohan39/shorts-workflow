@@ -1,17 +1,18 @@
 # 연결된 API 정리
 
-> 2026-11-11 기준(main, #30 까지). 키는 모두 GitHub Secrets(Actions) 또는 Vercel 환경변수에 있고, 저장소에는 없다.
+> [현재 구현](status.md)의 연동 목록이다. 아래 키 이름은 필요한 설정이며 운영 환경의 등록 여부는 별도로 확인한다.
 > 결정 기록은 [decisions.md](decisions.md), 영상 소스 자세한 내용은 [clips-plan.md](clips-plan.md).
 
 ## 1. 영상 제작 (유료)
 
 | 서비스 | 앱에서 하는 일 | 대시보드에서 고르는 것 | 비용 | 키 |
 | --- | --- | --- | --- | --- |
-| **Claude API** (Anthropic) | ① 대본 생성(웹 검색으로 근거 조사) ② 영상 소스 검색 키워드 | 설정 → 대본 모델: Haiku 5.5(기본) · Sonnet · Opus. 키워드는 Haiku 고정 | 대본 1회 수 센트, 키워드 1회 < $0.001 | `ANTHROPIC_API_KEY` (GitHub) |
+| **Claude API** (Anthropic) | ① 대본 생성(웹 검색으로 근거 조사) ② 영상 소스 검색 키워드 ③ 기획안·하박 이미지 프롬프트 등 | 설정 → 대본 모델: Haiku 5.5(기본) · Sonnet · Opus. 추천 등은 보조 모델 설정 사용 | 대본 1회 수 센트, 키워드 1회 < $0.001 | `ANTHROPIC_API_KEY` (GitHub) |
 | **Google Gemini API** | ① 장면 영상(Omni 1.2 Flash, 720p) ② 장면·하박 이미지(Nano Banana 2, 캐릭터 참고 이미지 최대 3장) | Google AI Studio 에서 키 발급, 선불 충전. 설정의 영상·이미지 모델은 이 둘뿐 | 영상 초당 약 $0.07(5초 장면 $0.35), 이미지 장당 약 $0.10(9:16 2K) | `GEMINI_API_KEY` (GitHub) |
 | **Google Cloud Text-to-Speech** | 내레이션(기본, Chirp 3 HD) · 목소리 미리 듣기 샘플(설정에서 한 번, 약 700자) | 쇼츠·설정 → 음성 모델 Chirp 3 HD, 한국어 목소리 30종 | 월 100만 자 무료(쇼츠 한 편 약 400자). 넘을 것 같으면 만들지 않는다 | `GOOGLE_TTS_API_KEY` (GitHub) |
 
 - 기본 모델: 영상 Gemini Omni 1.2 Flash · 이미지 Gemini Nano Banana 2 (`src/pipeline/providers/gemini.ts`) · 음성 Chirp 3 HD.
+- 사용량 탭은 [usage_events 기록](../src/pipeline/usage.ts)을 기간별로 집계한다. 토큰·생성량과 예상 비용은 기록된 호출 기준이며 실제 청구액과 다를 수 있다.
 - 장면 생성 비용은 생성물마다 예상 달러로 남고, 대시보드 첫 화면에 이번 달 합계가 나온다. 실제 청구는 AI Studio 사용량 화면.
 - Claude 모델 목록·실제 비용은 매일 03:17 KST 자동 조회, 설정 화면에서 새로 고칠 수 있다.
 - 2026-12-11 ManyMotions(장면 생성·ElevenLabs 내레이션)는 뺐다([decisions.md](decisions.md)).
