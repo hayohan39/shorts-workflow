@@ -59,7 +59,7 @@ export function isExampleVerdict(value: unknown): value is ExampleVerdict {
 export function ideaContent(idea: { title: string; hook: string; outline: string; musicStyle?: string | null }): string {
   return [
     `제목: ${idea.title}`,
-    `훅: ${idea.hook}`,
+    ...(idea.hook ? [`훅: ${idea.hook}`] : []),
     "목차:",
     idea.outline,
     ...(idea.musicStyle ? [`Suno 스타일: ${idea.musicStyle}`] : []),
@@ -109,7 +109,7 @@ export async function saveIdeaExample(ideaId: number, verdict: ExampleVerdict, n
       channel: idea.channel,
       kind: "idea",
       verdict,
-      content: ideaContent({ ...idea, musicStyle: idea.music_style }),
+      content: ideaContent({ ...idea, hook: idea.channel === "music" ? "" : idea.hook, musicStyle: idea.music_style }),
       note: checkNote(note),
     },
   );
@@ -167,7 +167,7 @@ export function exampleLines(examples: Record<ExampleVerdict, ChannelExample[]>,
   ];
   return [
     "",
-    `이 채널에서 사용자가 직접 고른 참고 ${what}. 좋은 예의 말투·흐름·재치·구성을 참고하되 내용을 베끼지 말고, 피할 예의 문제는 되풀이하지 않는다.`,
+    `이 채널에서 사용자가 직접 고른 참고 ${what}. 좋은 예의 말투·흐름·${what === "노래 시나리오" ? "" : "재치·"}구성을 참고하되 내용을 베끼지 말고, 피할 예의 문제는 되풀이하지 않는다.`,
     ...examples.good.flatMap((example, i) => block(example, `좋은 예 ${i + 1}`, "좋은 점")),
     ...examples.bad.flatMap((example, i) => block(example, `피할 예 ${i + 1}`, "피할 점")),
   ];
