@@ -264,7 +264,7 @@ export function toDraft(submission: ScriptSubmission, descriptionFooter = ""): S
  * errors: 다음 단계(장면 생성)가 깨지는 문제 → Claude 에게 고치게 하거나 저장을 막는다.
  * warnings: 사람이 보고 판단할 문제 → 검토 화면에 표시.
  */
-export function validateScript(draft: ScriptDraft, rules: LengthRules): { errors: Problem[]; warnings: Problem[] } {
+export function validateScript(draft: ScriptDraft, rules: LengthRules, preservedScenes?: Scene[]): { errors: Problem[]; warnings: Problem[] } {
   const errors: Problem[] = [];
   const warnings: Problem[] = [];
   const { scenes } = draft;
@@ -277,14 +277,17 @@ export function validateScript(draft: ScriptDraft, rules: LengthRules): { errors
   }
   const videos = scenes.filter((scene) => scene.kind === "video").length;
   const images = scenes.filter((scene) => scene.kind === "image").length;
-  const wantVideos = rules.imageOnly ? 0 : videoScenesFor(scenes.length);
+  // 직접 수정에서는 영상 일부를 이미지로 바꾼 수정본도 기존 장면 구성을 유지한다.
+  const wantVideos = preservedScenes
+    ? preservedScenes.filter((scene) => scene.kind === "video").length
+    : rules.imageOnly ? 0 : videoScenesFor(scenes.length);
   if (videos !== wantVideos || images !== scenes.length - wantVideos) {
     errors.push({
       field: "scenes",
       message: `장면 ${scenes.length}개면 영상 ${wantVideos}개 + 이미지 ${scenes.length - wantVideos}개여야 합니다(현재 영상 ${videos}, 이미지 ${images}).`,
     });
   }
-  if (!rules.imageOnly && scenes[0] && scenes[0].kind !== "video") {
+  if (!preservedScenes && !rules.imageOnly && scenes[0] && scenes[0].kind !== "video") {
     errors.push({ field: "scenes", message: "1번 장면(훅)은 영상이어야 합니다." });
   }
   scenes.forEach((scene) => {

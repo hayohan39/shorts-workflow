@@ -1,3 +1,5 @@
+import { ReeditForm } from "./reedit-form";
+import { planTimeline } from "@/pipeline/compose/timeline";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
@@ -8,7 +10,7 @@ import { formatDateTime, formatElapsed, kstInputValue } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
 import { listAssets } from "@/pipeline/assets";
 import { attributionText, hasShareAlike } from "@/pipeline/clips/attribution";
-import { canFillScenes, descriptionWithCredits, sceneClips } from "@/pipeline/clips/episode";
+import { CLIP_MODEL, canFillScenes, descriptionWithCredits, sceneClips } from "@/pipeline/clips/episode";
 import { channelLabel, getChannel } from "@/pipeline/channels";
 import { canPick, listPicks, pickCountOk } from "@/pipeline/clips/picks";
 import { isSelectable } from "@/pipeline/clips/select";
@@ -19,7 +21,7 @@ import { EXAMPLE_NOTE_MAX, getEpisodeExample } from "@/pipeline/examples";
 import { ExampleButtons } from "@/components/example-buttons";
 import { getSettings } from "@/pipeline/settings";
 import { formatUsd } from "@/pipeline/script/pricing";
-import { lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
+import { TAIL_SECONDS, lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
 import { canReopenScript, isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { estimateScenesUsd, sceneUsd, scenesDone, usdLabel, VIDEO_USD_PER_SECOND_LABEL } from "@/pipeline/steps/render";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
@@ -96,6 +98,8 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
   const missingScenes = script ? script.scenes.filter((scene) => !scenes.has(scene.no)) : [];
   const renderEstimate = usdLabel(estimateScenesUsd(missingScenes));
   const finalVideo = assets.find((asset) => asset.kind === "final" && asset.url);
+  const spokenSeconds = Number(finalVideo?.meta.seconds) - TAIL_SECONDS;
+  const timeline = script?.scenes.length && spokenSeconds > 0 ? planTimeline(script.scenes, spokenSeconds) : null;
   const canFill = Boolean(script) && canFillScenes(episode);
   const clips = await sceneClips(scenes);
 
@@ -469,6 +473,19 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
 
         {tab === "upload" ? (
           <>
+            {episode.status === "uploaded" && episode.route === "ai" && script && !busy && (
+              <ReeditForm
+                id={id}
+                price={sceneUsd("image")}
+                videos={script.scenes.flatMap((scene) => {
+                  const asset = scenes.get(scene.no);
+                  if (asset?.kind !== "video" || asset.model === CLIP_MODEL) return [];
+                  const t = timeline?.scenes.find((item) => item.no === scene.no);
+                  const time = t ? `${t.start.toFixed(1)}~${(t.start + t.duration).toFixed(1)}초` : "";
+                  return [{ no: scene.no, time, narration: scene.narration }];
+                })}
+              />
+            )}
             {episode.youtubeVideoId ? (
               <section>
                 <h2>올린 영상</h2>

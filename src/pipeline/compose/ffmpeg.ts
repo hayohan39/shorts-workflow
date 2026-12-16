@@ -4,7 +4,7 @@ import type { Timeline } from "@/pipeline/compose/timeline";
 
 // ffmpeg 로 장면·내레이션·자막을 합쳐 1080×1920·30fps MP4 를 만든다.
 //   영상 장면: 화면을 꽉 채우게 자르고, 원본이 장면(내레이션)보다 짧으면 최대 MAX_SLOWDOWN 배까지 느리게 재생하고,
-//     그래도 모자라면 처음부터 다시 돈다(예전에는 마지막 프레임을 멈춰 늘려 영상이 끊겨 보였다). 원본 소리는 쓰지 않는다.
+//     모자란 부분은 마지막 화면을 천천히 확대해 이어 간다. 원본 소리는 쓰지 않는다.
 //     원본(24fps)을 늦추면 12~16fps 가 되는데, 그대로 30fps 로 맞추면 같은 프레임이 2~3장씩 불규칙하게 반복돼
 //     화면이 덜덜 떨린다(2026-12-12 #16 실측: 평균 5px 이동이 0px·10px 로 번갈아 튐). 앞뒤 프레임을 섞어 30fps 로 채운다.
 //   이미지 장면: 천천히 확대하면서 좌우로 조금씩 이동(장면마다 방향을 바꾼다). zoompan 은 자르는 위치·크기를 정수 픽셀로
@@ -30,11 +30,11 @@ export interface ComposeInputs {
   output: string;
   /** 음악형: 음원의 이 시각(초)부터 영상 길이만큼 쓰고, 앞뒤를 짧게 페이드한다. */
   audioStart?: number;
-  /** 영상 장면의 원본 길이(초, 장면 번호 → 초). 모르면 느리게 하지 않고 반복만 한다. */
+  /** 영상 장면의 원본 길이(초, 장면 번호 → 초). 모르면 원래 속도로 재생한다. */
   videoSeconds?: Map<number, number>;
 }
 
-/** 영상 장면을 늦출 수 있는 최대 배율(2 = 절반 속도). 이보다 느리면 어색해서, 넘는 만큼은 처음부터 다시 돈다. */
+/** 영상 장면을 늦출 수 있는 최대 배율(2 = 절반 속도). 이보다 느리면 어색해서, 넘는 부분은 마지막 화면을 사용한다. */
 export const MAX_SLOWDOWN = 2;
 
 /** 원본을 장면 길이에 맞추는 재생 배율(1 = 그대로, 2 = 절반 속도). 원본이 더 길면 1(앞부분만 쓴다). */
@@ -95,15 +95,18 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
     if (!file) throw new Error(`${scene.no}번 장면 파일이 없습니다.`);
     const d = scene.duration.toFixed(3);
     if (scene.kind === "video") {
-      const slow = slowdownFor(inputs.videoSeconds?.get(scene.no), scene.duration);
-      // 끝없이 반복 입력(-stream_loop -1)해 두고 장면 길이에서 자른다 → 늦춰도 모자라면 처음부터 다시 돈다.
-      args.push("-stream_loop", "-1", "-i", file);
-      // framerate: 원본 해상도에서 앞뒤 프레임을 섞어 30fps 로(장면이 바뀌는 반복 지점은 섞지 않는다). 늦추지 않아도 24→30fps 떨림을 없앤다.
+      const source = inputs.videoSeconds?.get(scene.no);
+      const slow = slowdownFor(source, scene.duration);
+      args.push("-i", file);
+      // 원본을 되감지 않는다. 마지막 화면으로 부족한 프레임을 채우고, 긴 정지 구간에는
+      // 장면 처음부터 같은 확대 효과를 걸어 영상 끝에서 구도가 갑자기 바뀌지 않게 한다.
+      const pan = !source || scene.duration - source * slow > 1 / FPS
+        ? `${kenBurns(scene.duration, index % 2 === 0)},` : "";
       filters.push(
         frameScene(
           index,
           `${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ""}framerate=fps=${FPS},`,
-          `trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`,
+          `tpad=stop_mode=clone:stop_duration=${d},trim=duration=${d},setpts=PTS-STARTPTS,${pan}format=yuv420p`,
         ),
       );
     } else {
