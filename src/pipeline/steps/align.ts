@@ -13,6 +13,7 @@ import { readAnthropicKey } from "@/pipeline/providers/anthropic";
 import { createSender, type SendMessage } from "@/pipeline/script/generate";
 import { DEFAULT_ASSIST_MODEL } from "@/pipeline/script/model";
 import { getSettings } from "@/pipeline/settings";
+import { meterClaude } from "@/pipeline/usage";
 
 // 가사 맞추기(align, 하박 음악형). 유료 API 를 쓰지 않는다(GitHub Actions 안에서 오픈소스로).
 //   음원 내려받기 → scripts/align/transcribe.py(Demucs 보컬 분리 + faster-whisper 받아쓰기 + 보컬 시작 시각)
@@ -99,7 +100,11 @@ async function nameSong(
   deps: AlignDeps,
 ): Promise<string | null> {
   try {
-    const send = deps.send ?? createSender(new Anthropic({ apiKey: readAnthropicKey() }));
+    const send = meterClaude(deps.send ?? createSender(new Anthropic({ apiKey: readAnthropicKey() })), {
+      kind: "music_title",
+      episodeId: episode.id,
+      channel: episode.channel,
+    });
     const model = (await getSettings()).assistModel || DEFAULT_ASSIST_MODEL;
     const song = await writeSongTitle({ ...track, ...(await musicGuidance(episode)) }, { model, send });
     await setEpisodeTitle(episode.id, song.title, song.concept);
