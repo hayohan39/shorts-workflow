@@ -5,6 +5,7 @@ import { createBlobPut, readBlobToken, type BlobPut } from "@/pipeline/providers
 import { createSynthesizer, readGoogleTtsKey, type Synthesize } from "@/pipeline/providers/google-tts";
 import { latestScript } from "@/pipeline/scripts";
 import { getSettings } from "@/pipeline/settings";
+import { recordUsage } from "@/pipeline/usage";
 import { DEFAULT_VOICE_MODEL, GOOGLE_FREE_CHARS, isVoiceModel, pickVoice, type VoiceModel } from "@/pipeline/voices";
 
 // 내레이션 생성(⑤-1). Google Chirp 3 HD(Cloud Text-to-Speech)로 음성 파일 하나를 만들어 Vercel Blob 에 두고
@@ -87,6 +88,16 @@ export async function runVoiceStep(
       chars: text.length,
       scriptVersion: script.version,
     },
+  });
+  // 월 무료 한도 안에서만 만들어 비용은 0. 글자 수를 남긴다.
+  await recordUsage({
+    kind: "narration",
+    provider: "google_tts",
+    model,
+    episodeId: episode.id,
+    channel: episode.channel,
+    units: text.length,
+    usd: 0,
   });
   await progress(
     `내레이션 저장 · Google 무료 한도 ${(used + text.length).toLocaleString("ko-KR")}/${GOOGLE_FREE_CHARS.toLocaleString("ko-KR")}자`,

@@ -10,10 +10,11 @@ export interface NavChannel {
 
 const FIXED = [
   { href: "/clips", label: "클립 보관함" },
+  { href: "/usage", label: "사용량" },
   { href: "/settings", label: "설정" },
 ];
 
-/** 상단 메뉴: 채널마다 탭 하나 + 클립 보관함 + 설정. 지금 보고 있는 메뉴를 표시한다. */
+/** 상단 메뉴: 채널마다 탭 하나 + 클립 보관함 + 사용량 + 설정. 지금 보고 있는 메뉴를 표시한다. */
 export function NavLinks({ channels }: { channels: NavChannel[] }) {
   const pathname = usePathname();
   const links = [...channels.map((channel) => ({ href: `/channels/${channel.slug}`, label: channel.label })), ...FIXED];

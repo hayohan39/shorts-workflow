@@ -104,7 +104,7 @@ describe("Gemini 이미지", () => {
       },
       pathname: "episodes/1/scene-5.jpg",
     });
-    expect(made).toEqual({ url: "https://blob.example/episodes/1/scene-5.jpg", costUsd: 0.1 });
+    expect(made).toEqual({ url: "https://blob.example/episodes/1/scene-5.jpg", costUsd: 0.1, units: 1 });
     expect(uploads).toEqual([{ pathname: "episodes/1/scene-5.jpg", type: "image/jpeg" }]);
     expect(calls.map((call) => call.url).slice(0, 2)).toEqual([
       "https://blob.example/ref-1.png",

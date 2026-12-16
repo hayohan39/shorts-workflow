@@ -20,6 +20,7 @@ import {
 } from "@/pipeline/steps/render";
 import { activeCharacter, characterPrompt } from "@/pipeline/character";
 import { getChannel } from "@/pipeline/channels";
+import { meterClaude, recordUsage } from "@/pipeline/usage";
 
 // 하박 이미지 만들기(음악형의 render 단계). Gemini 이미지(장당 약 $0.10)와 Claude(프롬프트, $0.01 미만)를 쓴다.
 //   1. 구성이 없으면: 구간을 가사 줄 경계로 2~3 장면으로 나누고(music/scenes.ts) Claude 가 장면별 프롬프트를 쓴다.
@@ -70,7 +71,7 @@ export async function runMusicImagesStep(
         ...(await musicGuidance(episode)),
         character: character ? { name: character.name, description: character.description } : null,
       },
-      { model, send: deps.send },
+      { model, send: meterClaude(deps.send, { kind: "music_prompts", episodeId: episode.id, channel: episode.channel }) },
     );
     const versions = assets.map((asset) => Number(asset.meta.planVersion)).filter(Number.isFinite);
     plan = {
@@ -118,6 +119,15 @@ export async function runMusicImagesStep(
         costUsd: made.costUsd,
         ...(withRef ? { character: true } : {}),
       },
+    });
+    await recordUsage({
+      kind: "music_image",
+      provider: "gemini",
+      model: modelId,
+      episodeId: episode.id,
+      channel: episode.channel,
+      units: made.units,
+      usd: made.costUsd,
     });
     finished++;
     spent += made.costUsd;

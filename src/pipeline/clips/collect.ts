@@ -13,6 +13,7 @@ import {
   type SourceResult,
 } from "@/pipeline/clips/store";
 import { SOURCE_LABELS, type ClipCandidate, type ClipSourceId, type SourceAdapter } from "@/pipeline/clips/types";
+import { meterClaude } from "@/pipeline/usage";
 
 // 수집 한 번: 주제 → 영어 키워드 → 소스마다 키워드별 검색(24시간 캐시) → 라이선스 재확인 → 선별 → DB.
 // 소스 하나가 실패하거나 한도에 걸려도 나머지 소스로 계속한다. 이유는 소스별 결과(source_results)에 남긴다.
@@ -42,7 +43,10 @@ function recordingFetch(source: ClipSourceId, fetchImpl: typeof fetch): typeof f
 
 export async function collectClips(collection: ClipCollection, deps: CollectDeps): Promise<ClipCollection> {
   const now = deps.now ?? Date.now;
-  const { keywords, costUsd } = await expandKeywords(collection.topic, deps.send);
+  const { keywords, costUsd } = await expandKeywords(
+    collection.topic,
+    meterClaude(deps.send, { kind: "clip_keywords", episodeId: collection.episodeId }),
+  );
   const retryAt = new Map((await listSourceStates()).map((state) => [state.source, state.retryAt]));
 
   const candidates: ClipCandidate[] = [];

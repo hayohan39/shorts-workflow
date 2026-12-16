@@ -21,6 +21,7 @@ import {
 import { CHARS_PER_SECOND, countChars, type Scene } from "@/pipeline/script/schema";
 import { latestScript } from "@/pipeline/scripts";
 import { getSettings, type Settings } from "@/pipeline/settings";
+import { recordUsage } from "@/pipeline/usage";
 
 // 장면 생성(⑤-2): 대본의 장면마다 영상·이미지를 Google Gemini 로 만들어 Vercel Blob 에 저장한다(2026-12-11~, ManyMotions 제거).
 //   영상: Gemini Omni 1.2 Flash(720p) · 이미지: Nano Banana 2(2K, 캐릭터 참고 이미지 최대 3장)
@@ -106,7 +107,7 @@ export function defaultRenderDeps(): RenderStepDeps {
 export async function generateToBlob(
   deps: RenderStepDeps,
   input: { kind: Scene["kind"]; modelId: string; params: Record<string, unknown>; pathname: string },
-): Promise<{ url: string; costUsd: number }> {
+): Promise<{ url: string; costUsd: number; units: number }> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const key = deps.geminiKey ?? readGeminiKey();
   const prompt = String(input.params.prompt ?? "");
@@ -118,7 +119,8 @@ export async function generateToBlob(
       { key, fetchImpl, poll: deps.geminiPoll },
     );
     const { url } = await deps.put(input.pathname, video.bytes, video.mimeType);
-    return { url, costUsd: geminiVideoUsd(seconds) };
+    const usd = geminiVideoUsd(seconds);
+    return { url, costUsd: usd, units: Math.round(usd / GEMINI_VIDEO_USD_PER_SECOND) };
   }
   const urls = Array.isArray(input.params.image_urls) ? (input.params.image_urls as string[]) : [];
   const references = await Promise.all(
@@ -130,7 +132,7 @@ export async function generateToBlob(
   );
   const image = await generateGeminiImage({ modelId: input.modelId, prompt, references, aspectRatio }, { key, fetchImpl });
   const { url } = await deps.put(input.pathname, image.bytes, image.mimeType);
-  return { url, costUsd: GEMINI_IMAGE_USD };
+  return { url, costUsd: GEMINI_IMAGE_USD, units: 1 };
 }
 
 /** 이 대본 버전으로 이미 만든 장면(장면 번호 → 생성물). "다시 만들기"로 물린 생성물(meta.retired)은 빼서 다시 만들게 한다. */
@@ -226,6 +228,15 @@ export async function runRenderStep(
         ...(withRef ? { character: true } : {}),
         ...(redo ? { redo: true } : {}),
       },
+    });
+    await recordUsage({
+      kind: scene.kind === "video" ? "scene_video" : "scene_image",
+      provider: "gemini",
+      model: modelId,
+      episodeId: episode.id,
+      channel: episode.channel,
+      units: made.units,
+      usd: made.costUsd,
     });
     finished++;
     spent += made.costUsd;

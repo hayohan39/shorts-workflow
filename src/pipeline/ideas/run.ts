@@ -21,6 +21,7 @@ import { categoryIdeaPromptKey, channelIdeaPromptKey, currentPrompts } from "@/p
 import { DEFAULT_ASSIST_MODEL } from "@/pipeline/script/model";
 import type { SendMessage } from "@/pipeline/script/generate";
 import { getSettings } from "@/pipeline/settings";
+import { meterClaude } from "@/pipeline/usage";
 
 // 추천 실행(Actions 의 ideas 단계, 매일 실행의 ideas-daily). 모델은 대본과 같은 설정(기본 Haiku)을 쓴다.
 //   생성형 채널: 카테고리마다 기획안 하나(ideas/generate.ts)
@@ -44,6 +45,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
   const run = await getIdeaRun(id);
   if (!run) throw new Error(`추천 실행 #${id} 을 찾을 수 없습니다.`);
   await startIdeaRun(id, options.runUrl ?? null);
+  const send = meterClaude(options.send, { kind: "ideas", channel: run.channel });
   try {
     const [channel, categories, topics, settings, examples] = await Promise.all([
       getChannel(run.channel),
@@ -75,7 +77,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
           items,
           examples: exampleLines(examples, "스토리 후보"),
         },
-        { model, send: options.send, onProgress },
+        { model, send, onProgress },
       );
       // 다음 추천은 덜 보여 준 소재·새 종류부터 보이게 센다.
       await markPoolShown(items.map((item) => item.id));
@@ -93,7 +95,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
           music: channel.route === "music",
           examples: exampleLines(examples, channel.route === "music" ? "노래 시나리오" : "기획안"),
         },
-        { model, send: options.send, onProgress },
+        { model, send, onProgress },
       );
     }
     const ideas = await finishIdeaRun(id, result.ideas, { model: result.model, costUsd: result.costUsd });
