@@ -19,7 +19,8 @@ node scripts/gh.mjs deploys          # 최근 main 배포 결과
 git log origin/main --oneline -10    # 최근 merge
 ```
 
-그리고 `docs/decisions.md` 에서 "미결" 항목을 확인한다.
+`AGENTS.md`의 공동 작업 규칙에 따라 `docs/status.md` 기준점 이후의 병합분을 실제 코드와 대조한다.
+`docs/todo.md`의 후속 작업과 `docs/decisions.md`의 미결 항목을 확인한다. 다른 에이전트의 열린 PR은 인계 내용도 읽는다.
 gh 자체가 안 되면 git 만으로라도 파악하고 "CI 상태는 확인 못 함" 이라고 적는다.
 
 ## 2. 보고 형식

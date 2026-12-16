@@ -1,32 +1,32 @@
 # shorts-workflow
 
-주제·목차를 넣으면 대본→영상→자막→유튜브 업로드까지 자동화하는 쇼츠 파이프라인
+네 채널에서 생성형·편집형·음악형 쇼츠를 제작하고 검토한 뒤 유튜브 업로드와 예약을 관리하는 Next.js 대시보드.
 
-[project-bootstrap](https://github.com/hayohan39/project-bootstrap) 으로 만든 프로젝트.
+**[현재 구현과 주요 병합](docs/status.md) · [남은 일](docs/todo.md) · [공동 작업 규칙](AGENTS.md)**
 
 ## 개발 흐름
 
-1. **Claude 세션**(claude.ai/code, 웹·모바일)에서 이 리포지토리를 골라 만들고 싶은 것을 요청
-2. Claude 가 브랜치 → 구현 → 커밋 → **PR** 생성
-3. CI 자동 실행 → 실패하면 Claude 가 자동 수정 (최대 3회)
-4. PR 에 프리뷰 링크(프로덕션 DB 복제본 사용)가 달리고, CI 가 통과하면 Claude 리뷰가 달림(PR 당 1회)
-5. **내가 리뷰 후 merge** → DB 마이그레이션 → Vercel 프로덕션 배포 → PR 에 결과 코멘트
+1. Claude Code 또는 Codex가 최신 main과 열린 PR을 확인하고 작업 브랜치를 준비한다.
+2. 구현과 관련 문서를 함께 갱신하고 검증 결과와 다음 작업을 [PR 양식](.github/pull_request_template.md)에 남긴다.
+3. 앱 변경 시 CI가 검사와 프리뷰를 진행한다. 사용자가 검토하고 병합하면 main 검사 후 마이그레이션과 Vercel 배포가 진행된다.
+   [문서 전용 변경](scripts/ci-changes.mjs)은 PR 앱 검사·프리뷰와 프로덕션 배포를 건너뛴다.
+4. 진행 상황은 `node scripts/gh.mjs pr-list`와 `node scripts/gh.mjs deploys`로 확인한다.
 
-수정이 필요하면 merge 대신 PR 에 `@claude <지시>` 코멘트.
-진행 상황은 Claude 세션에서 "지금 상황 알려줘".
+## 로컬 개발
 
-## 로컬 개발 (선택)
+Node.js 24, PostgreSQL, FFmpeg와 ffprobe를 준비한다. 개발용 `DATABASE_URL`과 별도 테스트용 `TEST_DATABASE_URL`을 셸에 설정한다.
+로그인에는 `DASHBOARD_PASSWORD`와 32자 이상의 `SESSION_SECRET`이 필요하다.
 
 ```bash
 npm ci
-echo 'DATABASE_URL=postgres://...' > .env.local   # 로컬 Postgres 또는 Neon 콘솔에서 만든 dev 브랜치
+npm run migrate
+npm run check
 npm run dev
-npm run check                # lint + typecheck + test + build
 ```
+
+`/api/health` 응답에서 `database.state`가 `ok`이고 적용된 마이그레이션 수가 맞는지 확인한다.
 
 ## 참고
 
-- 기획서: [docs/plan.md](docs/plan.md) · 1단계(MVP) 계획: [docs/mvp-plan.md](docs/mvp-plan.md) · 남은 할 일: [docs/todo.md](docs/todo.md)
-- 결정 기록: [docs/decisions.md](docs/decisions.md)
-- Claude 작업 규칙: [CLAUDE.md](CLAUDE.md)
-- 헬스체크: `/api/health`
+- [연동 API](docs/apis.md) · [유튜브 설정](docs/youtube-setup.md) · [결정 기록](docs/decisions.md)
+- [초기 기획](docs/plan.md) · [MVP 계획](docs/mvp-plan.md) · [Claude Code 세부 지침](CLAUDE.md)

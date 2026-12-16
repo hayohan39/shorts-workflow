@@ -1,5 +1,7 @@
 # shorts-pipeline 기획 브리프
 
+> 작성 당시의 계획이다. 현재 동작은 [구현 현황](status.md)과 [연동 목록](apis.md)을 참고한다.
+
 > 원본 기획서: https://claude.ai/code/artifact/7d3c5d02-c69e-4d99-972c-87189aa99fbc (2026-10-11)
 > 이 파일은 Claude Code 세션에 넘기기 위한 요약본이다. 수치·정책은 기획서 작성일 기준이며 구현 전에 다시 확인한다.
 
