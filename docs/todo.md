@@ -4,10 +4,16 @@
 
 ## 개발 확인
 
-- [ ] 하박 ‘자동 만들기’에서 이미지 생성에 필요한 키 전달 확인. [연속 실행 규칙](../src/pipeline/chain.ts)은
-  `align`에서 같은 프로세스의 `render`로 넘어가지만 [Actions](../.github/workflows/pipeline.yml)는 최초 입력이
-  `render`일 때만 `GEMINI_API_KEY`를 넘긴다. [음악 이미지 단계](../src/pipeline/steps/music-images.ts)에서
-  새 이미지가 필요한 경우를 대상으로 유료 호출 없이 키 전달 조건을 검증한다. 운영 실패 여부는 미확인이다.
+- [ ] 하박 ‘자동 만들기’의 키 전달을 별도 수정한다. [연속 실행](../src/pipeline/chain.ts)은 `align`에서 같은 프로세스의 `render`로 넘어가지만
+  [Actions](../.github/workflows/pipeline.yml)는 최초 입력이 `render`일 때만 Gemini 키를 전달한다.
+  새 이미지가 필요하면 키가 누락된다. 일반 가사 정렬과 Python 하위 프로세스에는 키를 주지 않고 자동 생성에만 전달되는지 모의 실행으로 확인한다.
+- [ ] 쇼츠별 재생성 비용을 분리하려면 [사용량 기록](../src/pipeline/usage.ts)에 재생성 여부를 추가한다. 이전 기록은 구분 불가로 표시한다.
+- [ ] Google 공식 가격표에서 Nano Banana 3의 모델 ID·2K 출력 단가·참고 이미지 입력 비용을 확인한 뒤 모델 변경 여부를 결정한다.
+
+## 보안 운영 확인
+
+- [ ] Google Cloud에서 Gemini 키의 API 제한과 비정상 사용 기록을 확인한다. 노출 징후가 있으면 키를 교체하고 이전 키를 폐기한다.
+- [ ] 기존 영상 다운로드가 다른 호스트나 리디렉션을 요구하면 키를 전달하기 전에 공식 다운로드 사양을 확인한다.
 
 ## 사용자와 확인할 운영 항목
 
