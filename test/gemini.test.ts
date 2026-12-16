@@ -73,6 +73,11 @@ describe("Gemini 이미지", () => {
         { key: "k", fetchImpl: blocked.fetchImpl },
       ),
     ).rejects.toThrow("IMAGE_SAFETY");
+    const reflected = fakeFetch({ status: 403, body: { error: { message: "Invalid test-key" } } });
+    await expect(generateGeminiImage(
+      { modelId: IMAGE, prompt: "x", references: [], aspectRatio: "9:16" },
+      { key: "test-key", fetchImpl: reflected.fetchImpl },
+    )).rejects.toThrow("Invalid ***");
     const broke = fakeFetch({ status: 402, body: { error: { message: "Your prepayment credits are depleted." } } });
     await expect(
       generateGeminiImage(
@@ -129,13 +134,13 @@ describe("Gemini 이미지", () => {
               { type: "thought", signature: "x" },
               {
                 type: "model_output",
-                content: [{ type: "video", uri: "https://files.example/v1:download", mime_type: "video/mp4" }],
+                content: [{ type: "video", uri: "https://generativelanguage.googleapis.com/v1beta/files/1:download", mime_type: "video/mp4" }],
               },
             ],
           }),
         );
       }
-      if (url === "https://files.example/v1:download") return new Response(Buffer.from("mp4"));
+      if (url === "https://generativelanguage.googleapis.com/v1beta/files/1:download") return new Response(Buffer.from("mp4"));
       throw new Error(`예상하지 못한 요청 ${url}`);
     }) as unknown as typeof fetch;
     const uploads: { pathname: string; type: string }[] = [];
@@ -164,7 +169,21 @@ describe("Gemini 이미지", () => {
       response_format: { type: "video", delivery: "uri", duration: "5s", resolution: "720p", aspect_ratio: "9:16" },
     });
     // 내려받기에도 같은 키를 쓴다
+    expect(calls.every((call) => call.init?.redirect === "error")).toBe(true);
     expect((calls.at(-1)!.init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("k");
+  });
+
+  it("다른 출처의 영상 주소로는 키를 보내지 않는다", async () => {
+    let requests = 0;
+    const fetchImpl = async () => {
+      requests++;
+      return Response.json({ status: "completed", steps: [{ content: [{ type: "video", uri: "https://files.example/file" }] }] });
+    };
+    await expect(generateGeminiVideo(
+      { modelId: VIDEO, prompt: "p", seconds: 5, aspectRatio: "9:16" },
+      { key: "test-key", fetchImpl },
+    )).rejects.toThrow("다운로드 주소");
+    expect(requests).toBe(1);
   });
 
   it("영상: 길이는 3~15초로 맞추고, 실패 상태·영상 없음은 이유와 함께 실패한다", async () => {

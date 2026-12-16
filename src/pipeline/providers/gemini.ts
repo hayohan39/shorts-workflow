@@ -99,6 +99,7 @@ export async function generateGeminiImage(
   }
   const response = await (deps.fetchImpl ?? fetch)(`${ENDPOINT}/${model}:generateContent`, {
     method: "POST",
+    redirect: "error",
     headers: { "Content-Type": "application/json", "x-goog-api-key": deps.key },
     body: JSON.stringify({
       contents: [{ role: "user", parts }],
@@ -110,7 +111,7 @@ export async function generateGeminiImage(
   });
   const json = (await response.json().catch(() => ({}))) as GenerateResponse;
   if (!response.ok || json.error) {
-    throw new Error(`Gemini 이미지 생성 실패(HTTP ${response.status}): ${json.error?.message ?? "응답을 읽을 수 없습니다"}`);
+    throw new Error(`Gemini 이미지 생성 실패(HTTP ${response.status}): ${json.error?.message?.replaceAll(deps.key, "***") ?? "응답을 읽을 수 없습니다"}`);
   }
   const candidate = json.candidates?.[0];
   const image = candidate?.content?.parts?.find((part) => part.inlineData?.data)?.inlineData;
@@ -154,13 +155,14 @@ export async function generateGeminiVideo(
   const read = async (response: Response) => {
     const json = (await response.json().catch(() => ({}))) as InteractionResponse;
     if (!response.ok || json.error) {
-      throw new Error(`Gemini 영상 생성 실패(HTTP ${response.status}): ${json.error?.message ?? "응답을 읽을 수 없습니다"}`);
+      throw new Error(`Gemini 영상 생성 실패(HTTP ${response.status}): ${json.error?.message?.replaceAll(deps.key, "***") ?? "응답을 읽을 수 없습니다"}`);
     }
     return json;
   };
   let interaction = await read(
     await fetchImpl(`${API}/interactions`, {
       method: "POST",
+      redirect: "error",
       headers,
       body: JSON.stringify({
         model: input.modelId.slice(GEMINI_PREFIX.length),
@@ -184,13 +186,18 @@ export async function generateGeminiVideo(
     }
     if (!interaction.id || waited >= poll.timeoutMs) throw new Error("Gemini 영상 생성이 제한 시간 안에 끝나지 않았습니다.");
     await sleep(poll.intervalMs);
-    interaction = await read(await fetchImpl(`${API}/interactions/${interaction.id}`, { headers }));
+    interaction = await read(await fetchImpl(`${API}/interactions/${encodeURIComponent(interaction.id)}`, { headers, redirect: "error" }));
   }
   const video = interaction.steps
     ?.flatMap((step) => step.content ?? [])
     .find((content) => content.type === "video" && content.uri);
   if (!video?.uri) throw new Error("Gemini 가 영상을 돌려주지 않았습니다. 프롬프트를 바꿔 다시 시도하세요.");
-  const file = await fetchImpl(video.uri, { headers: { "x-goog-api-key": deps.key } });
+  // 응답에 담긴 주소나 리디렉션으로 키가 다른 서버에 넘어가지 않게 한다.
+  const download = new URL(video.uri);
+  if (download.origin !== new URL(API).origin || download.username || download.password) {
+    throw new Error("Gemini 영상 다운로드 주소를 확인할 수 없습니다.");
+  }
+  const file = await fetchImpl(download.href, { redirect: "error", headers: { "x-goog-api-key": deps.key } });
   if (!file.ok) throw new Error(`Gemini 영상을 내려받지 못했습니다(HTTP ${file.status}).`);
   return {
     bytes: Buffer.from(await file.arrayBuffer()),

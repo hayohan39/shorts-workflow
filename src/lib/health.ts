@@ -16,6 +16,7 @@ export type Health = {
  */
 export function redact(message: string): string {
   return message
+    .replace(/AIza[0-9A-Za-z_-]{35}/g, "***")
     .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, "postgres://***")
     .replace(/\bBearer\s+[^\s'",]+/gi, "Bearer ***")
     .replace(/\bcw_(?:live|test)_[\w-]+/g, "cw_***")
