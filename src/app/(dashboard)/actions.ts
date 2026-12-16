@@ -1,5 +1,6 @@
 "use server";
 
+import { reeditEpisode } from "@/pipeline/reedit";
 import { refresh } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -97,6 +98,19 @@ export async function runStepAction(_prev: RunStepState, formData: FormData): Pr
 }
 
 export type SimpleState = { error?: string; saved?: boolean };
+
+export async function reeditEpisodeAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {
+  await requireSession();
+  const id = Number(formData.get("id"));
+  if (!Number.isSafeInteger(id) || id <= 0) return { error: "잘못된 쇼츠 번호입니다." };
+  let draft: number;
+  try {
+    draft = await reeditEpisode(id, formData.getAll("replace").map(Number));
+  } catch (error) {
+    return { error: error instanceof RangeError ? error.message : "수정본을 만들지 못했습니다. 원본 파일과 저장소 연결을 확인하세요." };
+  }
+  redirect(`/episodes/${draft}`);
+}
 
 /** 장면 하나를 고친 프롬프트로 다시 만든다(그 장면 비용만, 버튼에 예상 비용을 보여 준다 — 누르는 것이 확인). */
 export async function redoSceneAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {

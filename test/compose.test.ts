@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -72,7 +72,7 @@ describe("자막(ASS)", () => {
 });
 
 describe("ffmpeg 인자", () => {
-  it("영상은 반복 입력(멈추지 않게), 이미지는 반복 입력+확대, 내레이션 음량 정규화, 자막·길이 지정", () => {
+  it("영상은 되감지 않고, 이미지는 반복 입력+확대, 내레이션 음량 정규화, 자막·길이 지정", () => {
     const timeline = planTimeline(scenes, 20);
     const args = buildFfmpegArgs(timeline, {
       scenes: new Map([[1, "a.mp4"], [2, "b.jpg"], [3, "c.mp4"], [4, "d.jpg"]]),
@@ -81,8 +81,8 @@ describe("ffmpeg 인자", () => {
     });
     const joined = args.join(" ");
     expect(joined).toContain(`-loop 1 -framerate 30 -t ${timeline.scenes[1].duration.toFixed(3)} -i b.jpg`);
-    expect(joined).toContain("-stream_loop -1 -i a.mp4");
-    expect(joined).not.toContain("tpad"); // 마지막 프레임을 멈춰 늘리지 않는다
+    expect(joined).not.toContain("-stream_loop");
+    expect(joined).toContain("tpad=stop_mode=clone:stop_duration=");
     expect(joined).not.toContain("setpts=2"); // 원본 길이를 모르면 느리게 하지 않는다
     // 정수 픽셀로 반올림해 떨리던 zoompan 대신 소수점 좌표를 보간하는 perspective, 영상은 프레임을 섞어 30fps
     expect(joined).not.toContain("zoompan");
@@ -102,7 +102,7 @@ describe("ffmpeg 인자", () => {
   it("영상 장면이 내레이션보다 짧으면 최대 2배까지 느리게 재생한다", () => {
     expect(slowdownFor(5, 4)).toBe(1); // 원본이 길면 앞부분만
     expect(slowdownFor(5, 7.5)).toBe(1.5);
-    expect(slowdownFor(5, 14)).toBe(MAX_SLOWDOWN); // 넘는 만큼은 반복
+    expect(slowdownFor(5, 14)).toBe(MAX_SLOWDOWN); // 넘는 만큼은 마지막 화면 확대
     expect(slowdownFor(undefined, 7)).toBe(1);
     const timeline = planTimeline(scenes, 20);
     const first = timeline.scenes[0];
@@ -170,6 +170,24 @@ describe.skipIf(!testDatabaseUrl || !hasFfmpeg)("영상 합성 (실제 DB·실�
     await drop();
     await rm(media, { recursive: true, force: true });
   });
+
+  it("짧은 영상을 두 배 이상 늘려도 처음 색으로 돌아가지 않는다", async () => {
+    const timeline = planTimeline([scenes[0]], 2.6);
+    await writeFile(path.join(media, "subs.ass"), buildAss(timeline));
+    await run("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i",
+      "color=red:s=180x320:r=24:d=0.5[r];color=blue:s=180x320:r=24:d=0.5[b];[r][b]concat=n=2:v=1:a=0",
+      "-c:v", "libx264", "short.mp4"], { cwd: media });
+    const args = buildFfmpegArgs(timeline, {
+      scenes: new Map([[1, "short.mp4"]]), videoSeconds: new Map([[1, 1]]), narration: "n.mp3", output: "long.mp4",
+    });
+    await run("ffmpeg", args, { cwd: media });
+    // 2.3초는 반복 재생했으면 빨간 첫 부분으로 돌아갈 시점이다.
+    const { stdout } = await run("ffmpeg", ["-loglevel", "error", "-ss", "2.3", "-i", "long.mp4",
+      "-frames:v", "1", "-vf", "crop=16:16:20:20,scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+      { cwd: media, encoding: "buffer" });
+    expect(stdout[2]).toBeGreaterThan(200);
+    expect(stdout[0]).toBeLessThan(50);
+  }, 60_000);
 
   it("장면 4개 + 내레이션 → 1080×1920 영상을 만들어 저장한다", async () => {
     const { query } = await import("@/lib/db");
