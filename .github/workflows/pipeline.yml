@@ -105,6 +105,11 @@ jobs:
         if: ${{ env.STEP == 'align' }}
         run: pip install -r scripts/align/requirements.txt
 
+      - name: Install local bird detector
+        if: ${{ env.STEP == 'clips-adopt' }}
+        continue-on-error: true
+        run: npm ci --prefix scripts/birds --ignore-scripts --no-audit
+
       - name: Run
         id: run
         # 외부 API 키는 이 단계에만 넘긴다(npm ci 같은 다른 단계에는 노출하지 않음).

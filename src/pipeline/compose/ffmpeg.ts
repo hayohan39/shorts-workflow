@@ -1,3 +1,4 @@
+import { origin, SAMPLE_RATE, type Focus } from "../clips/focus";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Timeline } from "@/pipeline/compose/timeline";
@@ -32,6 +33,7 @@ export interface ComposeInputs {
   audioStart?: number;
   /** 새새 열매는 가장자리까지 원본을 보존한다. */
   fitWhole?: boolean;
+  focus?: Map<number, Focus>;
   /** 영상 장면의 원본 길이(초, 장면 번호 → 초). 모르면 원래 속도로 재생한다. */
   videoSeconds?: Map<number, number>;
 }
@@ -52,15 +54,29 @@ export const MUSIC_FADE_OUT = 1.5;
 const BACKDROP =
   `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},` +
   `scale=${WIDTH / 4}:${HEIGHT / 4},boxblur=10:2,scale=${WIDTH}:${HEIGHT},eq=brightness=-0.06,setsar=1`;
-/** 앞 화면: 가로가 길면 가운데 정사각형으로 자르고, 화면 안에 들어가게 줄인다(세로 9:16 이면 화면과 같은 크기). */
+// 새새 열매의 자동·수동 구도. 각 구간에서 중심 변화량을 누적해 미리보기와 같은 선형 보간을 쓴다.
+function focusCrop(focus: Focus, slow: number): string {
+  const corners = focus.points.map(point => origin(focus, point));
+  const axis = (key: "x" | "y") => {
+    let expression = corners[0][key].toFixed(6);
+    for (let i = 1; i < corners.length; i++) {
+      const delta = corners[i][key] - corners[i - 1][key];
+      if (Math.abs(delta) < 0.000001) continue;
+      expression += `+(${delta.toFixed(6)})*clip(t*${SAMPLE_RATE}/${slow.toFixed(3)}-${i - 1},0,1)`;
+    }
+    return expression;
+  };
+  return `crop=iw*${focus.width.toFixed(6)}:ih*${focus.height.toFixed(6)}:'iw*(${axis("x")})':'ih*(${axis("y")})',`;
+}
+
 const FIT = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,setsar=1`;
 
 /**
  * 장면 하나를 1080×1920 화면에 놓는 필터 체인. before 는 나누기 전(속도·프레임), after 는 화면을 만든 뒤(확대·자르기).
  * 결과 라벨은 [v<index>].
  */
-export function frameScene(index: number, before: string, after: string, fitWhole = false): string {
-  const foreground = fitWhole ? FIT : `crop='min(iw,ih)':ih,${FIT}`;
+export function frameScene(index: number, before: string, after: string, fitWhole = false, crop = ""): string {
+  const foreground = fitWhole ? crop + FIT : `crop='min(iw,ih)':ih,${FIT}`;
   return (
     `[${index}:v]${before}split[a${index}][b${index}];` +
     `[a${index}]${BACKDROP}[bg${index}];[b${index}]${foreground}[fg${index}];` +
@@ -97,6 +113,7 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
     const file = inputs.scenes.get(scene.no);
     if (!file) throw new Error(`${scene.no}번 장면 파일이 없습니다.`);
     const d = scene.duration.toFixed(3);
+    const focus = inputs.focus?.get(scene.no);
     const motion = inputs.fitWhole ? "" : `${kenBurns(scene.duration, index % 2 === 0)},`;
     if (scene.kind === "video") {
       const source = inputs.videoSeconds?.get(scene.no);
@@ -112,6 +129,7 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
           `${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ""}framerate=fps=${FPS},`,
           `tpad=stop_mode=clone:stop_duration=${d},trim=duration=${d},setpts=PTS-STARTPTS,${pan}format=yuv420p`,
           inputs.fitWhole,
+          focus ? focusCrop(focus, slow) : "",
         ),
       );
     } else {
@@ -122,6 +140,7 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
           "",
           `${motion}trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`,
           inputs.fitWhole,
+          focus ? focusCrop(focus, 1) : "",
         ),
       );
     }

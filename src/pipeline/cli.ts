@@ -21,6 +21,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getPool, hasDatabase } from "@/lib/db";
 import { redact } from "@/lib/health";
 import { failStep, getEpisode } from "@/pipeline/episodes";
+import { detectBirds } from "@/pipeline/clips/detect";
 import { adoptClips } from "@/pipeline/clips/adopt";
 import { fillScenesFromPicks } from "@/pipeline/clips/picks";
 import { collectClips } from "@/pipeline/clips/collect";
@@ -138,7 +139,9 @@ async function clips(command: string | undefined, step: "clips" | "clips-adopt",
   try {
     if (adopt) {
       const pixabayKey = process.env.PIXABAY_API_KEY || null;
+      const target = started.episodeId ? await getEpisode(started.episodeId) : null;
       const count = await adoptClips(id, {
+        detect: target?.channel === "saesae" ? detectBirds : undefined,
         put: createBlobPut(readBlobToken()),
         progress: async (text) => console.log(`채택 ${text}`),
         // Pixabay 사진 주소는 잠시만 쓸 수 있어 사진 ID 로 새 주소를 받는다(키가 없으면 저장된 주소로 시도).

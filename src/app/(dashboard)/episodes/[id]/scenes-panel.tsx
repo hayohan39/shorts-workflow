@@ -1,3 +1,5 @@
+import { BirdFraming } from "./bird-framing";
+import { isFocus } from "@/pipeline/clips/focus";
 import Image from "next/image";
 import Link from "next/link";
 import type { Asset } from "@/pipeline/assets";
@@ -17,6 +19,7 @@ import { SceneRedoForm } from "./scene-redo-form";
  */
 export function ScenesPanel({
   episodeId,
+  birdFraming,
   scenes,
   done,
   adopted,
@@ -24,6 +27,7 @@ export function ScenesPanel({
   redo = null,
 }: {
   episodeId: number;
+  birdFraming?: boolean;
   scenes: Scene[];
   done: Map<number, Asset>;
   adopted: StoredClip[];
@@ -52,7 +56,12 @@ export function ScenesPanel({
                 {isClip ? ` · ${String(asset.meta.title ?? "")}` : ""}
               </div>
               {asset?.url ? (
-                asset.kind === "video" ? (
+                birdFraming && isClip ? (
+                  <BirdFraming key={asset.id} episodeId={episodeId} assetId={asset.id} url={asset.url}
+                    video={asset.kind === "video"} editable={canFill}
+                    automatic={isFocus(asset.meta.birdFocus) ? asset.meta.birdFocus : undefined}
+                    saved={asset.meta.framing === "whole" || isFocus(asset.meta.framing) ? asset.meta.framing : "auto"} />
+                ) : asset.kind === "video" ? (
                   <video className="scene-media" controls playsInline preload="metadata" src={asset.url} />
                 ) : (
                   // 검토용이라 Blob 의 원본을 그대로 보여 준다(이미지 최적화 비용 없음).

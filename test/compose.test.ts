@@ -181,6 +181,25 @@ describe.skipIf(!testDatabaseUrl || !hasFfmpeg)("영상 합성 (실제 DB·실�
     await rm(media, { recursive: true, force: true });
   });
 
+  it("새를 따라 왼쪽에서 오른쪽으로 움직이는 구도를 원본 재생 속도에 맞춘다", async () => {
+    const timeline = planTimeline([scenes[0]], 1.6);
+    await writeFile(path.join(media, "subs.ass"), buildAss(timeline));
+    await run("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i",
+      "color=red:s=160x180:r=24:d=1[r];color=blue:s=160x180:r=24:d=1[b];[r][b]hstack",
+      "-c:v", "libx264", "halves.mp4"], { cwd: media });
+    const focus = { width: 0.5, height: 1, points: [{ x: 0.25, y: 0.5 }, { x: 0.75, y: 0.5 }] };
+    await run("ffmpeg", buildFfmpegArgs(timeline, {
+      scenes: new Map([[1, "halves.mp4"]]), videoSeconds: new Map([[1, 1]]), narration: "n.mp3",
+      fitWhole: true, focus: new Map([[1, focus]]), output: "tracked.mp4",
+    }), { cwd: media });
+    for (const [second, channel] of [["0.1", 0], ["0.35", 0], ["1.2", 2]] as const) {
+      const { stdout } = await run("ffmpeg", ["-loglevel", "error", "-ss", second, "-i", "tracked.mp4",
+        "-frames:v", "1", "-vf", "crop=16:16:532:952,scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+        { cwd: media, encoding: "buffer" });
+      expect(stdout[channel]).toBeGreaterThan(200);
+    }
+  }, 60_000);
+
   it("짧은 영상을 두 배 이상 늘려도 처음 색으로 돌아가지 않는다", async () => {
     const timeline = planTimeline([scenes[0]], 2.6);
     await writeFile(path.join(media, "subs.ass"), buildAss(timeline));

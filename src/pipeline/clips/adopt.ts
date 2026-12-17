@@ -28,6 +28,7 @@ export interface ConvertSource {
 
 export interface AdoptDeps {
   put: BlobPut;
+  detect?: typeof import("./detect").detectBirds;
   /** 원본 구간 → mp4 변환. 테스트에서 바꿔 끼운다. */
   convert?: (source: ConvertSource, output: string) => Promise<void>;
   /** 원본 사진 → JPEG(긴 쪽 폭 최대 2160px). 테스트에서 바꿔 끼운다. */
@@ -168,7 +169,8 @@ export async function adoptClips(collectionId: number, deps: AdoptDeps): Promise
         const { url } = image
           ? await deps.put(`clips/${collectionId}/${clip.id}.jpg`, file, "image/jpeg")
           : await deps.put(`clips/${collectionId}/${clip.id}.mp4`, file, "video/mp4");
-        await saveAdoptedClip(clip.id, url);
+        const focus = await deps.detect?.(output, clip.media);
+        await saveAdoptedClip(clip.id, url, focus);
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         throw new Error(`${clip.rank ? `#${clip.rank} ` : ""}"${clip.title}" (${clip.pageUrl}) 채택 실패: ${reason}`);

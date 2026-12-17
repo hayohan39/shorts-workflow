@@ -392,6 +392,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
             ) : null}
             {script && (scenes.size > 0 || episode.status === "rendering" || canFill) ? (
               <ScenesPanel
+                birdFraming={episode.channel === "saesae"}
                 episodeId={episode.id}
                 scenes={script.scenes}
                 done={scenes}
@@ -451,6 +452,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
             ) : null}
             {byClips && script && (scenes.size > 0 || canFill) ? (
               <ScenesPanel
+                birdFraming={episode.channel === "saesae"}
                 episodeId={episode.id}
                 scenes={script.scenes}
                 done={scenes}
