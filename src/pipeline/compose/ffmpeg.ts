@@ -10,7 +10,7 @@ import type { Timeline } from "@/pipeline/compose/timeline";
 //   이미지 장면: 천천히 확대하면서 좌우로 조금씩 이동(장면마다 방향을 바꾼다). zoompan 은 자르는 위치·크기를 정수 픽셀로
 //     반올림해 프레임마다 0.5~1px 씩 흔들렸다(움직임 자체는 프레임당 0.3px). perspective 로 소수점 좌표를 보간해 부드럽게 옮긴다.
 //   화면 채우기(frameScene): 가로가 긴 소재(무료 클립의 16:9 영상·사진)를 9:16 으로 꽉 채우면 폭의 1/3 만 남아 피사체가
-//     잘렸다(2026-12-12 새새 열매). 가운데 정사각형으로 잘라 화면 폭에 맞추고, 남는 위아래는 같은 소재를 흐리게 깔아 채운다.
+//     잘렸다(2026-12-12 새새 열매). 새새 열매는 자르지 않고, 다른 채널은 가운데 정사각형을 화면 폭에 맞추고, 남는 위아래는 같은 소재를 흐리게 깔아 채운다.
 //     세로 9:16 소재(AI 장면)는 그대로 꽉 차서 예전과 같다.
 //   소리: 내레이션만(음악형은 음원 구간 + 앞뒤 페이드), 음량 정규화(-14 LUFS) 후 영상 길이에 맞춘다.
 //   자막: 같은 폴더의 subs.ass 를 입힌다(경로 이스케이프를 피하려고 ffmpeg 를 그 폴더에서 실행한다).
@@ -30,6 +30,8 @@ export interface ComposeInputs {
   output: string;
   /** 음악형: 음원의 이 시각(초)부터 영상 길이만큼 쓰고, 앞뒤를 짧게 페이드한다. */
   audioStart?: number;
+  /** 새새 열매는 가장자리까지 원본을 보존한다. */
+  fitWhole?: boolean;
   /** 영상 장면의 원본 길이(초, 장면 번호 → 초). 모르면 원래 속도로 재생한다. */
   videoSeconds?: Map<number, number>;
 }
@@ -51,16 +53,17 @@ const BACKDROP =
   `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},` +
   `scale=${WIDTH / 4}:${HEIGHT / 4},boxblur=10:2,scale=${WIDTH}:${HEIGHT},eq=brightness=-0.06,setsar=1`;
 /** 앞 화면: 가로가 길면 가운데 정사각형으로 자르고, 화면 안에 들어가게 줄인다(세로 9:16 이면 화면과 같은 크기). */
-const FOREGROUND = `crop='min(iw,ih)':ih,scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,setsar=1`;
+const FIT = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,setsar=1`;
 
 /**
  * 장면 하나를 1080×1920 화면에 놓는 필터 체인. before 는 나누기 전(속도·프레임), after 는 화면을 만든 뒤(확대·자르기).
  * 결과 라벨은 [v<index>].
  */
-export function frameScene(index: number, before: string, after: string): string {
+export function frameScene(index: number, before: string, after: string, fitWhole = false): string {
+  const foreground = fitWhole ? FIT : `crop='min(iw,ih)':ih,${FIT}`;
   return (
     `[${index}:v]${before}split[a${index}][b${index}];` +
-    `[a${index}]${BACKDROP}[bg${index}];[b${index}]${FOREGROUND}[fg${index}];` +
+    `[a${index}]${BACKDROP}[bg${index}];[b${index}]${foreground}[fg${index}];` +
     `[bg${index}][fg${index}]overlay=(W-w)/2:(H-h)/2,${after}[v${index}]`
   );
 }
@@ -94,6 +97,7 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
     const file = inputs.scenes.get(scene.no);
     if (!file) throw new Error(`${scene.no}번 장면 파일이 없습니다.`);
     const d = scene.duration.toFixed(3);
+    const motion = inputs.fitWhole ? "" : `${kenBurns(scene.duration, index % 2 === 0)},`;
     if (scene.kind === "video") {
       const source = inputs.videoSeconds?.get(scene.no);
       const slow = slowdownFor(source, scene.duration);
@@ -101,12 +105,13 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
       // 원본을 되감지 않는다. 마지막 화면으로 부족한 프레임을 채우고, 긴 정지 구간에는
       // 장면 처음부터 같은 확대 효과를 걸어 영상 끝에서 구도가 갑자기 바뀌지 않게 한다.
       const pan = !source || scene.duration - source * slow > 1 / FPS
-        ? `${kenBurns(scene.duration, index % 2 === 0)},` : "";
+        ? motion : "";
       filters.push(
         frameScene(
           index,
           `${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ""}framerate=fps=${FPS},`,
           `tpad=stop_mode=clone:stop_duration=${d},trim=duration=${d},setpts=PTS-STARTPTS,${pan}format=yuv420p`,
+          inputs.fitWhole,
         ),
       );
     } else {
@@ -115,7 +120,8 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
         frameScene(
           index,
           "",
-          `${kenBurns(scene.duration, index % 2 === 0)},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`,
+          `${motion}trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`,
+          inputs.fitWhole,
         ),
       );
     }

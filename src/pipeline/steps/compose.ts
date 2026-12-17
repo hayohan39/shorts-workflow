@@ -88,7 +88,7 @@ export async function runComposeStep(
     await writeFile(path.join(dir, SUBTITLE_FILE), buildAss(timeline, channel?.videoNotice));
 
     await progress(`영상 합성 중 (${timeline.total.toFixed(1)}초 영상, 보통 1분 안팎)`);
-    await runFfmpeg(buildFfmpegArgs(timeline, { scenes: files, narration: "narration.mp3", output: "final.mp4", videoSeconds }), dir);
+    await runFfmpeg(buildFfmpegArgs(timeline, { scenes: files, narration: "narration.mp3", output: "final.mp4", videoSeconds, fitWhole: episode.channel === "saesae" }), dir);
     const info = await probeMedia(path.join(dir, "final.mp4"));
     const problems = checkOutput(info, timeline.total);
     if (problems.length) throw new Error(`합성 결과 검사 실패: ${problems.join(", ")}`);

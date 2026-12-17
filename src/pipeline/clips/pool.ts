@@ -86,7 +86,8 @@ export async function poolStock(channel: string): Promise<number> {
 export async function availablePoolItems(channel: string, limit = STORY_KEYWORDS * STORY_ITEMS_PER_KEYWORD): Promise<StoredClip[]> {
   const rows = await query<{ id: number }>(
     `with items as (
-        select c.id, c.keyword, c.pool_shown_count as shown
+        select c.id, c.keyword, c.pool_shown_count as shown,
+               row_number() over (partition by c.keyword, c.source, c.media order by c.pool_shown_count, c.id desc) as within_source
           from clip_candidates c join clip_collections k on k.id = c.collection_id
          where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null
            and not exists (
@@ -97,7 +98,7 @@ export async function availablePoolItems(channel: string, limit = STORY_KEYWORDS
          order by g limit $2
       ), picked as (
         select id, g, r from (
-          select i.id, g.g, row_number() over (partition by i.keyword order by i.shown, i.id desc) as r
+          select i.id, g.g, row_number() over (partition by i.keyword order by i.shown, i.within_source, i.id desc) as r
             from items i join groups g using (keyword)
         ) grouped where r <= $3
       )

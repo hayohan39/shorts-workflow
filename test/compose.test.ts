@@ -72,6 +72,16 @@ describe("자막(ASS)", () => {
 });
 
 describe("ffmpeg 인자", () => {
+  it("새새 열매 사진과 짧은 영상은 배경만 자르고 원본 가장자리와 구도를 유지한다", () => {
+    const args = buildFfmpegArgs(planTimeline(scenes.slice(0, 2), 8), {
+      scenes: new Map([[1, "a.mp4"], [2, "b.jpg"]]), fitWhole: true,
+      narration: "n.mp3", output: "out.mp4",
+    }).join(" ");
+    expect(args).not.toMatch(/perspective=|min\(iw,ih\)/);
+    expect(args.match(/force_original_aspect_ratio=decrease/g)).toHaveLength(2);
+    expect(args).toContain("boxblur=");
+  });
+
   it("영상은 되감지 않고, 이미지는 반복 입력+확대, 내레이션 음량 정규화, 자막·길이 지정", () => {
     const timeline = planTimeline(scenes, 20);
     const args = buildFfmpegArgs(timeline, {

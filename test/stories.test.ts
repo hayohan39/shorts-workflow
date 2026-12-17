@@ -160,7 +160,7 @@ describe.skipIf(!testDatabaseUrl)("소재 풀·스토리 (실제 DB)", () => {
   it("풀 수집: 검색어를 돌려 쓰고 다음 페이지를 가져오며, 이미 있는 소재·비영리·새 아닌 것은 넣지 않는다", async () => {
     const pool = await import("@/pipeline/clips/pool");
     const { query } = await import("@/lib/db");
-    expect((await pool.listPoolKeywords("saesae")).length).toBeGreaterThan(30);
+    expect((await pool.listPoolKeywords("saesae")).map(k => k.keyword)).toEqual(expect.arrayContaining(["owl", "kingfisher diving", "starling murmuration"]));
     await pool.setPoolKeywords("saesae", "Sparrow\nowl\n\nsparrow\npuffin\nheron");
     expect((await pool.listPoolKeywords("saesae")).map((k) => k.keyword)).toEqual(["heron", "owl", "puffin", "sparrow"]);
     await expect(pool.setPoolKeywords("saesae", " \n ")).rejects.toThrow("하나 이상");
