@@ -162,7 +162,8 @@ export function isBirdItem(clip: Pick<ClipCandidate, "source" | "title" | "licen
     .toLowerCase()
     .split(/\s+/)
     .filter((word) => word.length > 2 && !ACTION_WORDS.has(word));
-  return /\bbirds?\b/.test(title) || words.some((word) => title.includes(word));
+  // 낱말 시작이 맞아야 한다("owl" 은 "owls" 와 맞고 "bowl" 과는 맞지 않는다).
+  return /\bbirds?\b/.test(title) || words.some((word) => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(title));
 }
 
 export interface PoolResult {
