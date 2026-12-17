@@ -303,4 +303,35 @@ describe.skipIf(!testDatabaseUrl)("소재 풀·스토리 (실제 DB)", () => {
     expect(left.some((row) => row.id === kept)).toBe(true);
     expect(left.every((row) => row.shown === 0)).toBe(true);
   });
+
+  it("Archive는 중복만 있는 페이지도 넘기며 필요한 검색·상세 요청만 센다", async () => {
+    const pool = await import("@/pipeline/clips/pool");
+    const { query } = await import("@/lib/db");
+    const { createArchiveAdapter } = await import("@/pipeline/clips/sources/archive");
+    const { listSourceStates } = await import("@/pipeline/clips/store");
+    await query("insert into channels (slug, name, route, youtube_token_secret) values ('wildlife', '야생동물', 'clips', 'YOUTUBE_REFRESH_TOKEN_WILDLIFE')");
+    await pool.setPoolKeywords("wildlife", "heron fishing");
+    const requests: string[] = [];
+    const licenseurl = "https://creativecommons.org/publicdomain/zero/1.0/";
+    const fetchImpl: typeof fetch = async input => {
+      const url = new URL(String(input));
+      if (url.pathname.startsWith("/metadata/")) {
+        requests.push(url.pathname);
+        return Response.json({ metadata: { licenseurl }, files: [
+          { name: "heron.mp4", format: "MPEG4", length: "8", height: "1080", width: "1920" },
+        ] });
+      }
+      const page = url.searchParams.get("page")!;
+      requests.push(page);
+      const docs = [{ identifier: page === "3" ? "new" : "old", title: "heron", licenseurl }];
+      return Response.json({ response: { start: Number(page) - 1, numFound: 3, docs } });
+    };
+    const deps = { adapters: [createArchiveAdapter()], fetchImpl };
+    for (const added of [1, 0, 1]) {
+      expect(await pool.collectPool("wildlife", deps)).toMatchObject({ added, errors: [] });
+    }
+    expect(requests).toEqual(["1", "/metadata/old", "2", "3", "/metadata/new"]);
+    expect((await listSourceStates()).find(state => state.source === "archive")).toMatchObject({ requestsToday: 5 });
+    expect(await pool.poolStock("wildlife")).toBe(2);
+  });
 });

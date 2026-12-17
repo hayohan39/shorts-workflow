@@ -1,11 +1,14 @@
 // 무료 라이선스 영상·사진 소재 수집의 공통 타입.
-// 소스(Openverse·Pexels·Pixabay·NASA·Wikimedia Commons·Internet Archive·iNaturalist)마다 어댑터가 search() 결과를 ClipCandidate 로 맞춘다.
+// 소스마다 어댑터가 search() 결과를 ClipCandidate 로 맞춘다.
 // 라이선스는 수집한 시점의 값을 그대로 남긴다(license.raw). 나중에 원본 페이지의 표기가 바뀌어도 근거가 남도록.
 
-export type ClipSourceId = "openverse" | "pexels" | "pixabay" | "nasa" | "wikimedia" | "archive" | "inaturalist";
+export type ClipSourceId = "gbif" | "nps" | "europeana" | "openverse" | "pexels" | "pixabay" | "nasa" | "wikimedia" | "archive" | "inaturalist";
 
 /** 화면·출처 표기용 소스 이름 */
 export const SOURCE_LABELS: Record<ClipSourceId, string> = {
+  gbif: "GBIF",
+  nps: "National Park Service",
+  europeana: "Europeana",
   openverse: "Openverse",
   pexels: "Pexels",
   pixabay: "Pixabay",
@@ -60,7 +63,11 @@ export interface SearchOptions {
   limit: number;
   /** 몇 번째 결과 페이지(1부터). 소재 풀이 같은 검색어로 매일 같은 결과를 받지 않게 다음 페이지를 가져온다. */
   page?: number;
-  /** iNaturalist 만: 이 분류군 관찰만(예: "Aves" = 조류). */
+  /** 풀에 이미 있는 원본의 상세 조회를 생략한다. */
+  known?: ReadonlySet<string>;
+  /** 현재 페이지가 모두 중복·제외 항목이어도 검색 결과가 더 있으면 다음 페이지로 간다. */
+  onMore?: () => void;
+  /** 생물 관찰 자료: 이 분류군 관찰만(예: "Aves" = 조류). */
   iconicTaxa?: string;
   fetchImpl?: typeof fetch;
 }

@@ -1,9 +1,9 @@
 import { query, transaction } from "@/lib/db";
-import { CACHE_MAX_AGE_MS } from "@/pipeline/clips/collect";
+import { CACHE_MAX_AGE_MS, recordingFetch } from "@/pipeline/clips/collect";
 import { RateLimitError } from "@/pipeline/clips/http";
 import { isCommercialUse } from "@/pipeline/clips/license";
 import { isSelectable, totalSeconds } from "@/pipeline/clips/select";
-import { getCachedSearch, getClips, insertClip, saveCachedSearch, type StoredClip } from "@/pipeline/clips/store";
+import { getCachedSearch, getClips, insertClip, listSourceStates, saveCachedSearch, setSourceRetryAt, type StoredClip } from "@/pipeline/clips/store";
 import type { ClipCandidate, ClipSourceId, SourceAdapter } from "@/pipeline/clips/types";
 
 // 편집형 채널의 소재 풀(새새 열매). Claude 없이 무료 소스만 쓴다.
@@ -28,7 +28,9 @@ export const KEYWORDS_PER_RUN = 3;
 /** 검색어 하나·소스 하나에 요청할 결과 수 */
 const PER_KEYWORD = 20;
 /** 풀에 쓰는 소스(조류 사진·영상이 많은 곳) */
-export const POOL_SOURCES: readonly ClipSourceId[] = ["openverse", "pexels", "pixabay", "wikimedia", "inaturalist"];
+export const POOL_SOURCES: readonly ClipSourceId[] = [
+  "openverse", "pexels", "pixabay", "wikimedia", "inaturalist", "archive", "gbif", "nps", "europeana",
+];
 export const POOL_KEYWORD_MAX = 100;
 
 export interface PoolKeyword {
@@ -153,6 +155,7 @@ const ACTION_WORDS = new Set([
 /** 새 채널용: iNaturalist 는 조류 관찰만, 다른 소스는 제목·태그에 검색어의 낱말이나 "bird" 가 있어야 한다. */
 export function isBirdItem(clip: Pick<ClipCandidate, "source" | "title" | "license">, keyword: string): boolean {
   if (clip.source === "inaturalist") return clip.license.raw.iconic_taxon_name === "Aves";
+  if (clip.source === "gbif") return clip.license.raw.class === "Aves";
   const title = clip.title.toLowerCase();
   // 새 이름과 함께 넣은 행동 단어만 일치하는 다른 동물·사람은 제외한다.
   const words = keyword
@@ -196,22 +199,34 @@ export async function collectPool(
   );
   const adapters = deps.adapters.filter((adapter) => POOL_SOURCES.includes(adapter.id) && adapter.availability().ok);
   const limited = new Set<ClipSourceId>();
+  for (const state of await listSourceStates()) {
+    if (state.retryAt && state.retryAt.getTime() > (deps.now ?? Date.now)()) limited.add(state.source);
+  }
   const added: ClipCandidate[] = [];
   const errors: string[] = [];
 
   for (const { keyword, page } of due) {
-    let found = 0;
+    let found = false;
     for (const adapter of adapters) {
       try {
         // 페이지마다 따로 캐시한다(Pixabay 이용 조건: 같은 요청은 24시간 캐시).
-        const cacheKey = `${keyword}#p${page}`;
+        // 기존 원본을 조회 전에 제외하는 소스는 채널별 결과가 다르다.
+        const scoped = ["archive", "gbif", "europeana"].includes(adapter.id);
+        const cacheKey = `${scoped ? channel + ":" : ""}${keyword}#p${page}`;
         let clips = (await getCachedSearch(adapter.id, cacheKey, CACHE_MAX_AGE_MS))?.clips;
         if (!clips) {
           if (limited.has(adapter.id)) continue;
-          clips = await adapter.search(keyword, { limit: PER_KEYWORD, page, iconicTaxa: "Aves", fetchImpl: deps.fetchImpl });
-          await saveCachedSearch(adapter.id, cacheKey, clips);
+          let hasMore = false;
+          clips = await adapter.search(keyword, {
+            limit: PER_KEYWORD, page, iconicTaxa: "Aves", known,
+            onMore: () => { hasMore = true; },
+            fetchImpl: recordingFetch(adapter.id, deps.fetchImpl ?? fetch),
+          });
+          // 빈 배열만 캐시하면 다음 검색에서 결과가 끝났다고 판단해 첫 페이지를 반복한다.
+          if (hasMore && !clips.length) found = true;
+          else await saveCachedSearch(adapter.id, cacheKey, clips);
         }
-        found += clips.length;
+        if (clips.length) found = true;
         for (const clip of clips) {
           const key = `${clip.source}:${clip.sourceId}`;
           if (known.has(key) || !isCommercialUse(clip) || !isSelectable(clip) || !isBirdItem(clip, keyword)) continue;
@@ -219,7 +234,10 @@ export async function collectPool(
           added.push(clip);
         }
       } catch (error) {
-        if (error instanceof RateLimitError) limited.add(adapter.id);
+        if (error instanceof RateLimitError) {
+          limited.add(adapter.id);
+          await setSourceRetryAt(adapter.id, error.retryAt);
+        }
         errors.push(`${adapter.label} "${keyword}": ${error instanceof Error ? error.message : String(error)}`);
       }
     }

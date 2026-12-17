@@ -92,6 +92,20 @@ export default async function ClipsPage() {
         ) : null}
       </section>
 
+      <details>
+        <summary>야생동물 영상 원본과 이용 조건 확인</summary>
+        <p className="muted small">
+          새새 열매 자동 추천에서는 Internet Archive 영상 중 3~30초만 사용합니다.
+          긴 원본은 편집형 쇼츠의 소재 찾기에서 미리 볼 수 있습니다.
+          영상마다 상업적 이용과 편집 허용 여부를 확인하세요.
+        </p>
+        <ul className="small">
+          <li><a href="https://www.fws.gov/media" target="_blank" rel="noreferrer">미국 어류야생동물청</a> · 관련 영상은 Wikimedia에서도 검색합니다.</li>
+          <li><a href="https://www.nps.gov/media/multimedia-search.htm" target="_blank" rel="noreferrer">미국 국립공원청</a> · 퍼블릭 도메인 표기가 분명한 영상만 자동 수집합니다.</li>
+          <li><a href="https://doi.org/10.5281/zenodo.14355257" target="_blank" rel="noreferrer">Visual WetlandBirds</a> · 조류 추적 연구 자료로, 원본 이용 조건 확인 전까지 자동 수집에서 제외합니다.</li>
+        </ul>
+      </details>
+
       {sources.length > 0 ? (
         <section>
           <h2>소스 호출 현황</h2>

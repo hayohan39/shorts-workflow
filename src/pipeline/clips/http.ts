@@ -24,6 +24,8 @@ export interface RequestOptions {
   source: ClipSourceId;
   fetchImpl?: typeof fetch;
   headers?: Record<string, string>;
+  redirect?: RequestRedirect;
+  timeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
   onResponse?: (status: number) => void;
 }
@@ -42,6 +44,8 @@ export async function fetchSource(url: string, options: RequestOptions): Promise
   const sleep = options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   for (let attempt = 0; ; attempt++) {
     const response = await fetchImpl(url, {
+      ...(options.redirect && { redirect: options.redirect }),
+      ...(options.timeoutMs && { signal: AbortSignal.timeout(options.timeoutMs) }),
       headers: { "user-agent": USER_AGENT, accept: "application/json", ...options.headers },
     });
     options.onResponse?.(response.status);

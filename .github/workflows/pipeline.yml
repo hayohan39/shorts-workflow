@@ -123,8 +123,10 @@ jobs:
           ANTHROPIC_COST_WORKSPACE_ID: ${{ vars.ANTHROPIC_COST_WORKSPACE_ID }}
           # 내레이션(voice)·목소리 샘플(voice-samples)에만 넘긴다. Google Cloud Text-to-Speech 키(Chirp 3 HD, 발급: docs/apis.md).
           GOOGLE_TTS_API_KEY: ${{ (inputs.step == 'voice' || inputs.step == 'voice-samples') && secrets.GOOGLE_TTS_API_KEY || '' }}
-          # 소재 검색(clips, 편집형 채널의 ideas 소재 풀)과 채택(clips-adopt: Pixabay 사진 새 주소 받기)에만 넘긴다. 없으면 Pixabay 만 꺼진다.
+          # 소재 검색에만 넘긴다. 키가 없으면 해당 소스만 꺼진다. Pixabay는 채택할 때 사진 주소 갱신에도 쓴다.
           PEXELS_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas') && secrets.PEXELS_API_KEY || '' }}
+          NPS_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas') && secrets.NPS_API_KEY || '' }}
+          EUROPEANA_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas') && secrets.EUROPEANA_API_KEY || '' }}
           PIXABAY_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas' || inputs.step == 'clips-adopt') && secrets.PIXABAY_API_KEY || '' }}
           # 장면 영상·이미지와 하박 이미지 생성(render)에만 넘긴다(Google AI Studio 키, 선불). 장면 생성은 Gemini 만 쓴다.
           GEMINI_API_KEY: ${{ inputs.step == 'render' && secrets.GEMINI_API_KEY || '' }}
@@ -139,11 +141,13 @@ jobs:
         run: npm run pipeline -- run "$STEP" "$TARGET_ID"
 
       # 매일 실행에서만. 꺼져 있으면 DB 만 보고 바로 끝난다. probe 가 실패해도 시도한다.
-      # 자동 추천(Daily ideas)보다 먼저 돌아 새 소재가 그날 스토리 후보에 바로 쓰인다. Claude 를 쓰지 않아 API 키는 넘기지 않는다.
+      # 자동 추천(Daily ideas)보다 먼저 돌아 새 소재가 그날 스토리 후보에 바로 쓰인다. 소재 검색 키만 넘긴다.
       - name: Daily pool refresh
         if: ${{ github.event_name == 'schedule' && !cancelled() }}
         env:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          NPS_API_KEY: ${{ secrets.NPS_API_KEY }}
+          EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: npm run pipeline -- run clips-daily
 
@@ -154,6 +158,8 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # 편집형 채널은 스토리 전에 소재 풀을 채운다(무료 소스).
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          NPS_API_KEY: ${{ secrets.NPS_API_KEY }}
+          EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: npm run pipeline -- run ideas-daily
 

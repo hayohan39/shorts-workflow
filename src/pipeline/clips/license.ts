@@ -61,6 +61,12 @@ function displayName(code: CcCode, name: string | null | undefined, url: string 
 /** 상업적 이용·편집이 되는 라이선스. DB 에도 같은 목록으로 체크 제약이 있다(migrations/…_add-clip-media.sql). */
 export const COMMERCIAL_LICENSES: readonly LicenseCode[] = ["pexels", "pixabay", "nasa", "pd", "cc0", "cc-by", "cc-by-sa"];
 
+/** NPS는 별도 권리 필드가 없으므로 명시적인 표기만 인정한다. */
+export function isPublicDomainCredit(value: unknown): value is string {
+  return typeof value === "string" &&
+    /^(?:(?:nps|national park service)\s*[-/:,]\s*)?public domain\.?$/i.test(value.trim());
+}
+
 /** 원본 응답에 라이선스 표기가 따로 있는 소스는 그 값도 다시 본다(iNaturalist 사진의 license_code). */
 const RAW_LICENSE_CODES = new Set(["cc0", "cc-by", "cc-by-sa"]);
 
@@ -71,6 +77,12 @@ const RAW_LICENSE_CODES = new Set(["cc0", "cc-by", "cc-by-sa"]);
 export function isCommercialUse(clip: Pick<ClipCandidate, "source" | "license">): boolean {
   if (!COMMERCIAL_LICENSES.includes(clip.license.code)) return false;
   if (/\bnc\b|non-?commercial|\bnd\b|no-?deriv|all rights reserved/i.test(clip.license.name)) return false;
+  if (clip.source === "nps") return clip.license.code === "pd" && isPublicDomainCredit(clip.license.raw.credit);
+  if (clip.source === "gbif" || clip.source === "europeana") {
+    const url = clip.license.url;
+    return !!url && url === clip.license.raw.license && clip.license.code === codeFromUrl(url) &&
+      /^https?:\/\/(www\.)?creativecommons\.org\/(publicdomain\/(zero|mark)\/1\.0|licenses\/by\/([1-4]\.0|2\.5))\/?$/i.test(url);
+  }
   if (clip.source === "openverse") {
     const raw = clip.license.raw;
     return raw.provider === "flickr" && typeof raw.license === "string" &&

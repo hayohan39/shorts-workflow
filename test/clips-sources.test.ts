@@ -18,8 +18,8 @@ function routeFetch(routes: (url: URL) => unknown) {
 }
 
 describe("소스 목록", () => {
-  it("Pixabay·NASA·Wikimedia·Internet Archive·iNaturalist·Pexels·Openverse 를 쓴다", () => {
-    expect(createAdapters({}).map((adapter) => adapter.id)).toEqual(["pixabay", "nasa", "wikimedia", "archive", "inaturalist", "pexels", "openverse"]);
+  it("일반 소재와 야생동물 소스를 함께 등록한다", () => {
+    expect(createAdapters({}).map((adapter) => adapter.id)).toEqual(["pixabay", "nasa", "wikimedia", "archive", "inaturalist", "pexels", "openverse", "gbif", "nps", "europeana"]);
   });
 });
 
@@ -79,6 +79,13 @@ describe("Wikimedia Commons 어댑터", () => {
     expect(url.searchParams.get("gsrsearch")).toBe("ocean waves filetype:video");
     expect(url.searchParams.get("maxlag")).toBe("5");
     expect(url.searchParams.get("prop")).toBe("videoinfo");
+  });
+
+  it("조류 풀은 USFWS를 추가 검색하고 일반 검색과 같은 파일을 한 번만 남긴다", async () => {
+    const fetchImpl = routeFetch(url => url.searchParams.get("prop") === "videoinfo" ? response : {});
+    const clips = await createWikimediaAdapter().search("owl", { limit: 20, iconicTaxa: "Aves", fetchImpl });
+    expect(clips).toHaveLength(3);
+    expect(new URL(String(fetchImpl.mock.calls[2][0])).searchParams.get("gsrsearch")).toBe("owl USFWS filetype:video");
   });
 
   it("검색 순서대로, 라이선스·작성자·길이를 붙이고 추적 쿼리를 뗀다", async () => {

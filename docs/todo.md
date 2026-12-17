@@ -4,6 +4,9 @@
 
 ## 개발 확인
 
+- [ ] 새새 열매 실제 수집에서 Archive 페이지 이동과 짧은 영상 비율, GBIF·Europeana의 MP4 호스트와 길이 확인 성공률, NPS의 퍼블릭 도메인 표기 여부를 점검한다. 소스별 첫 20건을 [같은 기준](clips-sources-research.md#도입-판단-방법)으로 비교한다. 긴 Archive 영상의 시작점 수동 선택은 아직 지원하지 않는다.
+- [ ] Visual WetlandBirds의 Zenodo 원본 이용 조건을 대조한다. README와 LICENSE가 서로 다르므로 확인 전에는 게시용으로 수집하지 않는다.
+
 - [ ] 하박 ‘자동 만들기’의 키 전달을 별도 수정한다. [연속 실행](../src/pipeline/chain.ts)은 `align`에서 같은 프로세스의 `render`로 넘어가지만
   [Actions](../.github/workflows/pipeline.yml)는 최초 입력이 `render`일 때만 Gemini 키를 전달한다.
   새 이미지가 필요하면 키가 누락된다. 일반 가사 정렬과 Python 하위 프로세스에는 키를 주지 않고 자동 생성에만 전달되는지 모의 실행으로 확인한다.
