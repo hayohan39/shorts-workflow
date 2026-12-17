@@ -46,7 +46,8 @@ Pixabay 는 2026-10-22 실제 수집으로 필드를 확인했다. 나머지는 
 | Wikimedia Commons | 없음 | 미공개, 순차 호출·`maxlag=5` | CC0·PD·CC BY·CC BY-SA | 연락처 있는 User-Agent 필수. 제한(Restrictions) 있는 파일 제외. ogv·webm → 채택 때 변환. 원본 100MB 초과면 서버 변환본 |
 | Internet Archive | 없음 | 미공개, 순서대로 호출 | `licenseurl` 이 PD·CC0·BY·BY-SA 인 것만(없으면 제외) | 업로더가 넣는 값이라 부정확할 수 있음. 제목·주제어 검색, 항목마다 metadata → 키워드당 8개만 |
 | ~~공유마당~~ | — | — | — | **제외**(2026-11-03 사용자 결정): 명세가 로그인 뒤에만 있고, robots.txt 가 AI 에이전트 접근·파일 다운로드 경로를 막는다 |
-| ~~Pexels~~ | — | — | — | **보류**: 신규 API 키 발급 중단(2026-11). 어댑터는 `claude/clips-pexels`(#31, 닫음)에 있음 |
+| Pexels | 영상·사진 | Pexels License | 선택 | 키가 있을 때 사용 |
+| Openverse | Flickr 사진 | CC0·BY·BY-SA | 없음 | 출처와 라이선스 확인 |
 | ~~Coverr~~ | — | 운영 사용은 유료 구독 | — | **보류**(사용자 결정) |
 
 CC BY-SA 는 허용하되, 편집한 영상도 같은 조건으로 공개해야 한다는 해석이 있어 화면에 따로 표시한다.

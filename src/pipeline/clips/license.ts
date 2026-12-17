@@ -59,7 +59,7 @@ function displayName(code: CcCode, name: string | null | undefined, url: string 
 }
 
 /** 상업적 이용·편집이 되는 라이선스. DB 에도 같은 목록으로 체크 제약이 있다(migrations/…_add-clip-media.sql). */
-export const COMMERCIAL_LICENSES: readonly LicenseCode[] = ["pixabay", "nasa", "pd", "cc0", "cc-by", "cc-by-sa"];
+export const COMMERCIAL_LICENSES: readonly LicenseCode[] = ["pexels", "pixabay", "nasa", "pd", "cc0", "cc-by", "cc-by-sa"];
 
 /** 원본 응답에 라이선스 표기가 따로 있는 소스는 그 값도 다시 본다(iNaturalist 사진의 license_code). */
 const RAW_LICENSE_CODES = new Set(["cc0", "cc-by", "cc-by-sa"]);

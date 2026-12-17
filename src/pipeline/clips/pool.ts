@@ -27,7 +27,7 @@ export const KEYWORDS_PER_RUN = 3;
 /** 검색어 하나·소스 하나에 요청할 결과 수 */
 const PER_KEYWORD = 20;
 /** 풀에 쓰는 소스(조류 사진·영상이 많은 곳) */
-export const POOL_SOURCES: readonly ClipSourceId[] = ["pixabay", "wikimedia", "inaturalist"];
+export const POOL_SOURCES: readonly ClipSourceId[] = ["openverse", "pexels", "pixabay", "wikimedia", "inaturalist"];
 export const POOL_KEYWORD_MAX = 100;
 
 export interface PoolKeyword {

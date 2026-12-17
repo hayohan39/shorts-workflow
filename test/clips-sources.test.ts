@@ -18,8 +18,8 @@ function routeFetch(routes: (url: URL) => unknown) {
 }
 
 describe("소스 목록", () => {
-  it("Pixabay·NASA·Wikimedia·Internet Archive·iNaturalist 를 쓴다", () => {
-    expect(createAdapters({}).map((adapter) => adapter.id)).toEqual(["pixabay", "nasa", "wikimedia", "archive", "inaturalist"]);
+  it("Pixabay·NASA·Wikimedia·Internet Archive·iNaturalist·Pexels·Openverse 를 쓴다", () => {
+    expect(createAdapters({}).map((adapter) => adapter.id)).toEqual(["pixabay", "nasa", "wikimedia", "archive", "inaturalist", "pexels", "openverse"]);
   });
 });
 
@@ -162,4 +162,42 @@ describe("Internet Archive 어댑터", () => {
     ).toBe("a.mp4");
     expect(pickVideoFile([])).toBeNull();
   });
+});
+
+describe("Pexels", () => {
+  it("키가 없으면 꺼지고 검색은 헤더 인증과 페이지를 사용한다", async () => {
+    expect(createAdapters({}).find(a => a.id === "pexels")!.availability().ok).toBe(false);
+    const adapter = createAdapters({ PEXELS_API_KEY: "test-key" }).find(a => a.id === "pexels")!;
+    const fetchImpl = routeFetch(url => url.pathname === "/videos/search" ? { videos: [{
+      id: 1, url: "https://www.pexels.com/video/owl-hunting-1/", duration: 7, image: "thumb",
+      user: { name: "Kim", url: "author" },
+      video_files: [480, 1080, 2160].map(height => ({ file_type: "video/mp4", width: 1920, height, link: `https://videos.pexels.com/${height}.mp4` })),
+    }] } : { photos: [{
+      id: 1, url: "https://www.pexels.com/photo/owl-1/", alt: "An owl", photographer: "Lee",
+      width: 1200, height: 800, src: { medium: "thumb", original: "https://images.pexels.com/1.jpg" },
+    }] });
+    const results = await adapter.search("owl", { limit: 10, page: 2, fetchImpl });
+    expect(results).toMatchObject([
+      { sourceId: "1", title: "owl hunting", author: "Kim", height: 1080, license: { code: "pexels" } },
+      { sourceId: "photo-1", title: "An owl", author: "Lee", media: "image" },
+    ]);
+    for (const [url, init] of fetchImpl.mock.calls) {
+      expect(String(url)).toContain("page=2");
+      expect(String(url)).not.toContain("test-key");
+      expect(init?.headers).toMatchObject({ Authorization: "test-key" });
+    }
+  });
+});
+
+it("Openverse는 출처와 라이선스가 일치하는 상업적 편집 가능 사진만 허용한다", async () => {
+  const photo = {
+    id: "1", title: "owl", creator: "Lee", foreign_landing_url: "https://www.flickr.com/photos/lee/1/",
+    url: "https://live.staticflickr.com/1/owl.jpg", license: "by", license_url: "https://creativecommons.org/licenses/by/4.0/",
+  };
+  const fetchImpl = routeFetch(() => ({ results: [photo, { ...photo, license: "by-nc" },
+    { ...photo, license_url: null }, { ...photo, url: "https://other.invalid/" }, { ...photo, mature: true }] }));
+  const adapter = createAdapters({}).find(a => a.id === "openverse")!;
+  expect(await adapter.search("owl", { limit: 10, fetchImpl })).toMatchObject([
+    { sourceId: "1", author: "Lee", license: { code: "cc-by" } },
+  ]);
 });

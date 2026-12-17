@@ -31,6 +31,8 @@
 
 | 소스 | 소재 | 라이선스 | 키 |
 | --- | --- | --- | --- |
+| **[Pexels](https://www.pexels.com/api/)** | 영상·사진, 새새 열매 풀 포함 | [Pexels License](https://www.pexels.com/license/) | `PEXELS_API_KEY` (GitHub Actions Secret, 선택) |
+| **[Openverse](https://api.openverse.org/)** | Flickr 사진, 새새 열매 풀 포함 | CC0 · CC BY · CC BY-SA | 없음 (익명 호출 한도 적용) |
 | **Pixabay** | 일반 스톡 실사 영상·사진(사진은 긴 변 1280px) | Pixabay Content License | `PIXABAY_API_KEY` (GitHub) |
 | **NASA** | 우주·지구·로켓 | 저작권 없음(외부 촬영자 표기 항목 제외) | 없음 |
 | **Wikimedia Commons** | 자연·도시·기록 영상·사진(사진은 1440px) | CC0 · PD · CC BY · CC BY-SA | 없음 |
@@ -40,7 +42,10 @@
 - 흐름: [수집] → 60~120초 분량 추천(사진 한 장 = 5초) → [교체] → [채택](영상은 mp4, 사진은 JPEG 로 Blob 저장) → 에피소드 장면에 넣기(그 장면은 무료, 사진은 천천히 확대·이동).
 - 라이선스는 상업적 이용·편집이 되는 것만: 어댑터에서 거르고, 저장·채택·장면 넣기 전에 다시 확인하고(`isCommercialUse`), DB 체크 제약이 마지막으로 막는다.
 - 출처 표기 자동 생성, CC BY-SA 가 섞이면 경고. 매일 새벽 편집형 채널(새새 열매)의 소재 풀을 채운다(클립 보관함에서 켜기·끄기, 무료, 2026-12-10~ 태그 기반 수집 대체).
-- 제외: 공유마당, Coverr(유료). 보류: Pexels(신규 키 발급 중단 — 다시 열리면 #31 을 다시 연다).
+- 제외: 공유마당, Coverr(유료).
+
+- Pexels는 키가 없으면 건너뛴다. 2026년 11월 신규 발급 중단 이력이 있어 등록 전 공식 사이트에서 발급 가능 여부와 [API 조건](https://www.pexels.com/api/documentation/)을 확인한다. 원본을 그대로 재판매하거나 재배포하지 않는다.
+- Openverse는 원본 페이지에서 작성자와 라이선스를 재확인한다.
 
 ## 3. 운영용 연결
 

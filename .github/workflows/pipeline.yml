@@ -119,6 +119,7 @@ jobs:
           # 내레이션(voice)·목소리 샘플(voice-samples)에만 넘긴다. Google Cloud Text-to-Speech 키(Chirp 3 HD, 발급: docs/apis.md).
           GOOGLE_TTS_API_KEY: ${{ (inputs.step == 'voice' || inputs.step == 'voice-samples') && secrets.GOOGLE_TTS_API_KEY || '' }}
           # 소재 검색(clips, 편집형 채널의 ideas 소재 풀)과 채택(clips-adopt: Pixabay 사진 새 주소 받기)에만 넘긴다. 없으면 Pixabay 만 꺼진다.
+          PEXELS_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas') && secrets.PEXELS_API_KEY || '' }}
           PIXABAY_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas' || inputs.step == 'clips-adopt') && secrets.PIXABAY_API_KEY || '' }}
           # 장면 영상·이미지와 하박 이미지 생성(render)에만 넘긴다(Google AI Studio 키, 선불). 장면 생성은 Gemini 만 쓴다.
           GEMINI_API_KEY: ${{ inputs.step == 'render' && secrets.GEMINI_API_KEY || '' }}
@@ -137,6 +138,7 @@ jobs:
       - name: Daily pool refresh
         if: ${{ github.event_name == 'schedule' && !cancelled() }}
         env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: npm run pipeline -- run clips-daily
 
@@ -146,6 +148,7 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # 편집형 채널은 스토리 전에 소재 풀을 채운다(무료 소스).
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: npm run pipeline -- run ideas-daily
 
