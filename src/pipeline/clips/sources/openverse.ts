@@ -1,5 +1,5 @@
 import { fetchSourceJson } from "../http";
-import { classifyCreativeCommons } from "../license";
+import { classifyCreativeCommons, isCommercialUse } from "../license";
 import { SOURCE_LABELS, type SourceAdapter } from "../types";
 
 interface Photo {
@@ -36,8 +36,7 @@ export function createOpenverseAdapter(): SourceAdapter {
         const license = classifyCreativeCommons({ url: photo.license_url }, {
           provider: "flickr", license: photo.license, url: photo.license_url, id: photo.id,
         });
-        if (!license || !["by", "by-sa", "cc0"].includes(photo.license) ||
-          license.code !== (photo.license === "cc0" ? "cc0" : `cc-${photo.license}`)) return [];
+        if (!license || !isCommercialUse({ source: "openverse", license })) return [];
         return [{
           source: "openverse" as const, sourceId: photo.id, keyword, media: "image" as const,
           title: photo.title, author: photo.creator, authorUrl: photo.creator_url,

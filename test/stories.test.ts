@@ -74,6 +74,7 @@ describe("새새 열매 스토리 후보 (가짜 API)", () => {
     ).toBe(false);
     expect(isBirdItem(clip({ title: "sparrow, bird, nature" }), "sparrow")).toBe(true);
     expect(isBirdItem(clip({ title: "Crowe at the cinema" }), "owl")).toBe(false);
+    expect(isBirdItem(clip({ title: "scuba diving" }), "kingfisher diving")).toBe(false);
     expect(isBirdItem(clip({ title: "Puffins on the cliff" }), "puffin")).toBe(true);
   });
 
@@ -218,7 +219,7 @@ describe.skipIf(!testDatabaseUrl)("소재 풀·스토리 (실제 DB)", () => {
     const { send, calls } = fake([submit([story(ids.slice(0, 4)), story(ids.slice(4, 8)), story(ids.slice(8, 12))])]);
     const unused = adapter(() => []);
     const result = await runIdeaRun(run.id, { send, adapters: [unused] });
-    expect(unused.calls).toEqual([]); // 소재가 충분해 수집하지 않았다
+    expect(unused.calls.length).toBeGreaterThan(0); // 수동 추천에서는 충분해도 새 검색어를 순환한다
     expect(result.ideas.map((idea) => idea.clipIds)).toEqual([ids.slice(0, 4), ids.slice(4, 8), ids.slice(8, 12)]);
     expect(String(calls[0].messages[0].content)).toContain("새새 열매");
 
@@ -267,10 +268,10 @@ describe.skipIf(!testDatabaseUrl)("소재 풀·스토리 (실제 DB)", () => {
     const source = adapter((keyword, page) => Array.from({ length: 6 }, (_, i) => bird(`${keyword}-${page}-${i}`, { keyword })));
 
     // 추천 때 수집은 60개가 넘으면 건너뛰지만, 매일 채우기는 그래도 오래 안 쓴 검색어 3개로 더 모은다.
-    for (let day = 0; day < 4; day++) await pool.collectPool("pooltest", { adapters: [source], daily: true });
+    for (let day = 0; day < 4; day++) await pool.collectPool("pooltest", { adapters: [source], refresh: true });
     expect(await pool.poolStock("pooltest")).toBe(72); // 하루 3개 검색어 × 6개, 나흘
     expect(await pool.collectPool("pooltest", { adapters: [source] })).toMatchObject({ skipped: true });
-    const daily = await pool.collectPool("pooltest", { adapters: [source], daily: true });
+    const daily = await pool.collectPool("pooltest", { adapters: [source], refresh: true });
     expect(daily).toMatchObject({ skipped: false, added: 18, pruned: 0, stock: 90 });
 
     // 스토리 추천: 검색어 8개 × 5개씩, 같은 검색어끼리 묶어서

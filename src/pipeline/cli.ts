@@ -196,7 +196,7 @@ async function clipsDaily(command: string | undefined): Promise<number> {
   let failed = false;
   for (const channel of (await listChannels()).filter((item) => item.route === "clips")) {
     try {
-      const result = await collectPool(channel.slug, { adapters: createAdapters(), daily: true });
+      const result = await collectPool(channel.slug, { adapters: createAdapters(), refresh: true });
       lines.push(
         `- ${channelLabel(channel)}: 새 소재 ${result.added}개 (${result.keywords.join(", ") || "검색어 없음"}) · 정리 ${result.pruned}개 · 안 쓴 소재 ${result.stock}개`,
         ...result.errors.map((error) => `  - ⚠️ ${redact(error)}`),

@@ -71,6 +71,13 @@ const RAW_LICENSE_CODES = new Set(["cc0", "cc-by", "cc-by-sa"]);
 export function isCommercialUse(clip: Pick<ClipCandidate, "source" | "license">): boolean {
   if (!COMMERCIAL_LICENSES.includes(clip.license.code)) return false;
   if (/\bnc\b|non-?commercial|\bnd\b|no-?deriv|all rights reserved/i.test(clip.license.name)) return false;
+  if (clip.source === "openverse") {
+    const raw = clip.license.raw;
+    return raw.provider === "flickr" && typeof raw.license === "string" &&
+      ["cc0", "by", "by-sa"].includes(raw.license) &&
+      clip.license.code === (raw.license === "cc0" ? "cc0" : `cc-${raw.license}`) &&
+      clip.license.code === codeFromUrl(clip.license.url);
+  }
   if (clip.source === "inaturalist") {
     const raw = clip.license.raw.license_code;
     return typeof raw === "string" && RAW_LICENSE_CODES.has(raw.toLowerCase());
