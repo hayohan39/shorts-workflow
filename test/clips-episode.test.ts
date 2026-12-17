@@ -52,6 +52,28 @@ describe.skipIf(!testDatabaseUrl)("에피소드 연동: 채택한 클립으로 �
     return { episode: (await getEpisode(episode.id))!, waves: byTitle("waves"), storm: byTitle("storm"), notAdopted: byTitle("not adopted") };
   }
 
+  it("새새 열매에만 추적 구도를 복사하고, 직접 고치면 기존 영상 승인을 해제한다", async () => {
+    const { query } = await import("@/lib/db");
+    const { getEpisode } = await import("@/pipeline/episodes");
+    const { listAssets } = await import("@/pipeline/assets");
+    const { saveAdoptedClip } = await import("@/pipeline/clips/store");
+    const { fillSceneWithClip, saveFraming } = await import("@/pipeline/clips/episode");
+    const { episode, waves } = await setup();
+    const focus = { width: 0.6, height: 0.9, points: [{ x: 0.7, y: 0.5 }] };
+    await saveAdoptedClip(waves.id, "https://blob.test/a.mp4", focus);
+    await expect(saveFraming(episode.id, waves.id, "whole")).rejects.toThrow("현재 단계");
+    await query("update episodes set channel='saesae', route='clips', status='video_review' where id=$1", [episode.id]);
+    const asset = await fillSceneWithClip((await getEpisode(episode.id))!, 1, waves.id);
+    expect(asset.meta.birdFocus).toEqual(focus);
+    await saveFraming(episode.id, asset.id, "whole");
+    expect((await getEpisode(episode.id))!.status).toBe("approved");
+    expect((await listAssets(episode.id))[0].meta.framing).toBe("whole");
+    await saveFraming(episode.id, asset.id, { ...focus, width: 0.8 });
+    expect((await listAssets(episode.id))[0].meta.framing).toMatchObject({ width: 0.8 });
+    await query("update episodes set step_state='running', step='compose' where id=$1", [episode.id]);
+    await expect(saveFraming(episode.id, asset.id, "auto")).rejects.toThrow("현재 단계");
+  });
+
   it("이미지 장면을 클립(영상, 무료)으로 채우면 장면 생성에서 빠지고, 빼면 다시 생성 대상이 된다", async () => {
     const { listAssets } = await import("@/pipeline/assets");
     const { scenesDone } = await import("@/pipeline/steps/render");

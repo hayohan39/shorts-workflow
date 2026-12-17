@@ -1,21 +1,22 @@
 import { query, transaction } from "@/lib/db";
-import { CACHE_MAX_AGE_MS } from "@/pipeline/clips/collect";
+import { CACHE_MAX_AGE_MS, recordingFetch } from "@/pipeline/clips/collect";
+import { RateLimitError } from "@/pipeline/clips/http";
 import { isCommercialUse } from "@/pipeline/clips/license";
 import { isSelectable, totalSeconds } from "@/pipeline/clips/select";
-import { getCachedSearch, getClips, insertClip, saveCachedSearch, type StoredClip } from "@/pipeline/clips/store";
+import { getCachedSearch, getClips, insertClip, listSourceStates, saveCachedSearch, setSourceRetryAt, type StoredClip } from "@/pipeline/clips/store";
 import type { ClipCandidate, ClipSourceId, SourceAdapter } from "@/pipeline/clips/types";
 
 // 편집형 채널의 소재 풀(새새 열매). Claude 없이 무료 소스만 쓴다.
 //   - 같은 소재(소스·ID)는 다시 넣지 않는다(채널 풀 전체 기준).
 //   - 검색어는 가장 오래 안 쓴 것부터 몇 개만, 같은 검색어는 다음 페이지를 가져온다(결과가 없으면 1쪽으로 돌아간다).
-//   - 추천 때: 아직 안 쓴 소재가 충분하면(POOL_TARGET) 모으지 않는다.
-//   - 매일 채우기(clips-daily, 켜져 있을 때): 소재가 충분해도 오래 안 쓴 검색어로 더 모아 새 종류가 꾸준히 들어오게 하고,
+//   - 정기 추천 때: 아직 안 쓴 소재가 충분하면(POOL_TARGET) 모으지 않는다.
+//   - 수동 추천·매일 채우기(clips-daily, 켜져 있을 때): 소재가 충분해도 오래 안 쓴 검색어로 더 모아 새 종류가 꾸준히 들어오게 하고,
 //     안 쓴 소재가 POOL_MAX 를 넘으면 여러 번 보여 줬고 오래된 것부터 뺀다(스토리·에피소드에 들어간 것은 빼지 않는다).
 //   - 스토리 추천에는 검색어(새 종류)별로 묶어 덜 보여 준 것부터 보여 준다(availablePoolItems).
 //   - 새 채널이라 새 소재만: iNaturalist 는 조류(Aves) 관찰만, 다른 소스는 제목·태그에 검색어나 "bird" 가 들어간 것만.
 //   - 상업적 이용이 되는 라이선스만(isCommercialUse), 쓸 수 있는 크기·길이만(isSelectable).
 
-/** 안 쓴 소재가 이만큼 있으면 수집하지 않는다. */
+/** 정기 추천에서 안 쓴 소재가 이만큼 있으면 수집하지 않는다. */
 export const POOL_TARGET = 60;
 /** 매일 채우기로 커지는 풀의 상한(안 쓴 소재). */
 export const POOL_MAX = 200;
@@ -27,7 +28,9 @@ export const KEYWORDS_PER_RUN = 3;
 /** 검색어 하나·소스 하나에 요청할 결과 수 */
 const PER_KEYWORD = 20;
 /** 풀에 쓰는 소스(조류 사진·영상이 많은 곳) */
-export const POOL_SOURCES: readonly ClipSourceId[] = ["pixabay", "wikimedia", "inaturalist"];
+export const POOL_SOURCES: readonly ClipSourceId[] = [
+  "openverse", "pexels", "pixabay", "wikimedia", "inaturalist", "archive", "gbif", "nps", "europeana",
+];
 export const POOL_KEYWORD_MAX = 100;
 
 export interface PoolKeyword {
@@ -86,7 +89,8 @@ export async function poolStock(channel: string): Promise<number> {
 export async function availablePoolItems(channel: string, limit = STORY_KEYWORDS * STORY_ITEMS_PER_KEYWORD): Promise<StoredClip[]> {
   const rows = await query<{ id: number }>(
     `with items as (
-        select c.id, c.keyword, c.pool_shown_count as shown
+        select c.id, c.keyword, c.pool_shown_count as shown,
+               row_number() over (partition by c.keyword, c.source, c.media order by c.pool_shown_count, c.id desc) as within_source
           from clip_candidates c join clip_collections k on k.id = c.collection_id
          where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null
            and not exists (
@@ -97,7 +101,7 @@ export async function availablePoolItems(channel: string, limit = STORY_KEYWORDS
          order by g limit $2
       ), picked as (
         select id, g, r from (
-          select i.id, g.g, row_number() over (partition by i.keyword order by i.shown, i.id desc) as r
+          select i.id, g.g, row_number() over (partition by i.keyword order by i.shown, i.within_source, i.id desc) as r
             from items i join groups g using (keyword)
         ) grouped where r <= $3
       )
@@ -142,14 +146,22 @@ export async function markPoolUsed(ids: number[]): Promise<void> {
   await query("update clip_candidates set pool_used_at = now() where id = any($1::int[]) and pool_used_at is null", [ids]);
 }
 
+const ACTION_WORDS = new Set([
+  "bird", "diving", "building", "nest", "murmuration", "hunting", "camouflage", "using", "tools", "sliding",
+  "hovering", "dust", "bath", "carrying", "fish", "drilling", "baby", "first", "flight", "catching", "migration",
+  "fishing", "dancing", "preening", "takeoff", "swimming", "bathing", "feeding", "courtship", "display", "flock",
+]);
+
 /** 새 채널용: iNaturalist 는 조류 관찰만, 다른 소스는 제목·태그에 검색어의 낱말이나 "bird" 가 있어야 한다. */
 export function isBirdItem(clip: Pick<ClipCandidate, "source" | "title" | "license">, keyword: string): boolean {
   if (clip.source === "inaturalist") return clip.license.raw.iconic_taxon_name === "Aves";
+  if (clip.source === "gbif") return clip.license.raw.class === "Aves";
   const title = clip.title.toLowerCase();
+  // 새 이름과 함께 넣은 행동 단어만 일치하는 다른 동물·사람은 제외한다.
   const words = keyword
     .toLowerCase()
     .split(/\s+/)
-    .filter((word) => word.length > 2);
+    .filter((word) => word.length > 2 && !ACTION_WORDS.has(word));
   return /\bbirds?\b/.test(title) || words.some((word) => title.includes(word));
 }
 
@@ -167,10 +179,10 @@ export interface PoolResult {
 /** 소재 풀 채우기 한 번. 소스 하나가 실패해도 나머지로 계속하고, 이유는 errors 에 남긴다. */
 export async function collectPool(
   channel: string,
-  deps: { adapters: SourceAdapter[]; fetchImpl?: typeof fetch; now?: () => number; daily?: boolean },
+  deps: { adapters: SourceAdapter[]; fetchImpl?: typeof fetch; now?: () => number; refresh?: boolean },
 ): Promise<PoolResult> {
   const stock = await poolStock(channel);
-  if (!deps.daily && stock >= POOL_TARGET) return { skipped: true, added: 0, pruned: 0, stock, keywords: [], errors: [] };
+  if (!deps.refresh && stock >= POOL_TARGET) return { skipped: true, added: 0, pruned: 0, stock, keywords: [], errors: [] };
 
   const due = await query<{ keyword: string; page: number }>(
     `select keyword, page from pool_keywords where channel = $1 order by last_used_at nulls first, keyword limit $2`,
@@ -186,21 +198,35 @@ export async function collectPool(
     ).map((row) => row.key),
   );
   const adapters = deps.adapters.filter((adapter) => POOL_SOURCES.includes(adapter.id) && adapter.availability().ok);
+  const limited = new Set<ClipSourceId>();
+  for (const state of await listSourceStates()) {
+    if (state.retryAt && state.retryAt.getTime() > (deps.now ?? Date.now)()) limited.add(state.source);
+  }
   const added: ClipCandidate[] = [];
   const errors: string[] = [];
 
   for (const { keyword, page } of due) {
-    let found = 0;
+    let found = false;
     for (const adapter of adapters) {
       try {
         // 페이지마다 따로 캐시한다(Pixabay 이용 조건: 같은 요청은 24시간 캐시).
-        const cacheKey = `${keyword}#p${page}`;
+        // 기존 원본을 조회 전에 제외하는 소스는 채널별 결과가 다르다.
+        const scoped = ["archive", "gbif", "europeana"].includes(adapter.id);
+        const cacheKey = `${scoped ? channel + ":" : ""}${keyword}#p${page}`;
         let clips = (await getCachedSearch(adapter.id, cacheKey, CACHE_MAX_AGE_MS))?.clips;
         if (!clips) {
-          clips = await adapter.search(keyword, { limit: PER_KEYWORD, page, iconicTaxa: "Aves", fetchImpl: deps.fetchImpl });
-          await saveCachedSearch(adapter.id, cacheKey, clips);
+          if (limited.has(adapter.id)) continue;
+          let hasMore = false;
+          clips = await adapter.search(keyword, {
+            limit: PER_KEYWORD, page, iconicTaxa: "Aves", known,
+            onMore: () => { hasMore = true; },
+            fetchImpl: recordingFetch(adapter.id, deps.fetchImpl ?? fetch),
+          });
+          // 빈 배열만 캐시하면 다음 검색에서 결과가 끝났다고 판단해 첫 페이지를 반복한다.
+          if (hasMore && !clips.length) found = true;
+          else await saveCachedSearch(adapter.id, cacheKey, clips);
         }
-        found += clips.length;
+        if (clips.length) found = true;
         for (const clip of clips) {
           const key = `${clip.source}:${clip.sourceId}`;
           if (known.has(key) || !isCommercialUse(clip) || !isSelectable(clip) || !isBirdItem(clip, keyword)) continue;
@@ -208,6 +234,10 @@ export async function collectPool(
           added.push(clip);
         }
       } catch (error) {
+        if (error instanceof RateLimitError) {
+          limited.add(adapter.id);
+          await setSourceRetryAt(adapter.id, error.retryAt);
+        }
         errors.push(`${adapter.label} "${keyword}": ${error instanceof Error ? error.message : String(error)}`);
       }
     }
@@ -234,7 +264,7 @@ export async function collectPool(
       for (const [index, clip] of added.entries()) await insertClip(client, collection.id, clip, index + 1, fetchedAt);
     });
   }
-  const pruned = deps.daily ? await prunePool(channel) : 0;
+  const pruned = deps.refresh ? await prunePool(channel) : 0;
   return {
     skipped: false,
     added: added.length,

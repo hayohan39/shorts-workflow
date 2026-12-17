@@ -1,3 +1,5 @@
+import { transaction } from "@/lib/db";
+import { isFocus } from "./focus";
 import { deleteAsset, saveAsset, type Asset } from "@/pipeline/assets";
 import { attributionText } from "@/pipeline/clips/attribution";
 import { isCommercialUse } from "@/pipeline/clips/license";
@@ -39,7 +41,10 @@ export async function fillSceneWithClip(episode: Episode, sceneNo: number, clipI
     model: CLIP_MODEL,
     credits: 0,
     url: clip.blobUrl,
-    meta: { scriptVersion: script.version, clipId: clip.id, collectionId: clip.collectionId, title: clip.title },
+    meta: {
+      scriptVersion: script.version, clipId: clip.id, collectionId: clip.collectionId, title: clip.title,
+      ...(episode.channel === "saesae" && clip.birdFocus ? { birdFocus: clip.birdFocus } : {}),
+    },
   });
 }
 
@@ -61,4 +66,25 @@ export async function sceneClips(done: Map<number, Asset>): Promise<StoredClip[]
 export function descriptionWithCredits(description: string, clips: StoredClip[]): string {
   const credits = attributionText(clips);
   return credits ? `${description.trimEnd()}\n\n${credits}` : description;
+}
+
+/** 구도 변경은 이 에피소드의 장면에만 적용한다. 이미 합성한 결과는 다시 합성하기 전 승인할 수 없다. */
+export async function saveFraming(episodeId: number, assetId: number, framing: unknown) {
+  if (framing !== "whole" && framing !== "auto" && !isFocus(framing)) throw new RangeError("구도 값이 올바르지 않습니다.");
+  await transaction(async client => {
+    const { rows: [episode] } = await client.query(
+      `select status, step, step_state as "stepState" from episodes
+       where id = $1 and channel = 'saesae' and route = 'clips' for update`, [episodeId],
+    );
+    if (!episode || !canFillScenes(episode)) throw new RangeError("현재 단계에서는 구도를 바꿀 수 없습니다.");
+    const result = await client.query(
+      `update assets set meta = jsonb_set(meta, '{framing}', $3::jsonb)
+       where episode_id = $1 and id = $2 and model = 'clip' and kind in ('image','video')`,
+      [episodeId, assetId, JSON.stringify(framing)],
+    );
+    if (!result.rowCount) throw new RangeError("이 장면의 원본을 찾을 수 없습니다.");
+    if (episode.status === "video_review") {
+      await client.query("update episodes set status = 'approved', step = null, step_state = null, updated_at = now() where id = $1", [episodeId]);
+    }
+  });
 }

@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { createDispatcher, createWorkflowDispatcher, dispatchAvailability } from "@/lib/github";
-import { fillSceneWithClip, removeSceneClip } from "@/pipeline/clips/episode";
+import { fillSceneWithClip, removeSceneClip, saveFraming } from "@/pipeline/clips/episode";
 import { pickRange, savePicks } from "@/pipeline/clips/picks";
 import { parseTargetSeconds } from "@/pipeline/script/schema";
 import { getChannel } from "@/pipeline/channels";
@@ -235,4 +235,19 @@ export async function pickClipsAction(_prev: PickState, formData: FormData): Pro
   }
   refresh();
   return {};
+}
+
+export async function saveFramingAction(_prev: { error?: string; saved?: boolean }, data: FormData): Promise<{ error?: string; saved?: boolean }> {
+  await requireSession();
+  const id = positiveId(data.get("id"));
+  const asset = positiveId(data.get("asset"));
+  const value = String(data.get("framing"));
+  if (!id || !asset || value.length > 5000) return { error: "장면과 구도를 확인해 주세요." };
+  try {
+    await saveFraming(id, asset, JSON.parse(value));
+  } catch (error) {
+    return { error: error instanceof RangeError ? error.message : "구도를 저장하지 못했습니다." };
+  }
+  refresh();
+  return { saved: true };
 }

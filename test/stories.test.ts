@@ -74,6 +74,7 @@ describe("새새 열매 스토리 후보 (가짜 API)", () => {
     ).toBe(false);
     expect(isBirdItem(clip({ title: "sparrow, bird, nature" }), "sparrow")).toBe(true);
     expect(isBirdItem(clip({ title: "Crowe at the cinema" }), "owl")).toBe(false);
+    expect(isBirdItem(clip({ title: "scuba diving" }), "kingfisher diving")).toBe(false);
     expect(isBirdItem(clip({ title: "Puffins on the cliff" }), "puffin")).toBe(true);
   });
 
@@ -160,7 +161,7 @@ describe.skipIf(!testDatabaseUrl)("소재 풀·스토리 (실제 DB)", () => {
   it("풀 수집: 검색어를 돌려 쓰고 다음 페이지를 가져오며, 이미 있는 소재·비영리·새 아닌 것은 넣지 않는다", async () => {
     const pool = await import("@/pipeline/clips/pool");
     const { query } = await import("@/lib/db");
-    expect((await pool.listPoolKeywords("saesae")).length).toBeGreaterThan(30);
+    expect((await pool.listPoolKeywords("saesae")).map(k => k.keyword)).toEqual(expect.arrayContaining(["owl", "kingfisher diving", "starling murmuration"]));
     await pool.setPoolKeywords("saesae", "Sparrow\nowl\n\nsparrow\npuffin\nheron");
     expect((await pool.listPoolKeywords("saesae")).map((k) => k.keyword)).toEqual(["heron", "owl", "puffin", "sparrow"]);
     await expect(pool.setPoolKeywords("saesae", " \n ")).rejects.toThrow("하나 이상");
@@ -218,7 +219,7 @@ describe.skipIf(!testDatabaseUrl)("소재 풀·스토리 (실제 DB)", () => {
     const { send, calls } = fake([submit([story(ids.slice(0, 4)), story(ids.slice(4, 8)), story(ids.slice(8, 12))])]);
     const unused = adapter(() => []);
     const result = await runIdeaRun(run.id, { send, adapters: [unused] });
-    expect(unused.calls).toEqual([]); // 소재가 충분해 수집하지 않았다
+    expect(unused.calls.length).toBeGreaterThan(0); // 수동 추천에서는 충분해도 새 검색어를 순환한다
     expect(result.ideas.map((idea) => idea.clipIds)).toEqual([ids.slice(0, 4), ids.slice(4, 8), ids.slice(8, 12)]);
     expect(String(calls[0].messages[0].content)).toContain("새새 열매");
 
@@ -267,10 +268,10 @@ describe.skipIf(!testDatabaseUrl)("소재 풀·스토리 (실제 DB)", () => {
     const source = adapter((keyword, page) => Array.from({ length: 6 }, (_, i) => bird(`${keyword}-${page}-${i}`, { keyword })));
 
     // 추천 때 수집은 60개가 넘으면 건너뛰지만, 매일 채우기는 그래도 오래 안 쓴 검색어 3개로 더 모은다.
-    for (let day = 0; day < 4; day++) await pool.collectPool("pooltest", { adapters: [source], daily: true });
+    for (let day = 0; day < 4; day++) await pool.collectPool("pooltest", { adapters: [source], refresh: true });
     expect(await pool.poolStock("pooltest")).toBe(72); // 하루 3개 검색어 × 6개, 나흘
     expect(await pool.collectPool("pooltest", { adapters: [source] })).toMatchObject({ skipped: true });
-    const daily = await pool.collectPool("pooltest", { adapters: [source], daily: true });
+    const daily = await pool.collectPool("pooltest", { adapters: [source], refresh: true });
     expect(daily).toMatchObject({ skipped: false, added: 18, pruned: 0, stock: 90 });
 
     // 스토리 추천: 검색어 8개 × 5개씩, 같은 검색어끼리 묶어서
@@ -301,5 +302,36 @@ describe.skipIf(!testDatabaseUrl)("소재 풀·스토리 (실제 DB)", () => {
     expect(left).toHaveLength(21);
     expect(left.some((row) => row.id === kept)).toBe(true);
     expect(left.every((row) => row.shown === 0)).toBe(true);
+  });
+
+  it("Archive는 중복만 있는 페이지도 넘기며 필요한 검색·상세 요청만 센다", async () => {
+    const pool = await import("@/pipeline/clips/pool");
+    const { query } = await import("@/lib/db");
+    const { createArchiveAdapter } = await import("@/pipeline/clips/sources/archive");
+    const { listSourceStates } = await import("@/pipeline/clips/store");
+    await query("insert into channels (slug, name, route, youtube_token_secret) values ('wildlife', '야생동물', 'clips', 'YOUTUBE_REFRESH_TOKEN_WILDLIFE')");
+    await pool.setPoolKeywords("wildlife", "heron fishing");
+    const requests: string[] = [];
+    const licenseurl = "https://creativecommons.org/publicdomain/zero/1.0/";
+    const fetchImpl: typeof fetch = async input => {
+      const url = new URL(String(input));
+      if (url.pathname.startsWith("/metadata/")) {
+        requests.push(url.pathname);
+        return Response.json({ metadata: { licenseurl }, files: [
+          { name: "heron.mp4", format: "MPEG4", length: "8", height: "1080", width: "1920" },
+        ] });
+      }
+      const page = url.searchParams.get("page")!;
+      requests.push(page);
+      const docs = [{ identifier: page === "3" ? "new" : "old", title: "heron", licenseurl }];
+      return Response.json({ response: { start: Number(page) - 1, numFound: 3, docs } });
+    };
+    const deps = { adapters: [createArchiveAdapter()], fetchImpl };
+    for (const added of [1, 0, 1]) {
+      expect(await pool.collectPool("wildlife", deps)).toMatchObject({ added, errors: [] });
+    }
+    expect(requests).toEqual(["1", "/metadata/old", "2", "3", "/metadata/new"]);
+    expect((await listSourceStates()).find(state => state.source === "archive")).toMatchObject({ requestsToday: 5 });
+    expect(await pool.poolStock("wildlife")).toBe(2);
   });
 });

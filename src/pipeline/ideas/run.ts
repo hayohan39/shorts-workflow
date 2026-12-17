@@ -66,7 +66,10 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
     if (channel.route === "clips") {
       // 편집형: 소재 풀을 먼저 채우고(무료, 안 쓴 소재가 충분하면 건너뜀) 풀에서 스토리 후보를 만든다.
       await setIdeaRunProgress(id, "소재 풀 확인·수집 중");
-      const pool = await collectPool(channel.slug, { adapters: options.adapters ?? createAdapters() });
+      const pool = await collectPool(channel.slug, {
+        adapters: options.adapters ?? createAdapters(),
+        refresh: run.trigger === "manual" && channel.slug === "saesae",
+      });
       await setIdeaRunProgress(id, `스토리 후보 만드는 중 (${model}, 새 소재 ${pool.added}개)`);
       const items = await availablePoolItems(channel.slug);
       result = await generateStories(

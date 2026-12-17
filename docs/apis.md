@@ -31,16 +31,29 @@
 
 | 소스 | 소재 | 라이선스 | 키 |
 | --- | --- | --- | --- |
+| **[Pexels](https://www.pexels.com/api/)** | 영상·사진, 새새 열매 풀 포함 | [Pexels License](https://www.pexels.com/license/) | `PEXELS_API_KEY` (GitHub Actions Secret, 선택) |
+| **[Openverse](https://api.openverse.org/)** | Flickr 사진, 새새 열매 풀 포함 | CC0 · CC BY · CC BY-SA | 없음 (익명 호출 한도 적용) |
 | **Pixabay** | 일반 스톡 실사 영상·사진(사진은 긴 변 1280px) | Pixabay Content License | `PIXABAY_API_KEY` (GitHub) |
 | **NASA** | 우주·지구·로켓 | 저작권 없음(외부 촬영자 표기 항목 제외) | 없음 |
 | **Wikimedia Commons** | 자연·도시·기록 영상·사진(사진은 1440px) | CC0 · PD · CC BY · CC BY-SA | 없음 |
-| **Internet Archive** | 기록 영상·옛 필름 | CC0 · PD · CC BY · CC BY-SA(업로더 표기 기준) | 없음 |
+| **Internet Archive** | 일반 검색과 새새 열매 풀(3~30초) | CC0 · PD · CC BY, 일반 검색만 CC BY-SA 추가 허용 | 없음 |
+| **[GBIF](https://techdocs.gbif.org/en/openapi/v1/occurrence)** | 동영상 관찰 기록, 풀에서는 조류만 | 첨부 영상별 CC0 · PD · CC BY | 없음 |
+| **[미국 국립공원청 NPS](https://www.nps.gov/subjects/developer/get-started.htm)** | MP4, 편집용 보조 영상 우선 | 크레딧에 Public Domain이 명시된 경우만 | `NPS_API_KEY` (선택) |
+| **[Europeana](https://pro.europeana.eu/page/apis)** | 공개 기록 영상 | 단일 권리 표기 CC0 · PD · CC BY | `EUROPEANA_API_KEY` (선택) |
 | **iNaturalist** | 동식물 관찰 사진(새 사진이 많음, 연구 등급만) | **CC0 · CC BY · CC BY-SA 사진만** (대부분인 CC BY-NC 는 제외) | 없음 |
 
-- 흐름: [수집] → 60~120초 분량 추천(사진 한 장 = 5초) → [교체] → [채택](영상은 mp4, 사진은 JPEG 로 Blob 저장) → 에피소드 장면에 넣기(그 장면은 무료, 사진은 천천히 확대·이동).
+- 흐름: [수집] → 60~120초 분량 추천(사진 한 장 = 5초) → [교체] → [채택](영상은 mp4, 사진은 JPEG 로 Blob 저장) → 에피소드 장면에 넣기(새새 열매는 자동 추적·수동 보정 또는 전체 표시).
 - 라이선스는 상업적 이용·편집이 되는 것만: 어댑터에서 거르고, 저장·채택·장면 넣기 전에 다시 확인하고(`isCommercialUse`), DB 체크 제약이 마지막으로 막는다.
 - 출처 표기 자동 생성, CC BY-SA 가 섞이면 경고. 매일 새벽 편집형 채널(새새 열매)의 소재 풀을 채운다(클립 보관함에서 켜기·끄기, 무료, 2026-12-10~ 태그 기반 수집 대체).
-- 제외: 공유마당, Coverr(유료). 보류: Pexels(신규 키 발급 중단 — 다시 열리면 #31 을 다시 연다).
+- 제외: 공유마당, Coverr(유료).
+
+- GitHub 저장소의 Settings → Secrets and variables → Actions → New repository secret에서 NPS·Europeana 키를 각각 등록한다. 등록한 소스만 활성화된다. [워크플로](../.github/workflows/pipeline.yml)의 소재 검색·스토리 추천·매일 수집에서만 검색 API의 `X-Api-Key` 헤더로 보낸다. 앱 서버와 영상 파일 요청에는 넘기지 않는다.
+- GBIF와 Europeana는 [허용된 배포처](../src/pipeline/clips/sources/video-file.ts)의 고정 HTTPS MP4만 받는다. 키워드당 각 4개까지 파일 앞쪽 512 KiB, 필요하면 뒤쪽 512 KiB에서 길이를 읽는다. 리디렉션, 길이 미확인, 300 MiB 초과, 저작자 없는 CC BY는 제외한다. NPS도 채택할 때 같은 주소·크기 검사를 거친다.
+- 미국 어류야생동물청 관련 영상은 조류 검색어에 `USFWS`를 붙여 Wikimedia에서 추가 검색한다. 같은 파일은 같은 ID로 관리한다. [조사 기록과 검증 기준](clips-sources-research.md#새새열매용-야생동물-실사-영상-추가-조사)을 참고한다.
+- Pexels는 키가 없으면 건너뛴다. 2026년 11월 신규 발급 중단 이력이 있어 등록 전 공식 사이트에서 발급 가능 여부와 [API 조건](https://www.pexels.com/api/documentation/)을 확인한다. 원본을 그대로 재판매하거나 재배포하지 않는다.
+- Openverse는 원본 페이지에서 작성자와 라이선스를 재확인한다.
+
+새새 열매 탐지는 별도 키 없이 클립 채택 작업에서만 실행한다. 로컬 확인은 저장소 루트에서 `npm ci --prefix scripts/birds --ignore-scripts --no-audit` 후 `node scripts/birds/detect.mjs <변환한 mp4 파일> video` 또는 `node scripts/birds/detect.mjs <사진 파일> image`로 한다. FFmpeg가 필요하다. 출력은 시점별로 감지된 새의 좌상단과 우하단 좌표(0~1) 목록이다.
 
 ## 3. 운영용 연결
 

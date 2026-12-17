@@ -1,4 +1,4 @@
-import { fetchSourceJson } from "@/pipeline/clips/http";
+import { fetchSourceJson, skipOnError } from "@/pipeline/clips/http";
 import { classifyCreativeCommons } from "@/pipeline/clips/license";
 import { SOURCE_LABELS, type ClipCandidate, type SearchOptions, type SourceAdapter } from "@/pipeline/clips/types";
 
@@ -72,7 +72,16 @@ export function createWikimediaAdapter(): SourceAdapter {
 }
 
 async function searchWikimedia(query: string, options: SearchOptions): Promise<ClipCandidate[]> {
-  return [...(await searchVideos(query, options)), ...(await searchImages(query, options))];
+  const clips = [...(await searchVideos(query, options)), ...(await searchImages(query, options))];
+  if (options.iconicTaxa === "Aves") {
+    // USFWS 관련 원본도 Commons에서 찾는다. 같은 파일은 기존 Wikimedia ID로 한 번만 저장한다.
+    const agency = await skipOnError(() => searchVideos(query, options, " USFWS"));
+    const seen = new Set(clips.map(clip => clip.sourceId));
+    for (const clip of agency ?? []) {
+      if (!seen.has(clip.sourceId)) clips.push(clip);
+    }
+  }
+  return clips;
 }
 
 /** 다음 페이지(검색 결과 건너뛰기). */
@@ -148,7 +157,7 @@ function toImageCandidate(title: string, pageId: number, info: ImageInfo | undef
   };
 }
 
-async function searchVideos(query: string, options: SearchOptions): Promise<ClipCandidate[]> {
+async function searchVideos(query: string, options: SearchOptions, suffix = ""): Promise<ClipCandidate[]> {
   const params = new URLSearchParams({
     action: "query",
     format: "json",
@@ -156,7 +165,7 @@ async function searchVideos(query: string, options: SearchOptions): Promise<Clip
     maxlag: "5",
     generator: "search",
     gsrnamespace: "6",
-    gsrsearch: `${query} filetype:video`,
+    gsrsearch: `${query}${suffix} filetype:video`,
     gsrlimit: String(Math.min(options.limit, 50)),
     ...offset(options),
     prop: "videoinfo",

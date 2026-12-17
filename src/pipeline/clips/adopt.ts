@@ -4,6 +4,7 @@ import path from "node:path";
 import { probeMedia, runFfmpeg } from "@/pipeline/compose/ffmpeg";
 import { fetchSource, USER_AGENT } from "@/pipeline/clips/http";
 import { isCommercialUse } from "@/pipeline/clips/license";
+import { readVideo, VIDEO_MAX_BYTES } from "./sources/video-file";
 import { clipSegment } from "@/pipeline/clips/select";
 import { listPicks } from "@/pipeline/clips/picks";
 import { getCollection, listClips, saveAdoptedClip, type StoredClip } from "@/pipeline/clips/store";
@@ -28,6 +29,7 @@ export interface ConvertSource {
 
 export interface AdoptDeps {
   put: BlobPut;
+  detect?: typeof import("./detect").detectBirds;
   /** 원본 구간 → mp4 변환. 테스트에서 바꿔 끼운다. */
   convert?: (source: ConvertSource, output: string) => Promise<void>;
   /** 원본 사진 → JPEG(긴 쪽 폭 최대 2160px). 테스트에서 바꿔 끼운다. */
@@ -41,7 +43,7 @@ export interface AdoptDeps {
 
 /** seek: "input" = 원본에서 바로 그 위치로 건너뛴다(빠름), "output" = 처음부터 읽으며 버린다(느리지만 어떤 형식이든 된다). */
 /** 한 번에 받는 원본의 최대 크기. 이보다 크면 받지 않고 오류로 알린다(다른 클립을 고르게). */
-export const MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024;
+export const MAX_DOWNLOAD_BYTES = VIDEO_MAX_BYTES;
 
 /** 원본 파일을 한 번에 받는다. 429·503 은 fetchSource 가 Retry-After 만큼 기다려 다시 시도한다. */
 export async function downloadSource(
@@ -161,6 +163,11 @@ export async function adoptClips(collectionId: number, deps: AdoptDeps): Promise
         if (clip.source === "wikimedia") {
           source = path.join(dir, `${clip.id}-source${path.extname(new URL(remote).pathname)}`);
           await download(remote, source);
+        } else if (clip.source === "gbif" || clip.source === "europeana" || clip.source === "nps") {
+          const bytes = await readVideo(remote, clip.source, undefined);
+          if (!bytes || bytes.toString("ascii", 4, 8) !== "ftyp") throw new Error("원본 MP4를 확인할 수 없습니다.");
+          source = path.join(dir, `${clip.id}-source.mp4`);
+          await writeFile(source, bytes);
         }
         if (image) await convertImage(source, output);
         else await convert({ url: source, ...clipSegment(clip.durationSec!) }, output);
@@ -168,7 +175,8 @@ export async function adoptClips(collectionId: number, deps: AdoptDeps): Promise
         const { url } = image
           ? await deps.put(`clips/${collectionId}/${clip.id}.jpg`, file, "image/jpeg")
           : await deps.put(`clips/${collectionId}/${clip.id}.mp4`, file, "video/mp4");
-        await saveAdoptedClip(clip.id, url);
+        const focus = await deps.detect?.(output, clip.media);
+        await saveAdoptedClip(clip.id, url, focus);
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         throw new Error(`${clip.rank ? `#${clip.rank} ` : ""}"${clip.title}" (${clip.pageUrl}) 채택 실패: ${reason}`);

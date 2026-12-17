@@ -10,7 +10,7 @@ import { formatUsd, scriptRunEstimateLabel } from "@/pipeline/script/pricing";
 import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
 import { getSettings } from "@/pipeline/settings";
 import { getClips, type StoredClip } from "@/pipeline/clips/store";
-import { POOL_TARGET, poolStock } from "@/pipeline/clips/pool";
+import { KEYWORDS_PER_RUN, POOL_TARGET, poolStock } from "@/pipeline/clips/pool";
 import { STORY_COUNT } from "@/pipeline/ideas/stories";
 import { ClipMedia } from "../../../clips/clip-card";
 import { IdeaActions, RequestIdeasButton } from "./idea-forms";
@@ -195,7 +195,9 @@ export default async function ChannelIdeasPage({ params }: PageProps<"/channels/
         {stories ? (
           <p className="muted small">
             소재 풀: 아직 안 쓴 영상·사진 {stock}개.{" "}
-            {stock >= POOL_TARGET
+            {channel.slug === "saesae"
+              ? `지금 받기를 누르면 검색어 ${KEYWORDS_PER_RUN}개를 돌아가며 새 영상·사진도 찾습니다.`
+              : stock >= POOL_TARGET
               ? "충분해서 이번에는 새로 모으지 않습니다."
               : "부족하면 받기 전에 무료 소스에서 새 소재를 더 모읍니다(검색어를 돌아가며, 이미 있는 소재는 빼고)."}
           </p>

@@ -41,6 +41,7 @@ export interface ClipCollection {
 }
 
 export interface StoredClip extends ClipCandidate {
+  birdFocus?: import("./focus").Focus | null;
   id: number;
   collectionId: number;
   /** 선택된 클립의 순서(1부터). null 이면 교체 후보 */
@@ -98,6 +99,7 @@ interface ClipRow {
   rank: number | null;
   blob_url: string | null;
   adopted_at: Date | null;
+  bird_focus: StoredClip["birdFocus"];
 }
 
 const COLLECTION_COLUMNS = `id, kind, topic, episode_id, status, keywords, source_results, total_seconds, shortfall, keyword_cost_usd,
@@ -105,7 +107,7 @@ const COLLECTION_COLUMNS = `id, kind, topic, episode_id, status, keywords, sourc
 
 const CLIP_COLUMNS = `id, collection_id, source, media, source_id, keyword, title, page_url, thumbnail_url, preview_url, download_url,
   width, height, duration_sec, author, author_url, license_code, license_name, license_url, license_raw, fetched_at,
-  score, rank, blob_url, adopted_at`;
+  score, rank, blob_url, adopted_at, bird_focus`;
 
 const numberOrNull = (value: string | null) => (value === null ? null : Number(value));
 
@@ -156,6 +158,7 @@ function toClip(row: ClipRow): StoredClip {
     fetchedAt: row.fetched_at,
     blobUrl: row.blob_url,
     adoptedAt: row.adopted_at,
+    birdFocus: row.bird_focus,
   };
 }
 
@@ -418,8 +421,8 @@ export async function failAdopt(id: number, message: string): Promise<ClipCollec
 }
 
 /** 변환·업로드가 끝난 클립. */
-export async function saveAdoptedClip(clipId: number, blobUrl: string): Promise<void> {
-  await query("update clip_candidates set blob_url = $2, adopted_at = now() where id = $1", [clipId, blobUrl]);
+export async function saveAdoptedClip(clipId: number, blobUrl: string, focus?: StoredClip["birdFocus"]): Promise<void> {
+  await query("update clip_candidates set blob_url = $2, adopted_at = now(), bird_focus = $3 where id = $1", [clipId, blobUrl, focus ?? null]);
 }
 
 // ── 편집형 소재 풀 매일 채우기 켜기·끄기(settings.clips_daily, 수집은 clips/pool.ts) ──────

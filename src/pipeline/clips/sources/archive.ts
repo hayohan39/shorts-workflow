@@ -23,7 +23,7 @@ interface ArchiveDoc {
 }
 
 export interface ArchiveSearchResponse {
-  response: { docs: ArchiveDoc[] };
+  response: { docs: ArchiveDoc[]; numFound?: number; start?: number };
 }
 
 interface ArchiveFile {
@@ -62,22 +62,41 @@ async function searchArchive(query: string, options: SearchOptions): Promise<Cli
   const params = new URLSearchParams({
     q: `(title:(${terms}) OR subject:(${terms})) AND mediatype:movies AND licenseurl:* AND NOT licenseurl:*nc* AND NOT licenseurl:*nd*`,
     rows: String(Math.min(options.limit, MAX_ITEMS)),
+    page: String(options.page ?? 1),
     output: "json",
   });
   for (const field of ["identifier", "title", "creator", "licenseurl"]) params.append("fl[]", field);
-  const request = { source: "archive" as const, fetchImpl: options.fetchImpl };
+  const request = { source: "archive" as const, fetchImpl: options.fetchImpl, timeoutMs: 10_000 };
   const body = await fetchSourceJson<ArchiveSearchResponse>(`${SEARCH}?${params}`, request);
 
+  const { docs, start, numFound } = body.response;
+  if (start !== undefined && numFound !== undefined && start + docs.length < numFound) options.onMore?.();
   const candidates: ClipCandidate[] = [];
-  for (const doc of body.response.docs) {
+  const seen = new Set<string>();
+  const birds = options.iconicTaxa === "Aves";
+  for (const doc of docs) {
+    if (!doc.identifier || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(doc.identifier) ||
+        seen.has(doc.identifier) || options.known?.has(`archive:${doc.identifier}`)) continue;
+    seen.add(doc.identifier);
+    if (typeof doc.licenseurl !== "string") continue;
     const license = classifyCreativeCommons({ url: doc.licenseurl }, { licenseurl: doc.licenseurl ?? null });
-    if (!license) continue;
+    if (!license || (birds && license.code === "cc-by-sa")) continue;
     const item = await skipOnError(() =>
       fetchSourceJson<ArchiveMetadata>(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`, request),
     );
-    const file = pickVideoFile(item?.files ?? []);
+    if (!item) continue;
+    const detail = item.metadata?.licenseurl;
+    if ((birds || detail) && detail !== doc.licenseurl) continue;
+    if (item.metadata?.identifier && item.metadata.identifier !== doc.identifier) continue;
+    // 일반 보관함에는 긴 원본도 남긴다. 자동 추천은 다큐 중 임의의 15초를 고르지 않는다.
+    const files = (item.files ?? []).filter(file =>
+      file.name && !file.name.split("/").some(part => part === "." || part === "..") &&
+      (!birds || (Number(file.length) >= 3 && Number(file.length) <= 30)));
+    const file = pickVideoFile(files);
     if (!file) continue;
-    const creator = [doc.creator].flat()[0]?.trim() || null;
+    const creator = [item.metadata?.creator ?? doc.creator].flat()[0]?.trim() || null;
+    if (birds && license.code === "cc-by" && !creator) continue;
+    const downloadUrl = `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${file.name.split("/").map(encodeURIComponent).join("/")}`;
     candidates.push({
       source: "archive",
       media: "video",
@@ -86,8 +105,8 @@ async function searchArchive(query: string, options: SearchOptions): Promise<Cli
       title: doc.title ?? doc.identifier,
       pageUrl: `https://archive.org/details/${encodeURIComponent(doc.identifier)}`,
       thumbnailUrl: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
-      previewUrl: null,
-      downloadUrl: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${file.name.split("/").map(encodeURIComponent).join("/")}`,
+      previewUrl: downloadUrl,
+      downloadUrl,
       width: Number(file.width) || null,
       height: Number(file.height) || null,
       durationSec: Math.round(Number(file.length) * 10) / 10,

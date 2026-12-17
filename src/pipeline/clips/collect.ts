@@ -31,7 +31,7 @@ export interface CollectDeps {
 }
 
 /** 요청마다 상태 코드를 기록하는 fetch. 기록이 실패해도 검색은 계속한다. */
-function recordingFetch(source: ClipSourceId, fetchImpl: typeof fetch): typeof fetch {
+export function recordingFetch(source: ClipSourceId, fetchImpl: typeof fetch): typeof fetch {
   return async (input, init) => {
     const response = await fetchImpl(input, init);
     await recordSourceRequest(source, response.status).catch((error: unknown) => {
