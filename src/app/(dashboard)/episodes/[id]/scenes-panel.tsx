@@ -1,12 +1,12 @@
 import { BirdFraming } from "./bird-framing";
 import { isFocus } from "@/pipeline/clips/focus";
-import Image from "next/image";
 import Link from "next/link";
 import type { Asset } from "@/pipeline/assets";
 import { CLIP_MODEL } from "@/pipeline/clips/episode";
 import { clipSegment } from "@/pipeline/clips/select";
 import type { StoredClip } from "@/pipeline/clips/store";
 import { SOURCE_LABELS } from "@/pipeline/clips/types";
+import type { TimelineScene } from "@/pipeline/compose/timeline";
 import type { Scene } from "@/pipeline/script/schema";
 import { ClipMedia } from "../../clips/clip-card";
 import { FillSceneButton, RemoveSceneClipButton } from "../../clips/clip-forms";
@@ -14,110 +14,146 @@ import { SCENE_PROMPT_MAX } from "@/pipeline/scene-redo";
 import { SceneRedoForm } from "./scene-redo-form";
 
 /**
- * 장면별 결과(AI 영상·이미지 또는 무료 클립). 아직 없는 장면은 "생성 전" 으로 보인다.
- * 바꿀 수 있을 때(canFill)는 장면마다 채택한 무료 클립으로 채울 수 있다(무료).
+ * 대본의 장면 목록 하나로 대본(내레이션)과 결과(AI 영상·이미지 또는 무료 클립)를 함께 본다.
+ * 장면마다 작은 세로 썸네일 · 구간 · 내레이션, 펼치면 프롬프트·다시 만들기·무료 클립으로 채우기·구도 조정.
+ * 아직 없는 장면은 빈 썸네일("만들기 전", 만드는 중이면 "만드는 중")로 보인다.
  */
 export function ScenesPanel({
   episodeId,
   birdFraming,
   scenes,
   done,
-  adopted,
-  canFill,
+  adopted = [],
+  canFill = false,
+  rendering = false,
+  timeline = null,
   redo = null,
 }: {
   episodeId: number;
   birdFraming?: boolean;
   scenes: Scene[];
   done: Map<number, Asset>;
-  adopted: StoredClip[];
-  canFill: boolean;
+  adopted?: StoredClip[];
+  canFill?: boolean;
+  /** 장면을 만드는 중이면 빈 장면을 "만드는 중" 으로 보인다. */
+  rendering?: boolean;
+  /** 완성 영상 기준 장면 구간(있으면 "0.0~5.8초" 로 보인다). */
+  timeline?: TimelineScene[] | null;
   /** 장면 하나 다시 만들기(생성형, 장면을 만든 뒤). afterCompose: 합성한 영상이 있어 다시 합성해야 한다. cost: 종류별 예상 비용. */
   redo?: { afterCompose: boolean; cost: { video: string; image: string } } | null;
 }) {
   return (
-    <section>
-      <h2>장면</h2>
-      {canFill ? (
-        <p className="muted small">
-          장면을 <Link href="/clips">클립 보관함</Link>에서 채택한 무료 클립으로 채우면 그 장면은 비용 없이 건너뜁니다. 이미
-          합성했으면 다시 합성하세요.
-        </p>
-      ) : null}
-      <ol className="scenes">
+    <>
+      <ol className="scene-list">
         {scenes.map((scene) => {
           const asset = done.get(scene.no);
           const isClip = asset?.model === CLIP_MODEL;
-          const label = isClip ? "무료 클립" : scene.kind === "video" ? "AI 영상" : "AI 이미지";
+          const label = isClip ? (asset.kind === "image" ? "무료 사진" : "무료 클립") : scene.kind === "video" ? "AI 영상" : "AI 이미지";
+          const span = timeline?.find((item) => item.no === scene.no);
+          const prompt = typeof asset?.meta.prompt === "string" ? asset.meta.prompt : scene.prompt;
           return (
-            <li key={scene.no}>
-              <div className="small muted">
-                {scene.no}번 · {label} · {scene.seconds}초{asset ? costText(asset) : " · 생성 전"}
-                {isClip ? ` · ${String(asset.meta.title ?? "")}` : ""}
-              </div>
-              {asset?.url ? (
-                birdFraming && isClip ? (
-                  <BirdFraming key={asset.id} episodeId={episodeId} assetId={asset.id} url={asset.url}
-                    video={asset.kind === "video"} editable={canFill}
-                    automatic={isFocus(asset.meta.birdFocus) ? asset.meta.birdFocus : undefined}
-                    saved={asset.meta.framing === "whole" || isFocus(asset.meta.framing) ? asset.meta.framing : "auto"} />
-                ) : asset.kind === "video" ? (
-                  <video className="scene-media" controls playsInline preload="metadata" src={asset.url} />
-                ) : (
-                  // 검토용이라 Blob 의 원본을 그대로 보여 준다(이미지 최적화 비용 없음).
-                  <Image
-                    className="scene-media"
-                    src={asset.url}
-                    alt={`${scene.no}번 장면`}
-                    width={720}
-                    height={1280}
-                    unoptimized
-                  />
-                )
-              ) : null}
-              <p className="line">{scene.narration}</p>
-              {redo && asset && !isClip ? (
-                <SceneRedoForm
-                  episodeId={episodeId}
-                  sceneNo={scene.no}
-                  prompt={typeof asset.meta.prompt === "string" ? asset.meta.prompt : scene.prompt}
-                  cost={redo.cost[asset.kind === "video" ? "video" : "image"]}
-                  maxLength={SCENE_PROMPT_MAX}
-                  afterCompose={redo.afterCompose}
-                />
-              ) : null}
-              {canFill && isClip ? <RemoveSceneClipButton id={episodeId} asset={asset.id} /> : null}
-              {canFill && adopted.length > 0 ? (
-                <details>
-                  <summary>무료 클립으로 {asset ? "바꾸기" : "채우기"}</summary>
-                  <ul className="scenes">
-                    {adopted.map((clip) => (
-                      <li key={clip.id}>
-                        <div className="small">
-                          {clip.title}
-                          <span className="muted">
-                            {" "}
-                            · {clip.media === "image" ? "사진" : clip.durationSec === null ? "" : `${clipSegment(clip.durationSec).length}초`} ·{" "}
-                            {SOURCE_LABELS[clip.source]} · {clip.license.name}
-                          </span>
-                        </div>
-                        <ClipMedia clip={clip} />
-                        <FillSceneButton id={episodeId} scene={scene.no} clip={clip.id} />
-                      </li>
-                    ))}
-                  </ul>
+            <li key={scene.no} className="scene-row">
+              <SceneThumb asset={asset} busy={rendering && !asset} label={label} />
+              <div className="scene-body">
+                <div className="scene-meta">
+                  <strong>{scene.no}</strong>
+                  {span ? ` · ${span.start.toFixed(1)}~${(span.start + span.duration).toFixed(1)}초` : ""}
+                  {asset ? costText(asset) : ""}
+                  {isClip && asset.meta.title ? ` · ${String(asset.meta.title)}` : ""}
+                  {scene.realistic_person ? " · 실사풍 인물" : ""}
+                </div>
+                <p className="scene-text">{scene.narration}</p>
+                <details className="scene-more">
+                  <summary>
+                    {redo && asset && !isClip ? "프롬프트 · 다시 만들기" : canFill ? "프롬프트 · 클립으로 채우기" : "프롬프트"}
+                  </summary>
+                  {redo && asset && !isClip ? (
+                    <SceneRedoForm
+                      episodeId={episodeId}
+                      sceneNo={scene.no}
+                      prompt={prompt}
+                      cost={redo.cost[asset.kind === "video" ? "video" : "image"]}
+                      maxLength={SCENE_PROMPT_MAX}
+                      afterCompose={redo.afterCompose}
+                    />
+                  ) : (
+                    <p className="small prewrap muted">{prompt}</p>
+                  )}
+                  {canFill && isClip ? <RemoveSceneClipButton id={episodeId} asset={asset.id} /> : null}
+                  {canFill && adopted.length > 0 ? (
+                    <div className="stack">
+                      <strong className="small">채택한 무료 클립으로 {asset ? "바꾸기" : "채우기"}</strong>
+                      <ul className="scenes">
+                        {adopted.map((clip) => (
+                          <li key={clip.id}>
+                            <div className="small">
+                              {clip.title}
+                              <span className="muted">
+                                {" "}
+                                ·{" "}
+                                {clip.media === "image"
+                                  ? "사진"
+                                  : clip.durationSec === null
+                                    ? ""
+                                    : `${clipSegment(clip.durationSec).length}초`}{" "}
+                                · {SOURCE_LABELS[clip.source]} · {clip.license.name}
+                              </span>
+                            </div>
+                            <ClipMedia clip={clip} />
+                            <FillSceneButton id={episodeId} scene={scene.no} clip={clip.id} />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                 </details>
-              ) : null}
+                {birdFraming && isClip && asset?.url ? (
+                  <details className="scene-more">
+                    <summary>구도 조정</summary>
+                    <BirdFraming
+                      key={asset.id}
+                      episodeId={episodeId}
+                      assetId={asset.id}
+                      url={asset.url}
+                      video={asset.kind === "video"}
+                      editable={canFill}
+                      automatic={isFocus(asset.meta.birdFocus) ? asset.meta.birdFocus : undefined}
+                      saved={asset.meta.framing === "whole" || isFocus(asset.meta.framing) ? asset.meta.framing : "auto"}
+                    />
+                  </details>
+                ) : null}
+              </div>
             </li>
           );
         })}
       </ol>
       {canFill && adopted.length === 0 ? (
         <p className="muted small">
-          채택한 무료 클립이 없습니다. <Link href="/clips">클립 보관함</Link>에서 채택하면 여기서 장면에 넣을 수 있습니다.
+          장면을 무료 클립으로 채우려면 <Link href="/clips">클립 보관함</Link>에서 먼저 채택하세요(그 장면은 비용 없이 건너뜁니다).
         </p>
       ) : null}
-    </section>
+    </>
+  );
+}
+
+/** 작은 세로 썸네일. 영상은 첫 화면, 이미지는 배경으로 꽉 채운다(검토용 원본을 그대로, 최적화 비용 없음). */
+function SceneThumb({ asset, busy, label }: { asset: Asset | undefined; busy: boolean; label: string }) {
+  if (!asset?.url) {
+    return (
+      <span className={busy ? "scene-thumb scene-thumb-empty scene-thumb-busy" : "scene-thumb scene-thumb-empty"}>
+        <span className="scene-kind">{busy ? "만드는 중" : "만들기 전"}</span>
+      </span>
+    );
+  }
+  return (
+    <a className="scene-thumb" href={asset.url} target="_blank" rel="noreferrer" aria-label={`${label} 원본 보기`}>
+      {asset.kind === "video" ? (
+        <video src={`${asset.url}#t=0.1`} muted playsInline preload="metadata" />
+      ) : (
+        <span className="scene-thumb-image" style={{ backgroundImage: `url("${asset.url}")` }} />
+      )}
+      <span className="scene-kind">{label}</span>
+    </a>
   );
 }
 

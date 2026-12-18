@@ -223,7 +223,7 @@ function ExampleItem({ example }: { example: ChannelExample }) {
           {example.episodeId ? (
             <>
               {" "}
-              · <Link href={`/episodes/${example.episodeId}?tab=script`}>쇼츠 #{example.episodeId}</Link>
+              · <Link href={`/episodes/${example.episodeId}?tab=script#script`}>쇼츠 #{example.episodeId}</Link>
             </>
           ) : null}
         </span>
