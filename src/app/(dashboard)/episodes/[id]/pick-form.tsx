@@ -83,7 +83,7 @@ export function PickForm({
       <section>
         <h2>찾은 소재</h2>
         <p className="muted small">
-          미리 보고, 쓸 영상·사진에 장면 번호를 고르세요. 1번은 첫 2초 훅 장면입니다. 사진은 천천히 확대·이동해 영상처럼 씁니다.
+          미리 보고, 쓸 영상·사진에 장면 번호를 고르세요. 1번은 첫 2초 훅 장면입니다. 사진은 천천히 움직여 영상처럼 씁니다.
         </p>
         <ul className="pick-grid">
           {clips.map((clip) => {

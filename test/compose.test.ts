@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assTime, buildAss, buildCues, highlightNumbers, splitLines } from "@/pipeline/compose/ass";
-import { buildFfmpegArgs, checkOutput, KEN_BURNS_ZOOM, kenBurns, MAX_SLOWDOWN, slowdownFor } from "@/pipeline/compose/ffmpeg";
+import { buildFfmpegArgs, checkOutput, GENTLE_ZOOM, KEN_BURNS_ZOOM, kenBurns, MAX_SLOWDOWN, slowdownFor } from "@/pipeline/compose/ffmpeg";
 import { MIN_SCENE_SECONDS, planTimeline, TAIL_SECONDS } from "@/pipeline/compose/timeline";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 import { validSubmission } from "./helpers/script";
@@ -72,13 +72,21 @@ describe("자막(ASS)", () => {
 });
 
 describe("ffmpeg 인자", () => {
-  it("새새 열매 사진과 짧은 영상은 배경만 자르고 원본 가장자리와 구도를 유지한다", () => {
+  it("새새 열매: 영상은 원본 구도 그대로, 사진은 잘리지 않을 만큼만 가운데로 확대한다", () => {
+    expect(scenes.slice(0, 2).map((scene) => scene.kind)).toEqual(["video", "image"]);
     const args = buildFfmpegArgs(planTimeline(scenes.slice(0, 2), 8), {
       scenes: new Map([[1, "a.mp4"], [2, "b.jpg"]]), fitWhole: true,
       narration: "n.mp3", output: "out.mp4",
     }).join(" ");
-    expect(args).not.toMatch(/perspective=|min\(iw,ih\)/);
-    expect(args.match(/force_original_aspect_ratio=decrease/g)).toHaveLength(2);
+    expect(args).not.toMatch(/min\(iw,ih\)/);
+    // 사진만 움직인다(좌우 이동 없이 가운데로).
+    expect(args.match(/perspective=/g)).toHaveLength(1);
+    expect(args).toContain(`(1+${GENTLE_ZOOM}*on/`);
+    expect(args).toContain("x0='((W-(W/(1+");
+    expect(args).toContain("*0.5)'");
+    // 영상은 화면 크기에, 사진은 확대할 만큼(1080/1.05 → 1028) 작게 놓는다.
+    expect(args).toContain("scale=1080:1920:force_original_aspect_ratio=decrease");
+    expect(args).toContain("scale=1028:1828:force_original_aspect_ratio=decrease");
     expect(args).toContain("boxblur=");
   });
 
@@ -198,6 +206,35 @@ describe.skipIf(!testDatabaseUrl || !hasFfmpeg)("영상 합성 (실제 DB·실�
         { cwd: media, encoding: "buffer" });
       expect(stdout[channel]).toBeGreaterThan(200);
     }
+  }, 60_000);
+
+  it("새새 열매 사진은 끝까지 확대해도 원본 양 끝이 화면 안에 남는다", async () => {
+    const timeline = planTimeline([{ ...scenes[1], no: 1 }], 3);
+    await writeFile(path.join(media, "subs.ass"), buildAss(timeline));
+    // 가로 사진: 양 끝에 얇은 빨강·파랑 띠, 가운데는 초록(흐린 배경은 가운데를 잘라 쓰므로 초록이 된다).
+    await run("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i",
+      "color=red:s=8x900[l];color=green:s=1584x900[m];color=blue:s=8x900[r];[l][m][r]hstack=3",
+      "-frames:v", "1", "edges.png"], { cwd: media });
+    await run("ffmpeg", buildFfmpegArgs(timeline, {
+      scenes: new Map([[1, "edges.png"]]), narration: "n.mp3", fitWhole: true, output: "edges.mp4",
+    }), { cwd: media });
+    const pixel = async (second: string, x: number) => {
+      const { stdout } = await run("ffmpeg", ["-loglevel", "error", "-ss", second, "-i", "edges.mp4",
+        "-frames:v", "1", "-vf", `crop=2:2:${x}:958,scale=1:1`, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+        { cwd: media, encoding: "buffer" });
+      return [...stdout];
+    };
+    // 시작: 사진이 작게 놓여 화면 끝은 흐린 배경(초록).
+    const [r0, g0] = await pixel("0.05", 1);
+    expect(g0).toBeGreaterThan(r0);
+    // 끝: 화면 끝까지 커졌지만 띠(약 5px)가 잘려 나가지 않았다.
+    const end = (timeline.total - 0.1).toFixed(2);
+    const [r1, g1, b1] = await pixel(end, 1);
+    expect(r1).toBeGreaterThan(150);
+    expect(Math.max(g1, b1)).toBeLessThan(110);
+    const [r2, g2, b2] = await pixel(end, 1077);
+    expect(b2).toBeGreaterThan(150);
+    expect(Math.max(r2, g2)).toBeLessThan(110);
   }, 60_000);
 
   it("짧은 영상을 두 배 이상 늘려도 처음 색으로 돌아가지 않는다", async () => {

@@ -11,7 +11,7 @@ import type { Timeline } from "@/pipeline/compose/timeline";
 //   이미지 장면: 천천히 확대하면서 좌우로 조금씩 이동(장면마다 방향을 바꾼다). zoompan 은 자르는 위치·크기를 정수 픽셀로
 //     반올림해 프레임마다 0.5~1px 씩 흔들렸다(움직임 자체는 프레임당 0.3px). perspective 로 소수점 좌표를 보간해 부드럽게 옮긴다.
 //   화면 채우기(frameScene): 가로가 긴 소재(무료 클립의 16:9 영상·사진)를 9:16 으로 꽉 채우면 폭의 1/3 만 남아 피사체가
-//     잘렸다(2026-12-12 새새 열매). 새새 열매는 자르지 않고, 다른 채널은 가운데 정사각형을 화면 폭에 맞추고, 남는 위아래는 같은 소재를 흐리게 깔아 채운다.
+//     잘렸다(2026-12-12 새새 열매). 새새 열매는 자르지 않고(사진은 잘리지 않을 만큼만 확대), 다른 채널은 가운데 정사각형을 화면 폭에 맞추고, 남는 위아래는 같은 소재를 흐리게 깔아 채운다.
 //     세로 9:16 소재(AI 장면)는 그대로 꽉 차서 예전과 같다.
 //   소리: 내레이션만(음악형은 음원 구간 + 앞뒤 페이드), 음량 정규화(-14 LUFS) 후 영상 길이에 맞춘다.
 //   자막: 같은 폴더의 subs.ass 를 입힌다(경로 이스케이프를 피하려고 ffmpeg 를 그 폴더에서 실행한다).
@@ -69,14 +69,17 @@ function focusCrop(focus: Focus, slow: number): string {
   return `crop=iw*${focus.width.toFixed(6)}:ih*${focus.height.toFixed(6)}:'iw*(${axis("x")})':'ih*(${axis("y")})',`;
 }
 
-const FIT = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,setsar=1`;
+const even = (n: number) => Math.floor(n / 2) * 2;
+/** 화면 안에 들어가게 줄인다. shrink 만큼 더 작게 놓으면 그만큼 확대해도 가장자리가 잘리지 않는다. */
+const fit = (shrink = 1) =>
+  `scale=${even(WIDTH / shrink)}:${even(HEIGHT / shrink)}:force_original_aspect_ratio=decrease,setsar=1`;
 
 /**
  * 장면 하나를 1080×1920 화면에 놓는 필터 체인. before 는 나누기 전(속도·프레임), after 는 화면을 만든 뒤(확대·자르기).
  * 결과 라벨은 [v<index>].
  */
-export function frameScene(index: number, before: string, after: string, fitWhole = false, crop = ""): string {
-  const foreground = fitWhole ? crop + FIT : `crop='min(iw,ih)':ih,${FIT}`;
+export function frameScene(index: number, before: string, after: string, fitWhole = false, crop = "", shrink = 1): string {
+  const foreground = fitWhole ? crop + fit(shrink) : `crop='min(iw,ih)':ih,${fit()}`;
   return (
     `[${index}:v]${before}split[a${index}][b${index}];` +
     `[a${index}]${BACKDROP}[bg${index}];[b${index}]${foreground}[fg${index}];` +
@@ -86,16 +89,18 @@ export function frameScene(index: number, before: string, after: string, fitWhol
 
 /** 이미지 장면이 끝날 때까지 확대하는 비율(1.12 = 12%). */
 export const KEN_BURNS_ZOOM = 0.12;
+/** 새새 열매 사진: 가운데로 이만큼만 천천히 확대한다. 앞 화면을 그만큼 작게 놓고 시작해 원본 가장자리가 끝까지 남는다. */
+export const GENTLE_ZOOM = 0.05;
 
 /**
  * 이미지 장면의 천천히 확대 + 좌우 이동. 매 프레임 보여 줄 영역(확대만큼 작은 사각형)의 네 꼭짓점을 소수점 좌표로 주면
  * perspective 가 그 영역을 화면 크기로 보간한다(정수 픽셀로 반올림하지 않아 떨리지 않는다). on = 출력 프레임 번호.
- * leftToRight: 짝수 번째 장면은 왼쪽→오른쪽, 홀수 번째는 오른쪽→왼쪽.
+ * leftToRight: 짝수 번째 장면은 왼쪽→오른쪽, 홀수 번째는 오른쪽→왼쪽. null 이면 좌우로 옮기지 않고 가운데로 확대만 한다.
  */
-export function kenBurns(seconds: number, leftToRight: boolean): string {
+export function kenBurns(seconds: number, leftToRight: boolean | null, zoomBy = KEN_BURNS_ZOOM): string {
   const frames = Math.max(1, Math.round(seconds * FPS));
-  const progress = leftToRight ? `on/${frames}` : `(1-on/${frames})`;
-  const zoom = `(1+${KEN_BURNS_ZOOM}*on/${frames})`;
+  const progress = leftToRight === null ? "0.5" : leftToRight ? `on/${frames}` : `(1-on/${frames})`;
+  const zoom = `(1+${zoomBy}*on/${frames})`;
   const w = `(W/${zoom})`;
   const h = `(H/${zoom})`;
   const x = `((W-${w})*${progress})`;
@@ -134,13 +139,16 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
       );
     } else {
       args.push("-loop", "1", "-framerate", String(FPS), "-t", d, "-i", file);
+      // 새새 열매 사진은 잘리지 않을 만큼만 가운데로 천천히 확대한다(앞 화면을 그만큼 작게 놓고 시작).
+      const photoMotion = inputs.fitWhole ? `${kenBurns(scene.duration, null, GENTLE_ZOOM)},` : motion;
       filters.push(
         frameScene(
           index,
           "",
-          `${motion}trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`,
+          `${photoMotion}trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`,
           inputs.fitWhole,
           focus ? focusCrop(focus, 1) : "",
+          inputs.fitWhole ? 1 + GENTLE_ZOOM : 1,
         ),
       );
     }

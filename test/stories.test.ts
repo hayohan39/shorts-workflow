@@ -74,6 +74,10 @@ describe("새새 열매 스토리 후보 (가짜 API)", () => {
     ).toBe(false);
     expect(isBirdItem(clip({ title: "sparrow, bird, nature" }), "sparrow")).toBe(true);
     expect(isBirdItem(clip({ title: "Crowe at the cinema" }), "owl")).toBe(false);
+    // 낱말 중간에 들어 있는 것은 아니다("bowl"·"howl" 속 "owl").
+    expect(isBirdItem(clip({ title: "Soup bowl on a table" }), "owl hunting")).toBe(false);
+    expect(isBirdItem(clip({ title: "Wolves howl at night" }), "owl")).toBe(false);
+    expect(isBirdItem(clip({ title: "Barn owls at dusk" }), "owl hunting")).toBe(true);
     expect(isBirdItem(clip({ title: "scuba diving" }), "kingfisher diving")).toBe(false);
     expect(isBirdItem(clip({ title: "Puffins on the cliff" }), "puffin")).toBe(true);
   });
