@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { assTime, buildAss, buildCues, highlightNumbers, splitLines } from "@/pipeline/compose/ass";
+import { assTime, buildAss, buildCues, highlightNumbers, splitLines, SUBTITLE_SIZES } from "@/pipeline/compose/ass";
 import { buildFfmpegArgs, checkOutput, GENTLE_ZOOM, KEN_BURNS_ZOOM, kenBurns, MAX_SLOWDOWN, slowdownFor } from "@/pipeline/compose/ffmpeg";
 import { MIN_SCENE_SECONDS, planTimeline, TAIL_SECONDS } from "@/pipeline/compose/timeline";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
@@ -68,6 +68,16 @@ describe("자막(ASS)", () => {
     expect(ass).toContain(`Dialogue: 1,0:00:00.00,${assTime(timeline.total)},Notice,,0,0,0,,${notice}`);
     expect(ass).toContain("\\N");
     expect(buildAss(timeline, "")).not.toContain(",Notice,,");
+  });
+
+  it("채널 자막 크기: 기본은 72px·한 줄 16자, 작게는 56px·20자(글씨가 작으면 한 줄에 더 넣는다)", () => {
+    const timeline = planTimeline(scenes, 20);
+    expect(buildAss(timeline)).toContain("Style: Caption,Noto Sans CJK KR,72,");
+    const small = buildAss(timeline, "", "small");
+    expect(small).toContain("Style: Caption,Noto Sans CJK KR,56,");
+    const longest = (cues: ReturnType<typeof buildCues>) => Math.max(...cues.flatMap((cue) => cue.lines.map((line) => [...line].length)));
+    expect(longest(buildCues(timeline, SUBTITLE_SIZES.small.lineMax))).toBeLessThanOrEqual(20);
+    expect(longest(buildCues(timeline))).toBeLessThanOrEqual(16);
   });
 });
 

@@ -50,7 +50,7 @@ export async function runMusicComposeStep(
 
     const channel = await getChannel(episode.channel);
     const cues = lyricCues(track.lyricLines, segment);
-    await writeFile(path.join(dir, SUBTITLE_FILE), buildLyricAss(cues, timeline.total, channel?.videoNotice));
+    await writeFile(path.join(dir, SUBTITLE_FILE), buildLyricAss(cues, timeline.total, channel?.videoNotice, channel?.subtitleSize));
 
     await progress(`영상 합성 중 (${timeline.total.toFixed(1)}초 영상, 보통 1분 안팎)`);
     await runFfmpeg(

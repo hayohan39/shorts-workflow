@@ -86,7 +86,7 @@ export async function runComposeStep(
       );
     }
     const channel = await getChannel(episode.channel);
-    await writeFile(path.join(dir, SUBTITLE_FILE), buildAss(timeline, channel?.videoNotice));
+    await writeFile(path.join(dir, SUBTITLE_FILE), buildAss(timeline, channel?.videoNotice, channel?.subtitleSize));
 
     await progress(`영상 합성 중 (${timeline.total.toFixed(1)}초 영상, 보통 1분 안팎)`);
     const fitWhole = episode.channel === "saesae";
