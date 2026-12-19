@@ -46,7 +46,7 @@
 - 생성형·편집형 쇼츠 화면은 탭 없이 한 페이지 작업실이다([page.tsx](../src/app/(dashboard)/episodes/[id]/page.tsx)).
   위에 단계 표시줄(누르면 그 부분으로 이동)과 "지금 할 일 + 다음 단계 버튼", 아래는 3단이다.
   왼쪽 대본·장면(장면마다 썸네일·구간·내레이션, 펼치면 프롬프트·다시 만들기·무료 클립·구도 조정), 가운데 휴대폰 미리보기
-  ([phone-preview.tsx](../src/app/(dashboard)/episodes/[id]/phone-preview.tsx): 완성 영상, 또는 내레이션에 맞춰 장면이 넘어가는 미리보기),
+  ([phone-preview.tsx](../src/app/(dashboard)/episodes/[id]/phone-preview.tsx): 완성 영상, 또는 내레이션에 맞춰 장면이 넘어가는 미리보기. 장면은 ‹ › 나 휴대폰에서 좌우로 밀어 넘긴다),
   오른쪽 목소리(미리 듣기 ▶)·완성 영상 승인·업로드. 휴대폰에서는 미리보기 → 대본·장면 → 목소리·영상·업로드 순으로 쌓인다
   (보여 줄 영상·장면이 아직 없으면 휴대폰에서는 빈 미리보기를 숨긴다).
 - 하박(음악형)도 같은 작업실이다([music-episode.tsx](../src/app/(dashboard)/episodes/[id]/music-episode.tsx)).

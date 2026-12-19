@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
 import { planTimeline } from "@/pipeline/compose/timeline";
 import type { Scene } from "@/pipeline/script/schema";
 
@@ -58,11 +58,12 @@ export function PhonePreview({
   );
   const current = scenes[Math.min(index, scenes.length - 1)];
 
-  // 재생 중에는 내레이션 시각에 맞는 장면으로 넘긴다.
+  // 재생 중에는 내레이션 시각에 맞는 장면으로 넘긴다(멈춰 있을 때 화살표·밀기로 옮긴 장면은 그대로 둔다).
   useEffect(() => {
     const element = audio.current;
     if (!element || !timeline) return;
     const onTime = () => {
+      if (element.paused) return;
       const at = timeline.scenes.findIndex((item) => element.currentTime < item.start + item.duration);
       setIndex(at === -1 ? timeline.scenes.length - 1 : at);
     };
@@ -74,7 +75,24 @@ export function PhonePreview({
     setIndex(next);
     const element = audio.current;
     const start = timeline?.scenes[next]?.start;
-    if (element && start !== undefined) element.currentTime = start;
+    // 오디오는 요청한 시각보다 살짝 앞에 멈출 수 있어(앞 장면으로 되돌아감), 장면 안쪽으로 조금 들어간 곳을 고른다.
+    if (element && start !== undefined) element.currentTime = start + 0.05;
+  }
+
+  // 휴대폰: 장면 미리보기를 좌우로 밀어 넘긴다(세로 스크롤은 그대로).
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  function onTouchStart(event: TouchEvent) {
+    const point = event.touches[0];
+    touch.current = { x: point.clientX, y: point.clientY };
+  }
+  function onTouchEnd(event: TouchEvent) {
+    const from = touch.current;
+    touch.current = null;
+    if (!from || mode !== "scenes" || !scenes.length) return;
+    const point = event.changedTouches[0];
+    const dx = point.clientX - from.x;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(point.clientY - from.y)) return;
+    jump(dx < 0 ? Math.min(scenes.length - 1, index + 1) : Math.max(0, index - 1));
   }
 
   function toggle() {
@@ -103,7 +121,7 @@ export function PhonePreview({
       ) : null}
 
       <div className="device">
-        <div className="device-screen">
+        <div className="device-screen" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
           {mode === "shorts" && finalUrl && shorts ? (
             <ShortsScreen url={finalUrl} info={shorts} />
           ) : mode === "final" && finalUrl ? (

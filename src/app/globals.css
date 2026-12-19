@@ -2199,6 +2199,8 @@ main .ws-card {
   overflow: hidden;
   border-radius: 1.85rem;
   background: #000;
+  /* 좌우 밀기는 장면 넘기기에 쓰고 세로 스크롤은 브라우저에 맡긴다. */
+  touch-action: pan-y;
 }
 
 .device-media {
