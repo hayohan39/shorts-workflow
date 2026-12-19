@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { LIMITS } from "@/pipeline/youtube/metadata";
+import { finishUploadText, LIMITS } from "@/pipeline/youtube/metadata";
 import { reviewChecks } from "@/pipeline/youtube/review";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 
@@ -29,7 +29,7 @@ describe("올리기 전 확인 목록", () => {
       reviewChecks({
         ...base,
         seconds: 61,
-        text: { ...text, description: "아주 긴 설명…", synthetic: false },
+        text: finishUploadText({ title: "긴 설명", description: "가".repeat(2000), tags: ["피부"], synthetic: false }),
         clips: 2,
         shareAlike: true,
         pinnedComment: "여러분은 어떻게 쓰세요?",
@@ -37,6 +37,8 @@ describe("올리기 전 확인 목록", () => {
     );
     expect(checks["길이"].state).toBe("warn");
     expect(checks["설명"].state).toBe("warn");
+    // 원래 "…"로 끝나는 짧은 설명은 잘린 게 아니다
+    expect(byLabel(reviewChecks({ ...base, text: { ...text, description: "다음 편에서 계속…" } }))["설명·태그"].state).toBe("ok");
     expect(checks["출처"].state).toBe("warn");
     expect(checks["AI 생성 표시"].detail).toContain("표시하지 않습니다");
     expect(checks["고정 댓글"].state).toBe("ok");

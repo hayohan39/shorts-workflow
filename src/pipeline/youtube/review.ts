@@ -26,6 +26,8 @@ export function reviewChecks(input: {
   const { text } = input;
   const descriptionBytes = bytes(text.description);
   const hashtags = (text.description.match(/#[^\s#]+/g) ?? []).length;
+  // finishUploadText 는 다음 글자(최대 4바이트)가 안 들어갈 때 "…"를 붙여 자르므로, 잘렸으면 한도 4바이트 안쪽이다.
+  const truncated = text.description.endsWith("…") && descriptionBytes > LIMITS.descriptionBytes - 4;
   const checks: ReviewCheck[] = [
     input.seconds > 0 && input.seconds <= MAX_VIDEO_SECONDS + 0.5
       ? { state: "ok", label: "길이", detail: `${input.seconds.toFixed(1)}초 · 1분 이하` }
@@ -36,7 +38,7 @@ export function reviewChecks(input: {
       label: "제목",
       detail: `${[...text.title].length}/${LIMITS.title}자`,
     },
-    text.description.endsWith("…")
+    truncated
       ? { state: "warn", label: "설명", detail: `${number(LIMITS.descriptionBytes)}바이트를 넘어 끝이 잘립니다. 설명을 줄이세요` }
       : {
           state: "ok",
