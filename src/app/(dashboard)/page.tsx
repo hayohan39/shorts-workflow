@@ -29,36 +29,41 @@ export default async function HomePage() {
   // 사람 차례(검토·고르기·업로드)이거나 실패해서 손봐야 하는 에피소드
   const mine = active.filter((episode) => workflow(episode).activity !== "busy");
 
-  return (
-    <>
-      <AutoRefresh active={active.some(isBusy)} />
-      <h1 className="page-head">대시보드</h1>
+  const busy = active.filter(isBusy).length;
+  const claudeUsd = actual ? actual.usd : calculated.total;
 
-      <div className="stats">
+  return (
+    <div className="wide">
+      <AutoRefresh active={busy > 0} />
+      <div className="page-title">
+        <h1>대시보드</h1>
+        <p>내가 볼 쇼츠와 채널별 진행 상황</p>
+      </div>
+
+      <div className="stats stats-4">
         <div className="stat">
+          <span className="stat-label">내 차례</span>
+          <strong className="stat-value">{mine.length}편</strong>
+          <span className="muted small">검토·고르기·업로드</span>
+        </div>
+        <div className="stat">
+          <span className="stat-label">자동 작업 중</span>
+          <strong className="stat-value">{busy}편</strong>
+          <span className="muted small">대본·장면·합성·업로드</span>
+        </div>
+        <Link href="/usage" className="stat stat-link">
           <span className="stat-label">이번 달 Gemini</span>
           <strong className="stat-value">{formatUsd(generation.usd)}</strong>
           <span className="muted small">장면·이미지 {generation.count}개 · 예상</span>
-        </div>
-        <div className="stat">
+        </Link>
+        <Link href="/usage" className="stat stat-link">
           <span className="stat-label">이번 달 Claude</span>
-          <strong className="stat-value">{formatUsd(actual ? actual.usd : calculated.total)}</strong>
+          <strong className="stat-value">{formatUsd(claudeUsd)}</strong>
           <span className="muted small">
-            {actual ? (
-              `실제 · ${formatDateTime(actual.fetchedAt)} 조회`
-            ) : (
-              <>
-                대본 계산값 {calculated.runs}회 · <Link href="/settings#costs">실제 비용 연결</Link>
-              </>
-            )}
+            {actual ? `실제 청구 · ${formatDateTime(actual.fetchedAt)}` : `대본 계산값 ${calculated.runs}회`}
           </span>
-        </div>
+        </Link>
       </div>
-      {actual ? (
-        <p className="muted small">
-          대본 계산값 {formatUsd(calculated.total)} ({calculated.runs}회)
-        </p>
-      ) : null}
 
       <h2 className="list-title">채널</h2>
       <ul className="cards channel-cards">
@@ -67,20 +72,28 @@ export default async function HomePage() {
           const waiting = mine.filter((episode) => episode.channel === channel.slug).length;
           return (
             <li key={channel.slug}>
-              <Link href={`/channels/${channel.slug}`} className="card">
+              <Link href={`/channels/${channel.slug}`} className="card channel-card">
                 <div className="row between">
                   <strong className="card-title">{channelLabel(channel)}</strong>
                   <span className="badge">
                     {ROUTE_ICONS[channel.route]} {ROUTE_LABELS[channel.route]}
                   </span>
                 </div>
-                <p className="muted small channel-counts">
-                  진행 중 {episodes.length} · <span className={waiting ? "accent" : undefined}>내 차례 {waiting}</span> · 올림{" "}
-                  {uploaded.get(channel.slug) ?? 0}
-                </p>
-                {channel.youtubeChannelId ? null : (
-                  <p className="warn small">유튜브 채널 ID 가 없어 자동 업로드가 꺼져 있습니다.</p>
-                )}
+                <dl className="channel-counts">
+                  <div>
+                    <dt>진행 중</dt>
+                    <dd>{episodes.length}</dd>
+                  </div>
+                  <div className={waiting ? "accent" : undefined}>
+                    <dt>내 차례</dt>
+                    <dd>{waiting}</dd>
+                  </div>
+                  <div>
+                    <dt>올림</dt>
+                    <dd>{uploaded.get(channel.slug) ?? 0}</dd>
+                  </div>
+                </dl>
+                {channel.youtubeChannelId ? null : <span className="badge badge-warn">자동 업로드 꺼짐 · 채널 ID 없음</span>}
               </Link>
             </li>
           );
@@ -91,8 +104,8 @@ export default async function HomePage() {
       {mine.length ? (
         <EpisodeCards episodes={mine} channelLabels={labels} />
       ) : (
-        <p className="muted small">지금 검토하거나 고를 쇼츠가 없습니다.</p>
+        <p className="empty muted">지금 검토하거나 고를 쇼츠가 없습니다.</p>
       )}
-    </>
+    </div>
   );
 }

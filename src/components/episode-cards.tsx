@@ -6,7 +6,7 @@ import { formatDateTime } from "@/lib/format";
 import { isScheduledAhead, type Episode } from "@/pipeline/episodes";
 import { isBusy } from "@/pipeline/status";
 import { isStale } from "@/pipeline/trigger";
-import { ROUTE_ICONS, ROUTE_LABELS, stageLabel, workflow } from "@/pipeline/workflow";
+import { stageLabel, workflow } from "@/pipeline/workflow";
 
 /** 에피소드 목록 카드(옆에 삭제 버튼). channelLabels 를 주면 카드에 채널 이름을 함께 보여 준다(여러 채널을 섞어 보일 때). */
 export function EpisodeCards({ episodes, channelLabels }: { episodes: Episode[]; channelLabels?: Map<string, string> }) {
@@ -24,10 +24,9 @@ export function EpisodeCards({ episodes, channelLabels }: { episodes: Episode[];
                 <StatusBadge episode={episode} />
               </div>
               <WorkflowBar flow={flow} />
-              <div className="row between muted small">
+              <div className="row between muted small card-meta">
                 <span>
                   {channelLabels ? `${channelLabels.get(episode.channel) ?? episode.channel} · ` : ""}
-                  {ROUTE_ICONS[episode.route]} {ROUTE_LABELS[episode.route]} ·{" "}
                   {flow.activity ? `${stageLabel(episode.route, flow.current)} 단계` : "모든 단계 끝"}
                   {episode.stepProgress && isBusy(episode) ? ` · ${episode.stepProgress}` : ""}
                 </span>

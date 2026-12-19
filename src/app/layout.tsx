@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { project } from "@/lib/project";
+// 글꼴: Pretendard(OFL). npm 패키지의 동적 부분 집합이라 화면에 쓰인 글자 묶음만 내려받는다.
+// next/font/google 은 빌드 때 Google 에서 받아 와서 네트워크가 막힌 환경에서 빌드가 깨져 쓰지 않는다.
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 
-// next/font/google 은 빌드 때 Google 에서 폰트를 받아온다. 네트워크가 막힌
-// 환경(Claude 클라우드 세션 등)에서는 빌드가 깨지므로 시스템 폰트를 쓴다.
 // 아이콘은 같은 폴더의 icon.svg·apple-icon.png·favicon.ico, 홈 화면 정보는 manifest.ts 가 정한다.
 export const metadata: Metadata = {
   title: project.name,

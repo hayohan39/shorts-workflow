@@ -23,13 +23,19 @@ export default async function DashboardLayout({ children }: LayoutProps<"/">) {
             <Image src="/icon.svg" alt="" width={28} height={28} className="brand-icon" unoptimized />
             <span>{project.name}</span>
           </Link>
-          <form action={logoutAction}>
-            <button type="submit" className="link small">
-              로그아웃
-            </button>
-          </form>
+          <NavLinks channels={channels.map((channel) => ({ slug: channel.slug, label: channelLabel(channel) }))} />
+          <div className="topbar-side">
+            {/* 작업(대본·장면·합성·업로드)을 GitHub Actions 에 맡길 수 있는가. 안 되면 아래 배너가 이유를 알린다. */}
+            <span className={availability.ok ? "runner" : "runner runner-off"}>
+              {availability.ok ? "실행 준비됨" : "실행 꺼짐"}
+            </span>
+            <form action={logoutAction}>
+              <button type="submit" className="link small">
+                로그아웃
+              </button>
+            </form>
+          </div>
         </div>
-        <NavLinks channels={channels.map((channel) => ({ slug: channel.slug, label: channelLabel(channel) }))} />
       </header>
       {availability.ok ? null : <p className="banner">{availability.reason}</p>}
       <main>{children}</main>

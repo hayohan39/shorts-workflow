@@ -1,20 +1,24 @@
-/* 색은 앱 아이콘(남색 #4F46E5 · 분홍 #EC4899)에 맞춘다. */
+/* 색은 앱 아이콘(남색 · 분홍)에 맞추고, 밝은 회청색 바탕에 흰 카드를 얹는다. */
 :root {
-  --background: #f5f6fa;
+  --background: #f4f6fb;
   --card: #ffffff;
-  --foreground: #111827;
+  --foreground: #171a26;
   --muted: #6b7280;
+  --faint: #9aa1b2;
   --ok: #15803d;
   --warn: #b45309;
   --error: #dc2626;
-  --border: #e5e7eb;
-  --surface: #f3f4f6;
-  --accent: #4f46e5;
-  --accent-strong: #4f46e5;
+  --border: #e6e9f2;
+  --surface: #f6f7fb;
+  --accent: #4f5bd5;
+  --accent-strong: #4f5bd5;
   --accent-2: #ec4899;
-  --accent-soft: color-mix(in srgb, #4f46e5 12%, transparent);
+  --accent-soft: #eef0fd;
   --accent-text: #ffffff;
-  --shadow: 0 1px 2px rgb(17 24 39 / 0.04), 0 1px 3px rgb(17 24 39 / 0.06);
+  --shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 2px 8px rgb(16 24 40 / 0.05);
+  --shadow-lift: 0 4px 12px rgb(16 24 40 / 0.08), 0 12px 32px -12px rgb(16 24 40 / 0.12);
+  --radius: 1rem;
+  --radius-sm: 0.75rem;
   /* 차트 계열 색(고정 순서). 사용량 탭 */
   --series-1: #257de0;
   --series-2: #f47230;
@@ -26,21 +30,23 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0b0b12;
-    --card: #15151f;
-    --foreground: #ececf1;
+    --background: #0d0f15;
+    --card: #161922;
+    --foreground: #eceef4;
     --muted: #9ca3af;
+    --faint: #6b7280;
     --ok: #4ade80;
     --warn: #fbbf24;
     --error: #f87171;
-    --border: #2a2a38;
-    --surface: #1d1d29;
-    --accent: #a5b4fc;
-    --accent-strong: #6366f1;
+    --border: #262a36;
+    --surface: #1c2029;
+    --accent: #a5adff;
+    --accent-strong: #5b67e0;
     --accent-2: #f472b6;
-    --accent-soft: color-mix(in srgb, #818cf8 18%, transparent);
+    --accent-soft: color-mix(in srgb, #818cf8 16%, transparent);
     --accent-text: #ffffff;
     --shadow: none;
+    --shadow-lift: 0 8px 24px rgb(0 0 0 / 0.35);
     --series-1: #338ced;
     --series-2: #e76624;
     --series-3: #00a888;
@@ -59,20 +65,27 @@ body {
   color: var(--foreground);
   background: var(--background);
   font-family:
+    "Pretendard Variable",
+    Pretendard,
     system-ui,
     -apple-system,
-    "Segoe UI",
     "Apple SD Gothic Neo",
     "Noto Sans KR",
     sans-serif;
-  line-height: 1.5;
+  line-height: 1.55;
+  letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
 }
 
 main {
-  max-width: 40rem;
+  max-width: 46rem;
   margin: 0 auto;
-  padding: 1.5rem 1rem 4rem;
+  padding: 1.75rem 1rem 4rem;
+}
+
+/* 넓게 쓰는 화면(대시보드·목록·작업실)은 맨 위에 .wide 를 둔다. */
+main:has(> .wide) {
+  max-width: 76rem;
 }
 
 main.narrow {
@@ -81,14 +94,19 @@ main.narrow {
 }
 
 h1 {
-  font-size: 1.4rem;
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.3;
   margin: 0.5rem 0;
   overflow-wrap: anywhere;
 }
 
 h2 {
-  font-size: 1.05rem;
-  margin: 1.5rem 0 0.5rem;
+  font-size: 1.08rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin: 1.75rem 0 0.6rem;
 }
 
 a {
@@ -96,18 +114,87 @@ a {
 }
 
 .topbar {
-  background: var(--card);
+  position: relative;
+  z-index: 20;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px);
   border-bottom: 1px solid var(--border);
 }
 
+/* 넓은 화면: 로고 | 메뉴 | 상태·로그아웃 한 줄. 좁은 화면: 메뉴가 둘째 줄에서 옆으로 넘긴다. */
 .topbar-inner {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: "brand side" "nav nav";
+  align-items: center;
+  column-gap: 1.5rem;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 0.7rem 1rem 0;
+}
+
+.topbar-inner .brand {
+  grid-area: brand;
+}
+
+.topbar-inner .tabs {
+  grid-area: nav;
+}
+
+.topbar-side {
+  grid-area: side;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 1rem;
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 0.75rem 1rem 0.25rem;
+}
+
+@media (min-width: 64rem) {
+  /* 휴대폰에서는 두 줄이라 화면을 많이 가려 넓은 화면에서만 따라온다. */
+  :root {
+    --topbar-h: 3.6rem;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    min-height: var(--topbar-h);
+  }
+
+  .topbar-inner {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "brand nav side";
+    padding-block: 0.55rem;
+  }
+
+  .topbar-inner .tabs {
+    justify-content: center;
+    padding: 0;
+  }
+}
+
+.runner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.runner::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 22%, transparent);
+}
+
+.runner-off::before {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent);
 }
 
 .brand {
@@ -134,44 +221,60 @@ a {
   border-radius: 0.45rem;
 }
 
-/* 상단 메뉴 탭 */
+/* 상단 메뉴: 알약 모양 */
 .tabs {
   display: flex;
-  gap: 1.25rem;
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 0 1rem;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.5rem 0 0.6rem;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
 .tab {
-  padding: 0.55rem 0.1rem 0.6rem;
-  color: var(--muted);
-  font-size: 0.95rem;
-  font-weight: 600;
+  padding: 0.5rem 0.85rem;
+  color: #4b5263;
+  font-size: 0.92rem;
+  font-weight: 650;
   text-decoration: none;
   white-space: nowrap;
-  border-bottom: 2px solid transparent;
+  border-radius: 0.65rem;
+  transition: background 0.15s, color 0.15s;
 }
 
 .tab:hover {
   color: var(--foreground);
+  background: var(--surface);
 }
 
-.tab-active {
-  color: var(--foreground);
-  border-bottom-color: var(--accent-strong);
+.tab-active,
+.tab-active:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+@media (prefers-color-scheme: dark) {
+  .tab {
+    color: var(--muted);
+  }
 }
 
 .banner {
-  max-width: 40rem;
-  margin: 0.75rem auto 0;
-  padding: 0.6rem 1rem;
+  max-width: 74rem;
+  margin: 1rem auto 0;
+  padding: 0.7rem 1rem;
   color: var(--warn);
-  font-size: 0.9rem;
-  background: color-mix(in srgb, var(--warn) 10%, transparent);
-  border-radius: 0.6rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--warn) 9%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--warn) 22%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 76rem) {
+  .banner {
+    margin-inline: 1rem;
+  }
 }
 
 .row {
@@ -201,13 +304,20 @@ a {
 input,
 textarea {
   width: 100%;
-  padding: 0.65rem 0.75rem;
+  padding: 0.7rem 0.85rem;
   font: inherit;
   font-weight: 400;
   color: inherit;
-  background: var(--card);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 0.6rem;
+  border-radius: var(--radius-sm);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  background: var(--card);
 }
 
 input:focus-visible,
@@ -220,19 +330,21 @@ select:focus-visible {
 button,
 .button {
   display: inline-block;
-  padding: 0.7rem 1.1rem;
+  padding: 0.72rem 1.15rem;
   font: inherit;
   font-weight: 700;
   color: var(--accent-text);
   background: var(--accent-strong);
   border: 0;
-  border-radius: 0.65rem;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--accent-strong) 55%, transparent);
   text-decoration: none;
   text-align: center;
   cursor: pointer;
   transition:
     filter 0.15s,
-    transform 0.05s;
+    transform 0.05s,
+    box-shadow 0.15s;
 }
 
 button:not(:disabled):hover,
@@ -255,6 +367,7 @@ button.link {
   color: var(--accent);
   background: none;
   font-weight: 400;
+  box-shadow: none;
 }
 
 .cards {
@@ -268,18 +381,23 @@ button.link {
 
 .card {
   display: block;
-  padding: 0.9rem 1rem;
+  padding: 1rem 1.15rem;
   color: inherit;
   text-decoration: none;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 0.9rem;
+  border-radius: var(--radius);
   box-shadow: var(--shadow);
-  transition: border-color 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.2s,
+    transform 0.2s;
 }
 
-.card:hover {
-  border-color: var(--accent-strong);
+a.card:hover {
+  border-color: color-mix(in srgb, var(--accent-strong) 45%, var(--border));
+  box-shadow: var(--shadow-lift);
+  transform: translateY(-1px);
 }
 
 .card-title {
@@ -289,14 +407,17 @@ button.link {
 
 .badge {
   flex-shrink: 0;
-  padding: 0.15rem 0.6rem;
-  font-size: 0.78rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.65rem;
+  font-size: 0.76rem;
   font-weight: 700;
   white-space: nowrap;
-  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border: 0;
   border-radius: 999px;
   color: var(--muted);
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  background: color-mix(in srgb, currentColor 11%, transparent);
 }
 
 .badge-script_review,
@@ -307,7 +428,15 @@ button.link {
 
 .badge-busy {
   color: var(--accent);
-  border-style: dashed;
+}
+
+.badge-busy::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse-bar 1.4s ease-in-out infinite;
 }
 
 .badge-uploaded {
@@ -349,10 +478,10 @@ section {
 
 /* 화면의 각 묶음은 카드로 보인다. */
 main section {
-  padding: 1rem 1.1rem;
+  padding: 1.15rem 1.25rem;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 0.9rem;
+  border-radius: var(--radius);
   box-shadow: var(--shadow);
   margin: 0 0 1rem;
 }
@@ -406,10 +535,18 @@ h3 {
   margin: 1.25rem 0 0.4rem;
 }
 
-button.secondary {
+button.secondary,
+.button.secondary {
   color: var(--foreground);
   background: var(--card);
   border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+button.secondary:not(:disabled):hover,
+.button.secondary:hover {
+  filter: none;
+  background: var(--surface);
 }
 
 .callout {
@@ -482,20 +619,21 @@ details.edit {
 
 select {
   width: 100%;
-  padding: 0.65rem 0.75rem;
+  padding: 0.7rem 0.85rem;
   font: inherit;
   font-weight: 400;
   color: inherit;
-  background: var(--card);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 0.6rem;
+  border-radius: var(--radius-sm);
 }
 
 .back {
   display: inline-block;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.4rem;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -546,34 +684,51 @@ audio {
   margin-bottom: 0.75rem;
 }
 
+/* 화면 제목 + 한 줄 설명 */
+.page-title {
+  margin: 0.25rem 0 1.25rem;
+}
+
+.page-title h1 {
+  margin: 0;
+}
+
+.page-title p {
+  margin: 0.3rem 0 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
 /* 목록 위의 숫자 요약 */
 .stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.6rem;
+  gap: 0.75rem;
   margin: 0.5rem 0 1.25rem;
 }
 
 .stat {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: 0.15rem;
   min-width: 0;
-  padding: 0.7rem 0.8rem;
+  padding: 0.95rem 1.05rem;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 0.9rem;
+  border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
 
 .stat-label {
   color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.78rem;
+  font-weight: 650;
 }
 
 .stat-value {
-  font-size: 1.2rem;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -584,10 +739,11 @@ audio {
 
 .empty {
   margin: 0 0 1rem;
-  padding: 1.5rem 1rem;
+  padding: 1.75rem 1rem;
   text-align: center;
+  background: color-mix(in srgb, var(--card) 60%, transparent);
   border: 1.5px dashed var(--border);
-  border-radius: 0.9rem;
+  border-radius: var(--radius);
 }
 
 div.empty p {
@@ -631,7 +787,8 @@ div.empty p {
 
 .steps {
   position: sticky;
-  top: 0;
+  /* 넓은 화면에서는 상단 메뉴 아래에 붙는다. */
+  top: var(--topbar-h, 0);
   z-index: 5;
   margin: 0.75rem -1rem 1rem;
   padding: 0 0.5rem;
@@ -990,44 +1147,98 @@ details.manual > summary {
   margin: -0.25rem 0 0.75rem;
   overflow-wrap: anywhere;
 }
+/* 대시보드 채널 카드: 숫자 세 개 */
 .channel-counts {
-  margin: 0.4rem 0 0;
+  display: flex;
+  gap: 1.5rem;
+  margin: 0.85rem 0 0;
 }
-.channel-cards .warn {
-  margin: 0.3rem 0 0;
+.channel-counts dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+.channel-counts dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.channel-card .badge-warn {
+  margin-top: 0.75rem;
+}
+.badge-warn {
+  color: var(--warn);
+}
+.stat-link {
+  color: inherit;
+  text-decoration: none;
+  transition: box-shadow 0.2s, border-color 0.15s;
+}
+.stat-link:hover {
+  border-color: color-mix(in srgb, var(--accent-strong) 45%, var(--border));
+  box-shadow: var(--shadow-lift);
+}
+.stats-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 48rem) {
+  .stats-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+/* 넓은 화면의 목록은 여러 칸으로 */
+@media (min-width: 48rem) {
+  .wide .channel-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  }
+  .wide .cards:not(.channel-cards) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(30rem, 1fr));
+  }
+}
+.card-meta {
+  align-items: flex-start;
+}
+.card-meta > span:last-child {
+  flex: none;
+  white-space: nowrap;
 }
 .accent {
   color: var(--accent);
   font-weight: 700;
 }
 
-/* 채널 하위 탭: 알약 모양 */
+/* 채널 하위 탭: 회색 틀 안의 흰 알약(세그먼트) */
 .subtabs {
-  display: flex;
-  gap: 0.4rem;
-  margin: 0 0 1rem;
+  display: inline-flex;
+  max-width: 100%;
+  gap: 0.25rem;
+  margin: 0 0 1.25rem;
+  padding: 0.3rem;
   overflow-x: auto;
   scrollbar-width: none;
+  background: color-mix(in srgb, var(--border) 70%, var(--background));
+  border-radius: 0.9rem;
 }
 .subtab {
-  padding: 0.35rem 0.9rem;
+  padding: 0.5rem 1rem;
   color: var(--muted);
   font-size: 0.88rem;
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 0.65rem;
 }
 .subtab:hover {
   color: var(--foreground);
 }
 .subtab-active,
 .subtab-active:hover {
-  color: var(--accent-text);
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.08);
 }
 
 /* 채널 설정 */
@@ -1239,16 +1450,31 @@ details.manual > summary {
 
 button.card-delete {
   flex: none;
-  width: 2.6rem;
+  width: 2.4rem;
   padding: 0;
   background: transparent;
-  color: var(--muted);
-  border: 1px solid var(--border);
+  color: var(--faint);
+  border: 1px solid transparent;
+  box-shadow: none;
+  transition: opacity 0.15s, color 0.15s;
 }
 
 button.card-delete:hover:not(:disabled) {
   color: var(--error);
-  border-color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 35%, transparent);
+  filter: none;
+}
+
+/* 마우스가 있는 화면에서는 카드에 올렸을 때만 삭제 버튼을 보인다. */
+@media (hover: hover) {
+  .card-item button.card-delete {
+    opacity: 0;
+  }
+
+  .card-item:hover button.card-delete,
+  .card-item button.card-delete:focus-visible {
+    opacity: 1;
+  }
 }
 
 button.danger {
