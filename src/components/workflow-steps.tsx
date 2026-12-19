@@ -48,6 +48,38 @@ export function WorkflowTabs({ episodeId, flow, active }: { episodeId: number; f
   );
 }
 
+/**
+ * 작업실 위의 단계 표시줄(한 페이지라 누르면 그 부분으로 내려간다).
+ * 끝난 단계는 ✓, 지금 단계는 강조(진행 중이면 깜빡임, 실패면 !).
+ */
+export function WorkflowStepper({ flow }: { flow: Workflow }) {
+  return (
+    <nav className="stepper" aria-label="진행 단계">
+      <ol>
+        {flow.stages.map((item, index) => {
+          const isCurrent = item.state === "current";
+          const className = ["stepper-item", `stepper-${item.state}`, isCurrent && flow.activity ? `stepper-${flow.activity}` : ""]
+            .filter(Boolean)
+            .join(" ");
+          return (
+            <li key={item.stage} className={className}>
+              <a href={`#${item.stage}`} aria-current={isCurrent ? "step" : undefined}>
+                <span className="stepper-dot" aria-hidden>
+                  {item.state === "done" ? "✓" : isCurrent && flow.activity === "failed" ? "!" : index + 1}
+                </span>
+                <span>{item.label}</span>
+                <span className="sr-only">
+                  {item.state === "done" ? " (끝남)" : isCurrent && flow.activity ? ` (${ACTIVITY_TEXT[flow.activity]})` : ""}
+                </span>
+              </a>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
 /** 목록 카드용 작은 진행 막대. */
 export function WorkflowBar({ flow }: { flow: Workflow }) {
   return (

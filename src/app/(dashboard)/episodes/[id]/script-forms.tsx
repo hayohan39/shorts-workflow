@@ -27,17 +27,21 @@ export function ScriptActions({ episodeId }: { episodeId: number }) {
         </button>
         {approveState.error ? <p className="error">{approveState.error}</p> : null}
       </form>
-      <form action={reject} className="stack">
-        <input type="hidden" name="id" value={episodeId} />
-        <label className="field">
-          <span>반려 메모 (필수 — 다음 대본에 반영)</span>
-          <textarea name="note" rows={3} placeholder="예: 훅을 더 짧게, 효과 부분에 임상 근거 수준을 분명히" />
-        </label>
-        <button type="submit" className="secondary" disabled={busy}>
-          {rejecting ? "반려 중…" : "반려하고 다시 생성"}
-        </button>
-        {rejectState.error ? <p className="error">{rejectState.error}</p> : null}
-      </form>
+      {/* 반려는 자주 쓰지 않아 접어 둔다(오류가 나면 펼친 채로). */}
+      <details className="ws-fold" open={Boolean(rejectState.error)}>
+        <summary>반려하고 다시 생성</summary>
+        <form action={reject} className="stack">
+          <input type="hidden" name="id" value={episodeId} />
+          <label className="field">
+            <span>반려 메모 (필수 — 다음 대본에 반영)</span>
+            <textarea name="note" rows={3} placeholder="예: 훅을 더 짧게, 효과 부분에 임상 근거 수준을 분명히" />
+          </label>
+          <button type="submit" className="secondary" disabled={busy}>
+            {rejecting ? "반려 중…" : "반려하고 다시 생성"}
+          </button>
+          {rejectState.error ? <p className="error">{rejectState.error}</p> : null}
+        </form>
+      </details>
     </div>
   );
 }
@@ -45,7 +49,7 @@ export function ScriptActions({ episodeId }: { episodeId: number }) {
 export function ScriptEditForm({ script }: { script: Script }) {
   const [state, action, pending] = useActionState<SimpleState, FormData>(editScriptAction, {});
   return (
-    <details className="edit">
+    <details className="ws-fold">
       <summary>직접 수정 (내레이션·제목·설명란·해시태그)</summary>
       <form action={action} className="stack">
         <input type="hidden" name="id" value={script.episodeId} />

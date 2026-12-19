@@ -41,7 +41,7 @@ function EntryHead({ entry }: { entry: QueueEntry }) {
   return (
     <>
       <div className="row between">
-        <Link href={`/episodes/${episode.id}?tab=upload`} className="card-title queue-title">
+        <Link href={`/episodes/${episode.id}?tab=upload#upload`} className="card-title queue-title">
           <span className="muted">#{episode.id}</span> {episode.topic}
         </Link>
         {entry.category ? <span className="badge">{entry.category}</span> : null}
