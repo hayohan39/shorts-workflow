@@ -3,7 +3,7 @@
 import { useActionState, useState, type CSSProperties } from "react";
 import { LengthSelect } from "@/components/length-select";
 import type { Channel } from "@/pipeline/channels";
-import { lineMaxFor, splitLines, SUBTITLE_FONT } from "@/pipeline/compose/ass";
+import { captionGroups, lineMaxFor, SUBTITLE_FONT } from "@/pipeline/compose/ass";
 import { NARRATION_SPEED, TARGET_SECONDS, type LengthRange } from "@/pipeline/script/schema";
 import { ROUTE_ICONS, ROUTE_LABELS } from "@/pipeline/workflow";
 import { updateChannelAction, type ChannelSettingsState } from "../../actions";
@@ -179,11 +179,11 @@ export function ChannelSettingsForm({
 
 const SAMPLE = "물기를 빨리 없애려고 얼굴을 세게 문지르는 습관, 누구나 한 번쯤 있죠.";
 
-/** 세로 영상(1080×1920)에서 자막이 차지하는 크기를 줄여서 보여 준다(합성과 같은 줄 나눔, 두 줄까지). */
+/** 세로 영상(1080×1920)에서 자막이 차지하는 크기를 줄여서 보여 준다(합성과 같은 나눔의 첫 자막). */
 function SubtitlePreview({ font, lineMax }: { font: number; lineMax: number }) {
   return (
     <div className="subtitle-preview" aria-hidden style={{ "--font": font } as CSSProperties}>
-      <span>{splitLines(SAMPLE, lineMax).slice(0, 2).join("\n")}</span>
+      <span>{captionGroups(SAMPLE, lineMax)[0].join("\n")}</span>
     </div>
   );
 }
