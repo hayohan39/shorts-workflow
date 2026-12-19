@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { assTime, buildAss, buildCues, highlightNumbers, lineMaxFor, splitLines } from "@/pipeline/compose/ass";
+import { assTime, buildAss, buildCues, captionGroups, captionLines, highlightNumbers, lineMaxFor, splitLines } from "@/pipeline/compose/ass";
 import { buildFfmpegArgs, checkOutput, GENTLE_ZOOM, KEN_BURNS_ZOOM, kenBurns, MAX_SLOWDOWN, slowdownFor } from "@/pipeline/compose/ffmpeg";
 import { MIN_SCENE_SECONDS, planTimeline, TAIL_SECONDS } from "@/pipeline/compose/timeline";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
@@ -58,6 +58,34 @@ describe("자막(ASS)", () => {
       expect(own.at(-1)!.end).toBeCloseTo(scene.start + scene.duration, 3);
       own.forEach((cue) => expect(cue.lines.length).toBeLessThanOrEqual(2));
     }
+  });
+
+  it("자막은 한국어 끝맺음에 맞춰: 문장이 끝나면 자막도 끝나고, 긴 문장은 쉼표·연결어미에서 끊고, 짧은 꼬리를 남기지 않는다", () => {
+    const show = (text: string, lineMax = 16) => captionGroups(text, lineMax).map((lines) => lines.join(" / "));
+    // 예전에는 "…누구나 / 한 번쯤 있죠." 로 문장 끝이 다음 자막으로 넘어갔다.
+    expect(show("물기를 빨리 없애려고 얼굴을 세게 문지르는 습관, 누구나 한 번쯤 있죠.")).toEqual([
+      "물기를 빨리 없애려고 / 얼굴을 세게 문지르는 습관,",
+      "누구나 한 번쯤 있죠.",
+    ]);
+    // 두 문장을 한 자막에 섞지 않는다(예전: "구멍을 냈어요. / 구멍은 타원형이 됐고, 긴").
+    const two = show("19세기 중반 오스트리아 해부학자 랑거는 피부에 둥근 구멍을 냈어요. 구멍은 타원형이 됐고, 긴 쪽이 결의 방향이었죠.");
+    expect(two.filter((cue) => /[.?!]\s/.test(cue.replace(/ \/ /g, " ")))).toEqual([]);
+    expect(two.at(-1)).toBe("구멍은 타원형이 됐고, / 긴 쪽이 결의 방향이었죠.");
+    // 긴 문장은 쉼표·연결어미 뒤에서
+    expect(show("그래서 깨끗한 수건으로 얼굴을 톡톡 눌러 말리고, 촉촉할 때 보습제를 바르면 수분 유지에 도움이 될 수 있어요.")).toEqual([
+      "그래서 깨끗한 수건으로 / 얼굴을 톡톡 눌러 말리고,",
+      "촉촉할 때 보습제를 바르면",
+      "수분 유지에 도움이 / 될 수 있어요.",
+    ]);
+    // 줄은 고르게, 한 줄이 lineMax 를 넘지 않는다. 짧은 문장은 한 자막.
+    for (const cue of captionGroups("알부틴은 멜라닌 생성 효소를 막아 색소 침착을 줄이는 미백 성분이에요. 새끼 밥은 엄마만 줄까요?", 16)) {
+      expect(cue.length).toBeLessThanOrEqual(2);
+      cue.forEach((line) => expect([...line].length).toBeLessThanOrEqual(16));
+    }
+    expect(show("새끼 밥은 엄마만 줄까요?")).toEqual(["새끼 밥은 엄마만 줄까요?"]);
+    expect(show("새끼 밥은 엄마만 줄까요?", 10)).toEqual(["새끼 밥은 / 엄마만 줄까요?"]);
+    // 가사 한 줄: 고르게 두 줄(줄 길이를 넘으면)
+    expect(captionLines("가나다라마바사아자차 카타파하가나다라마바", 16)).toEqual(["가나다라마바사아자차", "카타파하가나다라마바"]);
   });
 
   it("채널 고지가 있으면 처음부터 끝까지 깔리고, 없으면 띄우지 않는다", () => {
