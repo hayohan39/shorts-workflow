@@ -2201,6 +2201,11 @@ main .ws-card {
   background: #000;
 }
 
+/* 장면 미리보기: 좌우 밀기는 장면 넘기기에 쓰고 세로 스크롤은 브라우저에 맡긴다(완성 영상의 재생바 끌기는 막지 않는다). */
+.device-swipe {
+  touch-action: pan-y;
+}
+
 .device-media {
   position: absolute;
   inset: 0;
