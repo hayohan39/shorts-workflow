@@ -780,129 +780,6 @@ div.empty p {
   background: var(--error);
 }
 
-/* 에피소드 단계 탭: 대본 → 내레이션 → 장면 → 영상 → 업로드 */
-.episode-head {
-  align-items: flex-start;
-}
-
-.steps {
-  position: sticky;
-  /* 넓은 화면에서는 상단 메뉴 아래에 붙는다. */
-  top: var(--topbar-h, 0);
-  z-index: 5;
-  margin: 0.75rem -1rem 1rem;
-  padding: 0 0.5rem;
-  background: var(--card);
-  border-block: 1px solid var(--border);
-  box-shadow: var(--shadow);
-}
-
-@media (min-width: 42rem) {
-  .steps {
-    margin-inline: 0;
-    border: 1px solid var(--border);
-    border-radius: 0.9rem;
-  }
-}
-
-.steps ol {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.step {
-  position: relative;
-}
-
-/* 앞 단계와 잇는 선 */
-.step::before {
-  content: "";
-  position: absolute;
-  top: calc(0.7rem + 14px);
-  left: -50%;
-  width: 100%;
-  height: 2px;
-  background: var(--border);
-  z-index: 0;
-}
-
-.step:first-child::before {
-  display: none;
-}
-
-.step-done::before,
-.step-current::before {
-  background: var(--accent-strong);
-}
-
-.step a {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.7rem 0.1rem 0.6rem;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 700;
-  text-decoration: none;
-  border-bottom: 3px solid transparent;
-  z-index: 1;
-}
-
-.step-dot {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  font-size: 0.8rem;
-  font-weight: 800;
-  border-radius: 50%;
-  color: var(--muted);
-  background: var(--card);
-  border: 2px solid var(--border);
-}
-
-.step-label {
-  white-space: nowrap;
-}
-
-.step-done a,
-.step-current a {
-  color: var(--foreground);
-}
-
-.step-done .step-dot {
-  color: var(--accent-text);
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
-}
-
-.step-current .step-dot {
-  color: var(--accent-text);
-  background: linear-gradient(135deg, var(--accent-strong), var(--accent-2));
-  border-color: transparent;
-  box-shadow: 0 0 0 4px var(--accent-soft);
-}
-
-.step-busy .step-dot {
-  animation: pulse-dot 1.6s ease-out infinite;
-}
-
-.step-failed .step-dot {
-  background: var(--error);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--error) 18%, transparent);
-}
-
-.step-active a {
-  color: var(--accent);
-  border-bottom-color: var(--accent-strong);
-}
-
 /* 지금 상황 카드 */
 .now {
   margin: 0 0 1rem;
@@ -930,16 +807,6 @@ div.empty p {
   background: color-mix(in srgb, var(--ok) 8%, transparent);
 }
 
-.button.small-button {
-  margin-top: 0.5rem;
-  padding: 0.45rem 0.85rem;
-  font-size: 0.85rem;
-}
-
-.tab-panel > .stack:first-child {
-  margin-top: 0;
-}
-
 .meta {
   margin-top: 1.5rem;
   text-align: center;
@@ -961,7 +828,6 @@ div.empty p {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .step-busy .step-dot,
   .mini-busy {
     animation: none;
   }
@@ -997,10 +863,6 @@ div.empty p {
   color: var(--accent);
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-.route-label {
-  margin: -0.25rem 0 0;
 }
 
 /* 영상 찾기: 장면에 쓸 클립 고르기 */
@@ -1562,16 +1424,6 @@ button.danger {
   width: auto;
 }
 
-/* 하박 이미지 장면 */
-.music-scenes {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
-  gap: 0.75rem;
-}
-
 /* 채널 대표 캐릭터 참고 이미지(여러 장) */
 .character-images {
   list-style: none;
@@ -2002,6 +1854,12 @@ button.danger {
   animation: pulse-dot 1.6s ease-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .stepper-busy .stepper-dot {
+    animation: none;
+  }
+}
+
 .stepper-failed a {
   color: var(--error);
   background: color-mix(in srgb, var(--error) 9%, transparent);
@@ -2056,6 +1914,13 @@ button.danger {
 
 .ws-preview {
   grid-area: preview;
+}
+
+/* 좁은 화면에서는 보여 줄 영상·장면이 아직 없으면 빈 휴대폰 틀을 숨긴다. */
+@media (max-width: 55.98rem) {
+  .ws-preview-empty {
+    display: none;
+  }
 }
 
 @media (min-width: 56rem) {

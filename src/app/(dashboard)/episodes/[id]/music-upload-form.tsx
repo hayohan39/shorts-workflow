@@ -27,7 +27,6 @@ export function MusicUploadForm({
   return (
     <form action={formAction} className="stack">
       <input type="hidden" name="id" value={episodeId} />
-      <h2>유튜브 제목·설명·태그</h2>
       {!saved ? (
         <p className="muted small">
           Claude 가 지은 곡 제목·컨셉과 채널 설명 끝문구로 채워 두었습니다. 고치지 않으면 이대로 올립니다.

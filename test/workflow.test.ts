@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EpisodeState } from "@/pipeline/status";
-import { currentStage, isStage, workflow } from "@/pipeline/workflow";
+import { currentStage, workflow } from "@/pipeline/workflow";
 
 const at = (status: EpisodeState["status"], step: EpisodeState["step"] = null, stepState: EpisodeState["stepState"] = null) => ({
   status,
@@ -92,11 +92,5 @@ describe("에피소드 단계 탭", () => {
     expect(currentStage(clips("queued"))).toBe("clips");
     expect(currentStage(clips("queued", "script", "pending"))).toBe("script");
     expect(states(clips("uploaded"))).toBe("clips:done script:done voice:done video:done upload:done");
-  });
-
-  it("탭 이름 확인", () => {
-    expect(isStage("scenes")).toBe(true);
-    expect(isStage("render")).toBe(false);
-    expect(isStage(undefined)).toBe(false);
   });
 });

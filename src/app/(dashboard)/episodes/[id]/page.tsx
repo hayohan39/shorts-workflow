@@ -58,8 +58,7 @@ import { UploadKit } from "./upload-kit";
 import { MusicEpisode } from "./music-episode";
 import { ScriptReview } from "./script-review";
 import { PhonePreview } from "./phone-preview";
-import { ApproveVideoForm } from "./review-forms";
-import { YoutubeSheets } from "./youtube-sheets";
+import { ReviewCard, YoutubeSheets } from "./youtube-sheets";
 import { reviewChecks } from "@/pipeline/youtube/review";
 import { ReopenScriptButton } from "./reopen-script-button";
 
@@ -75,7 +74,7 @@ const NEXT_ACTION: Partial<Record<Stage, string>> = {
   upload: "공개 상태를 골라 유튜브에 올리세요(직접 올려도 됩니다).",
 };
 
-export default async function EpisodePage({ params, searchParams }: PageProps<"/episodes/[id]">) {
+export default async function EpisodePage({ params }: PageProps<"/episodes/[id]">) {
   await requireSession();
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
@@ -91,7 +90,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
   const channel = await getChannel(episode.channel);
   if (!channel) notFound();
   // 음악형은 대본·내레이션이 없어 화면이 따로 있다.
-  if (episode.route === "music") return <MusicEpisode episode={episode} channel={channel} tab={(await searchParams).tab} />;
+  if (episode.route === "music") return <MusicEpisode episode={episode} channel={channel} />;
   const narrationAssets = assets.filter((asset) => asset.kind === "voice");
   const scenes = script ? scenesDone(assets, script.version) : new Map();
   const missingScenes = script ? script.scenes.filter((scene) => !scenes.has(scene.no)) : [];
@@ -430,7 +429,10 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
           {review ? voicePanel : null}
         </div>
 
-        <aside className="ws-preview" aria-label="미리보기">
+        <aside
+          className={finalVideo?.url || previewScenes.length ? "ws-preview" : "ws-preview ws-preview-empty"}
+          aria-label="미리보기"
+        >
           <PhonePreview
             finalUrl={finalVideo?.url ?? null}
             finalCaption={
@@ -472,34 +474,13 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
           ) : null}
 
           {review ? (
-            <section id="video" className="ws-card">
-              <div className="ws-card-head">
-                <div>
-                  <h2>올리기 전 확인</h2>
-                  <p className="ws-hint">
-                    {review.seconds.toFixed(1)}초 · 목소리 {review.voiceName} · {review.composedAt} 합성
-                  </p>
-                </div>
-              </div>
-              <ul className="checks">
-                {review.checks.map((check) => (
-                  <li key={check.label} className={`check check-${check.state}`}>
-                    <span className="check-mark" aria-hidden>
-                      {check.state === "ok" ? "✓" : check.state === "warn" ? "!" : "i"}
-                    </span>
-                    <span>
-                      <strong>{check.label}</strong>
-                      <small>{check.detail}</small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {episode.status === "video_review" && !busy ? (
-                <ApproveVideoForm episodeId={episode.id} />
-              ) : episode.status === "video_review" ? null : (
-                <p className="ok small">✓ 승인한 영상입니다. 고치려면 장면을 다시 만들거나 다시 합성하세요.</p>
-              )}
-            </section>
+            <ReviewCard
+              episodeId={episode.id}
+              hint={`${review.seconds.toFixed(1)}초 · 목소리 ${review.voiceName} · ${review.composedAt} 합성`}
+              checks={review.checks}
+              approval={episode.status !== "video_review" ? "done" : busy ? "busy" : "open"}
+              approvedNote="고치려면 장면을 다시 만들거나 다시 합성하세요."
+            />
           ) : (
             <section id="video" className="ws-card ws-card-muted">
               <h2>완성 영상</h2>
