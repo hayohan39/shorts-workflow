@@ -15,7 +15,7 @@ const byLabel = (checks: ReturnType<typeof reviewChecks>) => Object.fromEntries(
 describe("올리기 전 확인 목록", () => {
   it("길이·제목·설명·AI 표시·고정 댓글을 업로드 값으로 정한다", () => {
     const checks = byLabel(reviewChecks(base));
-    expect(checks["길이"]).toMatchObject({ state: "ok", detail: "42.3초 · 1분 이하" });
+    expect(checks["길이"]).toMatchObject({ state: "ok", detail: "42.3초 · 50초 이하" });
     expect(checks["제목"].detail).toBe(`${[...text.title].length}/${LIMITS.title}자`);
     expect(checks["설명·태그"].detail).toContain("해시태그 2개 · 태그 2개");
     expect(checks["AI 생성 표시"].detail).toContain("합성된 콘텐츠");

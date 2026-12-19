@@ -27,10 +27,10 @@ function fake(responses: Message[]) {
   return { send, calls };
 }
 
-const input = { topic: "PDRN", rules: lengthRules(35), outline: "소개 → 효과", reviewerNote: null, previousNarration: null, recentEpisodes: [] };
+const input = { topic: "PDRN", rules: lengthRules(30), outline: "소개 → 효과", reviewerNote: null, previousNarration: null, recentEpisodes: [] };
 
 describe("대본 생성 (가짜 API)", () => {
-  it.each([null, 35])("절약형은 첫 장면도 이미지로 제한하고 혼합 응답을 교정한다 (%s)", async (seconds) => {
+  it.each([null, 30])("절약형은 첫 장면도 이미지로 제한하고 혼합 응답을 교정한다 (%s)", async (seconds) => {
     const images = imageSubmission();
     const { send, calls } = fake([submit(validSubmission()), submit(images)]);
     const rules = { ...lengthRules(seconds), imageOnly: true };

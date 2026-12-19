@@ -26,7 +26,7 @@ export interface Episode {
   /** 채널 slug(channels.slug). */
   channel: string;
   route: Route;
-  /** 목표 영상 길이(초). null 이면 자동(주제에 맞게, 1분 미만). 장면 수·내레이션 글자 수가 여기서 나온다(lengthRules). */
+  /** 목표 영상 길이(초). null 이면 자동(주제에 맞게, 보통 30초 안팎, 50초까지). 장면 수·내레이션 글자 수가 여기서 나온다(lengthRules). */
   targetSeconds: number | null;
   topic: string;
   outline: string;
@@ -130,7 +130,7 @@ export async function createEpisode(input: {
   route?: Route;
   /** 채널 slug. 없으면 DB 기본값(raccoon). */
   channel?: string;
-  /** 목표 길이(초, TARGET_SECONDS 중 하나). null 이면 자동. 주지 않으면(테스트·예전 호출) 35초. */
+  /** 목표 길이(초, TARGET_SECONDS 중 하나). null 이면 자동. 주지 않으면(테스트·예전 호출) 30초. */
   targetSeconds?: number | null;
   /** 대본 연출 방향(선택). */
   scriptDirection?: string;
@@ -153,7 +153,7 @@ export async function createEpisode(input: {
       outline,
       input.route ?? "ai",
       input.channel ?? null,
-      input.targetSeconds === undefined ? 35 : input.targetSeconds,
+      input.targetSeconds === undefined ? 30 : input.targetSeconds,
       direction,
     ],
   );

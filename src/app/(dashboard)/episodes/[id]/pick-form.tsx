@@ -65,7 +65,7 @@ export function PickForm({
       <section>
         <h2>장면에 쓸 클립 {range}</h2>
         {minScenes !== maxScenes ? (
-          <p className="muted small">길이 자동: 1번부터 차례로 {range}를 고르면 고른 수만큼 장면이 됩니다(1분 미만).</p>
+          <p className="muted small">길이 자동: 1번부터 차례로 {range}를 고르면 고른 수만큼 장면이 됩니다(50초까지).</p>
         ) : null}
         <ol className="pick-slots">
           {sceneNos.map((no) => {

@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { DirectionField } from "@/components/direction-field";
 import { LengthSelect } from "@/components/length-select";
 import type { Idea } from "@/pipeline/ideas/store";
+import { fitTargetSeconds } from "@/pipeline/script/schema";
 import { createFromIdeaAction, decideIdeaAction, requestIdeasAction, type IdeaActionState } from "../../actions";
 
 /** "지금 추천 받기" (Claude 비용, 누르는 것이 확인). */
@@ -62,7 +63,7 @@ export function IdeaActions({
           </label>
           <DirectionField />
           {idea.clipIds ? (
-            <p className="muted small">길이({idea.targetSeconds}초)와 장면 소재는 후보 그대로입니다.</p>
+            <p className="muted small">길이({fitTargetSeconds(idea.targetSeconds)}초)와 장면 소재는 후보 그대로입니다.</p>
           ) : showLength ? (
             <LengthSelect defaultValue={idea.targetSeconds} hint="훅은 기획안 그대로 목차 맨 앞에 넣습니다." />
           ) : (

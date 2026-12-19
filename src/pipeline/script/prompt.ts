@@ -1,6 +1,7 @@
 import {
   AUTO_GUIDE_SECONDS,
   CHARS_PER_SECOND,
+  MAX_TARGET_SECONDS,
   NARRATION_HARD_MAX,
   RULES,
   TAIL_SECONDS,
@@ -121,7 +122,7 @@ export function buildUserPrompt(input: PromptInput): string {
   return lines.join("\n");
 }
 
-/** 분량 한 줄. 고정 길이는 장면 수·글자 수를 정확히, 자동은 1분 미만만 지키고 나머지는 주제에 맞게(가이드만). */
+/** 분량 한 줄. 고정 길이는 장면 수·글자 수를 정확히, 자동은 50초 이하만 지키고 나머지는 주제에 맞게(가이드만). */
 export function lengthLine(rules: LengthRules): string {
   const sceneMix = (count: number) => rules.imageOnly ? "첫 장면 포함 모두 정지 이미지(kind image)" : `AI 영상 ${videoScenesFor(count)}개 + AI 이미지 ${count - videoScenesFor(count)}개`;
   if (rules.seconds !== null) {
@@ -136,8 +137,8 @@ export function lengthLine(rules: LengthRules): string {
       ? `장면 ${rules.minScenes}개(고른 클립 수, ${sceneMix(rules.minScenes)})`
       : `장면 ${rules.minScenes}~${rules.maxScenes}개 중 내용에 맞게(약 8초에 하나). ${rules.imageOnly ? "첫 장면 포함 모두 정지 이미지(kind image)" : "첫 장면은 영상, AI 영상은 장면 수의 절반(올림)·최대 3개, 나머지는 AI 이미지"}`;
   return (
-    `길이 자동 — 주제·컨셉에 맞게 정한다. 핵심만, 보통 ${AUTO_GUIDE_SECONDS[0]}~${AUTO_GUIDE_SECONDS[1]}초` +
-    `(내레이션 공백 제외 약 ${low}~${high}자). 1분 미만이어야 한다(내레이션 최대 ${NARRATION_HARD_MAX}자). ${scenes}`
+    `길이 자동 — 주제·컨셉에 맞게 정한다. 핵심만, 보통 30초 안팎(${AUTO_GUIDE_SECONDS[0]}~${AUTO_GUIDE_SECONDS[1]}초, ` +
+    `내레이션 공백 제외 약 ${low}~${high}자). ${MAX_TARGET_SECONDS}초를 넘으면 안 된다(내레이션 최대 ${NARRATION_HARD_MAX}자). ${scenes}`
   );
 }
 

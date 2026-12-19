@@ -218,8 +218,8 @@ describe("Gemini 이미지", () => {
       [2, 3],
       [3, 13],
     ]);
-    // 내레이션이 아직 없으면 4.4자/초로 어림: 30자 6.8초 → 7초
-    expect(videoSceneSeconds(scenes, null).get(1)).toBe(7);
+    // 내레이션이 아직 없으면 5.4자/초로 어림: 전체 100자 18.5초 중 30% → 5.6초 → 6초
+    expect(videoSceneSeconds(scenes, null).get(1)).toBe(6);
     // 아주 길면 15초까지
     expect(videoSceneSeconds(scenes, 60).get(3)).toBe(15);
   });
@@ -227,7 +227,7 @@ describe("Gemini 이미지", () => {
   it("예상 비용(달러)과 모델: 설정이 Gemini 모델이 아니면(예전 ManyMotions 값) 기본 Gemini 모델", () => {
     expect(sceneUsd("image")).toBe(0.0504);
     expect(sceneUsd("video")).toBeCloseTo(0.35); // 5초 × $0.07
-    // 영상은 내레이션 글자 수로 어림한 길이(22자 ÷ 4.4자/초 = 5초)만큼
+    // 영상은 내레이션 글자 수로 어림한 길이(22자 ÷ 5.4자/초 + 끝 여유 ≈ 4.5초 → 5초)만큼
     expect(
       usdLabel(
         estimateScenesUsd([
@@ -236,7 +236,7 @@ describe("Gemini 이미지", () => {
         ]),
       ),
     ).toBe("약 $0.40");
-    expect(usdLabel(estimateScenesUsd([{ kind: "video", narration: "가".repeat(40) }]))).toBe("약 $0.70"); // 9.1초 → 10초
+    expect(usdLabel(estimateScenesUsd([{ kind: "video", narration: "가".repeat(40) }]))).toBe("약 $0.56"); // 7.8초 → 8초
     expect(usdLabel(0.1)).toBe("약 $0.10");
     expect(sceneModels({ videoModel: VIDEO, imageModel: "gemini:gemini-3.1-flash-image" }).image).toBe(IMAGE);
     expect(sceneModels({ videoModel: "kling", imageModel: null })).toEqual({ video: VIDEO, image: IMAGE });

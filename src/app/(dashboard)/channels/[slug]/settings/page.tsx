@@ -169,7 +169,7 @@ export default async function ChannelSettingsPage({ params }: PageProps<"/channe
           ) : null}
           <h3>추천 프롬프트</h3>
           <p className="muted small">
-            기획안을 만들 때 Claude 에게 주는 요청입니다. 형식(제목·훅·목차·길이, 1분 미만, 최근 주제 피하기)은 앱이 따로 붙이므로
+            기획안을 만들 때 Claude 에게 주는 요청입니다. 형식(제목·훅·목차·길이, 50초까지, 최근 주제 피하기)은 앱이 따로 붙이므로
             여기에는 내용만 적으면 됩니다. 저장할 때마다 새 버전으로 남고 되돌릴 수 있습니다.
           </p>
           {prompts.map((prompt, index) => (

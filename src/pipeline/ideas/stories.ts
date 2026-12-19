@@ -8,7 +8,7 @@ import { SOURCE_LABELS } from "@/pipeline/clips/types";
 import { IdeaGenerationError, type GeneratedIdeas } from "@/pipeline/ideas/generate";
 import { roundCost } from "@/pipeline/script/pricing";
 import { modelProfile } from "@/pipeline/script/model";
-import { lengthRules, TARGET_SECONDS } from "@/pipeline/script/schema";
+import { fitTargetSeconds, lengthRules, TARGET_SECONDS } from "@/pipeline/script/schema";
 import type { SendMessage } from "@/pipeline/script/generate";
 
 // 편집형 채널(새새 열매)의 스토리 후보: 소재 풀에서 장면 순서대로 소재를 골라 이야기를 입힌 기획안 N개.
@@ -56,7 +56,7 @@ export function buildStoriesPrompt(request: StoryRequest): string {
     "채널:",
     request.channelPrompt,
     "",
-    `만들 후보: ${count}개 · 기본 길이 ${request.defaultSeconds === null ? "주제에 맞게(핵심만, 보통 30~45초)" : `${request.defaultSeconds}초`}`,
+    `만들 후보: ${count}개 · 기본 길이 ${request.defaultSeconds === null ? "주제에 맞게(핵심만, 보통 30초 안팎)" : `${request.defaultSeconds}초`}`,
     `길이별 장면 수: ${TARGET_SECONDS.map((seconds) => `${seconds}초 ${lengthRules(seconds).minScenes}개`).join(", ")}`,
     "",
     "소재 목록(ID · 종류 · 제목 · 출처 · 검색어):",
@@ -236,7 +236,8 @@ export async function createStoryEpisode(
     outline: `컨셉: ${idea.hook}\n\n${edit.outline.trim()}`,
     route: "clips",
     channel: idea.channel,
-    targetSeconds: idea.targetSeconds,
+    // 예전 범위(55초)로 만든 후보도 지금 고를 수 있는 길이로 맞춘다.
+    targetSeconds: fitTargetSeconds(idea.targetSeconds),
     scriptDirection: edit.scriptDirection,
   });
   const picked = await createStoryCollection(episode.id, edit.title, clips);
