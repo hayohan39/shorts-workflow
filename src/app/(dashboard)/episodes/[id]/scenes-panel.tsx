@@ -137,7 +137,7 @@ export function ScenesPanel({
 }
 
 /** 작은 세로 썸네일. 영상은 첫 화면, 이미지는 배경으로 꽉 채운다(검토용 원본을 그대로, 최적화 비용 없음). */
-function SceneThumb({ asset, busy, label }: { asset: Asset | undefined; busy: boolean; label: string }) {
+export function SceneThumb({ asset, busy, label }: { asset: Asset | undefined; busy: boolean; label: string }) {
   if (!asset?.url) {
     return (
       <span className={busy ? "scene-thumb scene-thumb-empty scene-thumb-busy" : "scene-thumb scene-thumb-empty"}>

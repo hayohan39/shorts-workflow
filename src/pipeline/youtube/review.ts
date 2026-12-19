@@ -16,6 +16,8 @@ const number = (n: number) => n.toLocaleString("ko-KR");
 export function reviewChecks(input: {
   /** 완성 영상 길이(초) */
   seconds: number;
+  /** 길이 한도(초). 생성형·편집형은 1분, 하박은 음원 전체(3분까지). */
+  maxSeconds?: number;
   text: UploadText;
   /** 장면에 쓴 무료 클립 수 */
   clips: number;
@@ -23,15 +25,16 @@ export function reviewChecks(input: {
   shareAlike: boolean;
   pinnedComment: string;
 }): ReviewCheck[] {
-  const { text } = input;
+  const { text, maxSeconds = MAX_VIDEO_SECONDS } = input;
+  const limit = `${Math.round(maxSeconds / 60)}분`;
   const descriptionBytes = bytes(text.description);
   const hashtags = (text.description.match(/#[^\s#]+/g) ?? []).length;
   // finishUploadText 는 다음 글자(최대 4바이트)가 안 들어갈 때 "…"를 붙여 자르므로, 잘렸으면 한도 4바이트 안쪽이다.
   const truncated = text.description.endsWith("…") && descriptionBytes > LIMITS.descriptionBytes - 4;
   const checks: ReviewCheck[] = [
-    input.seconds > 0 && input.seconds <= MAX_VIDEO_SECONDS + 0.5
-      ? { state: "ok", label: "길이", detail: `${input.seconds.toFixed(1)}초 · 1분 이하` }
-      : { state: "warn", label: "길이", detail: `${input.seconds.toFixed(1)}초 · 1분을 넘습니다. 대본을 줄이세요` },
+    input.seconds > 0 && input.seconds <= maxSeconds + 0.5
+      ? { state: "ok", label: "길이", detail: `${input.seconds.toFixed(1)}초 · ${limit} 이하` }
+      : { state: "warn", label: "길이", detail: `${input.seconds.toFixed(1)}초 · ${limit}을 넘습니다. 길이를 줄이세요` },
     { state: "ok", label: "소리·자막", detail: "음량을 -14 LUFS 로 맞추고 자막을 넣어 합성했습니다" },
     {
       state: "ok",
@@ -48,7 +51,7 @@ export function reviewChecks(input: {
     {
       state: "info",
       label: "AI 생성 표시",
-      detail: text.synthetic ? '"변경되거나 합성된 콘텐츠"로 올립니다' : "AI 장면이 없어 표시하지 않습니다",
+      detail: text.synthetic ? '"변경되거나 합성된 콘텐츠"로 올립니다' : "표시하지 않고 올립니다",
     },
   ];
   if (input.clips > 0) {

@@ -31,6 +31,7 @@ export function PhonePreview({
   scenes,
   narrationUrl,
   shorts = null,
+  emptyHint = "대본을 만들면 장면이 여기에 나옵니다",
 }: {
   finalUrl: string | null;
   finalCaption: string | null;
@@ -38,6 +39,8 @@ export function PhonePreview({
   narrationUrl: string | null;
   /** 주면(검수 단계) 완성 영상을 쇼츠 화면으로 먼저 보여 준다. */
   shorts?: ShortsInfo | null;
+  /** 보여 줄 영상·장면이 아직 없을 때 안내 */
+  emptyHint?: string;
 }) {
   const modes = [
     ...(finalUrl && shorts ? [{ id: "shorts" as const, label: "쇼츠 화면" }] : []),
@@ -139,7 +142,7 @@ export function PhonePreview({
           ) : (
             <span className="device-empty">
               <strong>미리보기</strong>
-              대본을 만들면 장면이 여기에 나옵니다
+              {emptyHint}
             </span>
           )}
         </div>

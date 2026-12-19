@@ -40,9 +40,12 @@ describe("올리기 전 확인 목록", () => {
     // 원래 "…"로 끝나는 짧은 설명은 잘린 게 아니다
     expect(byLabel(reviewChecks({ ...base, text: { ...text, description: "다음 편에서 계속…" } }))["설명·태그"].state).toBe("ok");
     expect(checks["출처"].state).toBe("warn");
-    expect(checks["AI 생성 표시"].detail).toContain("표시하지 않습니다");
+    expect(checks["AI 생성 표시"].detail).toBe("표시하지 않고 올립니다");
     expect(checks["고정 댓글"].state).toBe("ok");
     expect(byLabel(reviewChecks({ ...base, clips: 3 }))["출처"]).toMatchObject({ state: "ok" });
+    // 하박은 음원 전체(3분까지)가 길이다
+    expect(byLabel(reviewChecks({ ...base, seconds: 150, maxSeconds: 180 }))["길이"]).toMatchObject({ state: "ok", detail: "150.0초 · 3분 이하" });
+    expect(byLabel(reviewChecks({ ...base, seconds: 190, maxSeconds: 180 }))["길이"].state).toBe("warn");
     // 합성 기록에 길이가 없으면(0초) 통과시키지 않는다
     expect(byLabel(reviewChecks({ ...base, seconds: 0 }))["길이"].state).toBe("warn");
   });

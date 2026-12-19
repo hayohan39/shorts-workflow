@@ -84,10 +84,6 @@ export interface Workflow {
   doneCount: number;
 }
 
-export function isStage(value: unknown): value is Stage {
-  return typeof value === "string" && (STAGES as readonly string[]).includes(value);
-}
-
 export function currentStage(episode: WorkflowEpisode, facts?: StageFacts): Stage {
   const clips = episode.route === "clips";
   if ((isBusy(episode) || episode.status === "failed") && episode.step) return STEP_STAGE[episode.step];

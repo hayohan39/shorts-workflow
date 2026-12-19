@@ -1,5 +1,6 @@
 import type { UploadText } from "@/pipeline/youtube/metadata";
-import { PinnedCommentForm } from "./review-forms";
+import type { ReviewCheck } from "@/pipeline/youtube/review";
+import { ApproveVideoForm, PinnedCommentForm } from "./review-forms";
 
 /**
  * 최종 검수: 유튜브 쇼츠의 "설명" 창과 "댓글" 창을 같은 모양으로 미리 본다.
@@ -61,7 +62,7 @@ export function YoutubeSheets({
                 <span aria-hidden>ⓘ</span>
                 <div>
                   <b>변경되거나 합성된 콘텐츠</b>
-                  <small>AI 로 만든 장면이 있어 이 표시를 켜고 올립니다.</small>
+                  <small>AI 로 만든 장면이나 소리가 있어 이 표시를 켜고 올립니다.</small>
                 </div>
               </div>
             ) : null}
@@ -100,6 +101,52 @@ export function YoutubeSheets({
           </div>
         </div>
       </div>
+    </section>
+  );
+}
+
+/** 올리기 전 확인 목록 + 영상 승인("끝까지 봤어요" 체크). 승인한 뒤에는 고치는 방법을 한 줄로. */
+export function ReviewCard({
+  episodeId,
+  hint,
+  checks,
+  approval,
+  approvedNote,
+}: {
+  episodeId: number;
+  /** 길이·합성 시각 등 */
+  hint: string;
+  checks: ReviewCheck[];
+  /** open: 승인할 차례 · busy: 작업이 도는 중 · done: 이미 승인함 */
+  approval: "open" | "busy" | "done";
+  approvedNote: string;
+}) {
+  return (
+    <section id="video" className="ws-card">
+      <div className="ws-card-head">
+        <div>
+          <h2>올리기 전 확인</h2>
+          <p className="ws-hint">{hint}</p>
+        </div>
+      </div>
+      <ul className="checks">
+        {checks.map((check) => (
+          <li key={check.label} className={`check check-${check.state}`}>
+            <span className="check-mark" aria-hidden>
+              {check.state === "ok" ? "✓" : check.state === "warn" ? "!" : "i"}
+            </span>
+            <span>
+              <strong>{check.label}</strong>
+              <small>{check.detail}</small>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {approval === "open" ? (
+        <ApproveVideoForm episodeId={episodeId} />
+      ) : approval === "done" ? (
+        <p className="ok small">✓ 승인한 영상입니다. {approvedNote}</p>
+      ) : null}
     </section>
   );
 }
