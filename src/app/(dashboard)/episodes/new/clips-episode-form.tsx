@@ -2,18 +2,22 @@
 
 import { useActionState } from "react";
 import { LengthSelect } from "@/components/length-select";
+import type { LengthRange } from "@/pipeline/script/schema";
 import { createClipsEpisodeAction, type ClipsEpisodeState } from "../../clips/actions";
 
 /** 편집형: 주제 + 연관 단어 → 무료 영상·사진 찾기. */
 export function ClipsEpisodeForm({
   channel,
   defaultSeconds,
+  lengthRange,
   maxLength,
   startsRun,
 }: {
   channel: string;
   /** null = 자동 */
   defaultSeconds: number | null;
+  /** 채널 길이 범위 */
+  lengthRange: LengthRange;
   maxLength: number;
   startsRun: boolean;
 }) {
@@ -36,6 +40,7 @@ export function ClipsEpisodeForm({
         <small className="muted">화면에 나왔으면 하는 것들을 쉼표로 적어 주세요. 영어 검색어로 바꿔 찾습니다.</small>
       </label>
       <LengthSelect
+        range={lengthRange}
         defaultValue={state.targetSeconds !== undefined ? state.targetSeconds : defaultSeconds}
         hint="길이에 맞는 수만큼 장면 클립을 고릅니다. 완성 영상은 1분을 넘지 않게 합성 때 다시 확인합니다."
       />

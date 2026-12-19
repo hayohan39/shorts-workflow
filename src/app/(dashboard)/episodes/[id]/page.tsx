@@ -27,7 +27,7 @@ import { latestScript } from "@/pipeline/scripts";
 import { EXAMPLE_NOTE_MAX, getEpisodeExample } from "@/pipeline/examples";
 import { ExampleButtons } from "@/components/example-buttons";
 import { getSettings } from "@/pipeline/settings";
-import { TAIL_SECONDS, lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
+import { TAIL_SECONDS, hardMaxSeconds, lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
 import { canReopenScript, isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { estimateScenesUsd, sceneUsd, scenesDone, usdLabel, VIDEO_USD_PER_SECOND_LABEL } from "@/pipeline/steps/render";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
@@ -107,7 +107,7 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
   const [found, picks] = collection ? await Promise.all([listClips(collection.id), listPicks(episode.id)]) : [[], []];
   const searching = collection ? isJobBusy(collection.status, collection.updatedAt) : false;
   const adopting = collection ? isJobBusy(collection.adoptStatus, collection.updatedAt) : false;
-  const rules = lengthRules(episode.targetSeconds, { speed: channel.narrationSpeed });
+  const rules = lengthRules(episode.targetSeconds, { speed: channel.narrationSpeed, range: channel.lengthRange });
   const picked = picks.length > 0 && pickCountOk(episode, picks.length);
 
   const busy = isBusy(episode);
@@ -185,6 +185,8 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
           dateLabel: monthDay.format(upload?.publishedAt ?? episode.scheduledAt ?? new Date()),
           checks: reviewChecks({
             seconds: finalSeconds,
+            // 채널 최대 길이(고정 길이가 그보다 길면 그 길이)
+            maxSeconds: hardMaxSeconds(rules),
             text: uploadText,
             clips: clips.length,
             shareAlike: hasShareAlike(clips),

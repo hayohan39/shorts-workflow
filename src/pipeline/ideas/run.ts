@@ -76,6 +76,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
         {
           channelPrompt,
           defaultSeconds: channel.defaultSeconds,
+          lengthRange: channel.lengthRange,
           recentTopics: topics,
           items,
           examples: exampleLines(examples, "스토리 후보"),
@@ -94,6 +95,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
             prompt: prompts.get(categoryIdeaPromptKey(category.id))?.body ?? category.name,
           })),
           defaultSeconds: channel.route === "music" ? null : channel.defaultSeconds,
+          lengthRange: channel.lengthRange,
           recentTopics: topics,
           music: channel.route === "music",
           examples: exampleLines(examples, channel.route === "music" ? "노래 시나리오" : "기획안"),

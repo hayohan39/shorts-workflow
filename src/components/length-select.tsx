@@ -1,19 +1,22 @@
 import {
-  AUTO_GUIDE_SECONDS,
-  AUTO_MAX_SCENES,
   AUTO_MIN_SCENES,
+  autoMaxScenes,
+  DEFAULT_LENGTH_RANGE,
   fitTargetSeconds,
+  guideSeconds,
   lengthRules,
-  TARGET_SECONDS,
+  targetOptions,
+  type LengthRange,
 } from "@/pipeline/script/schema";
 
-/** 영상 길이(초) 고르기. "자동"(빈 값)이면 주제·컨셉에 맞게 Claude 가 정한다(보통 30초 안팎, 50초까지). 길이마다 장면 수가 정해진다. */
+/** 영상 길이(초) 고르기. 채널 길이 범위(최소~최대) 안에서 고르고, "자동"(빈 값)이면 적정 길이 안팎으로 Claude 가 정한다. 길이마다 장면 수가 정해진다. */
 export function LengthSelect({
   name = "targetSeconds",
   label = "영상 길이",
   defaultValue,
   hint,
   scenes = true,
+  range = DEFAULT_LENGTH_RANGE,
 }: {
   name?: string;
   label?: string;
@@ -22,16 +25,19 @@ export function LengthSelect({
   hint: string;
   /** 길이마다 장면 수를 같이 보여 줄지. */
   scenes?: boolean;
+  /** 채널 길이 범위 */
+  range?: LengthRange;
 }) {
+  const guide = guideSeconds(range);
   return (
     <label className="field">
       <span>{label}</span>
-      <select name={name} defaultValue={fitTargetSeconds(defaultValue ?? null) ?? ""}>
+      <select name={name} defaultValue={fitTargetSeconds(defaultValue ?? null, range) ?? ""}>
         <option value="">
-          자동 (주제에 맞게 · 보통 {AUTO_GUIDE_SECONDS[0]}~{AUTO_GUIDE_SECONDS[1]}초
-          {scenes ? ` · 장면 ${AUTO_MIN_SCENES}~${AUTO_MAX_SCENES}개` : ""})
+          자동 (보통 {range.target}초 안팎 · {guide[0]}~{guide[1]}초
+          {scenes ? ` · 장면 ${AUTO_MIN_SCENES}~${autoMaxScenes(range)}개` : ""})
         </option>
-        {TARGET_SECONDS.map((seconds) => (
+        {targetOptions(range).map((seconds) => (
           <option key={seconds} value={seconds}>
             {seconds}초{scenes ? ` · 장면 ${lengthRules(seconds).minScenes}개` : ""}
           </option>

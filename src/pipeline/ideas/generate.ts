@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { NewIdea } from "@/pipeline/ideas/store";
 import { roundCost } from "@/pipeline/script/pricing";
 import { modelProfile } from "@/pipeline/script/model";
-import { TARGET_SECONDS } from "@/pipeline/script/schema";
+import { DEFAULT_LENGTH_RANGE, TARGET_SECONDS, targetOptions, type LengthRange } from "@/pipeline/script/schema";
 import { SUNO_LENGTH, SUNO_PROMPT_MAX, sunoPrompt } from "@/pipeline/music/suno";
 import type { SendMessage } from "@/pipeline/script/generate";
 
@@ -53,6 +53,8 @@ export interface IdeaRequest {
   categories: { name: string; prompt: string }[];
   /** null = 자동(주제에 맞게) */
   defaultSeconds: number | null;
+  /** 채널 길이 범위(음악형은 쓰지 않는다: 노래 길이는 TARGET_SECONDS 전체) */
+  lengthRange?: LengthRange;
   recentTopics: string[];
   /** 음악형 채널(하박): Suno 노래 시나리오 + 스타일 태그. */
   music?: boolean;
@@ -89,12 +91,17 @@ interface Submission {
   }[];
 }
 
+/** 기획안이 고를 수 있는 길이: 대본 채널은 채널 범위, 하박은 노래 길이 전체. */
+const ideaSeconds = (request: Pick<IdeaRequest, "lengthRange" | "music">) =>
+  request.music ? [...TARGET_SECONDS] : targetOptions(request.lengthRange ?? DEFAULT_LENGTH_RANGE);
+
 export function buildIdeasPrompt(request: IdeaRequest): string {
+  const range = request.lengthRange ?? DEFAULT_LENGTH_RANGE;
   return [
     "채널:",
     request.channelPrompt,
     "",
-    `기본 길이: ${request.defaultSeconds === null ? "주제에 맞게(핵심만, 보통 30초 안팎)" : `${request.defaultSeconds}초`} (고를 수 있는 길이: ${TARGET_SECONDS.join("·")}초)`,
+    `기본 길이: ${request.defaultSeconds === null ? `주제에 맞게(핵심만, 보통 ${range.target}초 안팎)` : `${request.defaultSeconds}초`} (고를 수 있는 길이: ${ideaSeconds(request).join("·")}초)`,
     "",
     `카테고리별 요청(카테고리마다 기획안 하나씩, 모두 ${request.categories.length}개):`,
     ...request.categories.map((category) => `- [${category.name}] ${category.prompt}`),
@@ -105,7 +112,7 @@ export function buildIdeasPrompt(request: IdeaRequest): string {
   ].join("\n");
 }
 
-function submitTool(categories: string[], music = false): Anthropic.Beta.Messages.BetaTool {
+function submitTool(categories: string[], music = false, seconds: number[] = [...TARGET_SECONDS]): Anthropic.Beta.Messages.BetaTool {
   const field = music ? "style" : "hook";
   return {
     name: TOOL_NAME,
@@ -123,7 +130,7 @@ function submitTool(categories: string[], music = false): Anthropic.Beta.Message
               title: { type: "string" },
               [field]: { type: "string" },
               outline: { type: "array", items: { type: "string" } },
-              target_seconds: { type: "integer", enum: [...TARGET_SECONDS] },
+              target_seconds: { type: "integer", enum: seconds },
               reason: { type: "string" },
             },
             required: ["category", "title", field, "outline", "target_seconds", "reason"],
@@ -185,7 +192,7 @@ export async function generateIdeas(
     // 생각(thinking) 토큰도 이 한도에 들어간다(Haiku 5.5 는 기본으로 생각을 켠다). 넉넉히 둔다 — 한도는 상한일 뿐, 쓴 만큼만 낸다.
     max_tokens: 32_000,
     system: request.music ? MUSIC_IDEAS_SYSTEM_PROMPT : IDEAS_SYSTEM_PROMPT,
-    tools: [{ type: profile.webSearch, name: "web_search" as const, max_uses: MAX_SEARCHES }, submitTool(names, request.music)],
+    tools: [{ type: profile.webSearch, name: "web_search" as const, max_uses: MAX_SEARCHES }, submitTool(names, request.music, ideaSeconds(request))],
   };
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: buildIdeasPrompt(request) }];
   let costUsd: number | null = 0;

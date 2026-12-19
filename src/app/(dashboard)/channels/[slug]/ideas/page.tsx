@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
 import { getChannel } from "@/pipeline/channels";
+import type { LengthRange } from "@/pipeline/script/schema";
 import { isRunActive, latestIdeaRun, listCategories, listIdeas, type Idea, type IdeaRun } from "@/pipeline/ideas/store";
 import { formatUsd, scriptRunEstimateLabel } from "@/pipeline/script/pricing";
 import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
@@ -64,6 +65,7 @@ function IdeaCard({
   scriptCost,
   music,
   example,
+  lengthRange,
 }: {
   idea: Idea;
   category: string | null;
@@ -73,6 +75,7 @@ function IdeaCard({
   scriptCost: string;
   music: boolean;
   example: ChannelExample | null;
+  lengthRange: LengthRange;
 }) {
   const prompt = music ? sunoPrompt(idea.outline, idea.musicStyle) : "";
   return (
@@ -117,6 +120,7 @@ function IdeaCard({
         }
         showLength={!music && !idea.clipIds}
         outlineLabel={music ? "Suno 프롬프트" : "목차"}
+        lengthRange={lengthRange}
       />
       <ExampleButtons kind="idea" sourceId={idea.id} saved={example} noteMax={EXAMPLE_NOTE_MAX} />
     </li>
@@ -162,6 +166,7 @@ export default async function ChannelIdeasPage({ params }: PageProps<"/channels/
       scriptCost={scriptCost}
       music={music}
       example={exampleByIdea.get(idea.id) ?? null}
+      lengthRange={channel.lengthRange}
     />
   );
 

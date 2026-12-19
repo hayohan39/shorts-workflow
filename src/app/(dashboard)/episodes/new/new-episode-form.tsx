@@ -3,11 +3,13 @@
 import { useActionState } from "react";
 import { DirectionField } from "@/components/direction-field";
 import { LengthSelect } from "@/components/length-select";
+import type { LengthRange } from "@/pipeline/script/schema";
 import { createEpisodeAction, type NewEpisodeState } from "../../actions";
 
 export function NewEpisodeForm({
   channel,
   defaultSeconds,
+  lengthRange,
   topicMax,
   outlineMax,
   startsRun,
@@ -15,6 +17,8 @@ export function NewEpisodeForm({
   channel: string;
   /** null = 자동 */
   defaultSeconds: number | null;
+  /** 채널 길이 범위 */
+  lengthRange: LengthRange;
   topicMax: number;
   outlineMax: number;
   startsRun: boolean;
@@ -39,6 +43,7 @@ export function NewEpisodeForm({
       </label>
       <DirectionField defaultValue={state.direction} />
       <LengthSelect
+        range={lengthRange}
         defaultValue={state.targetSeconds !== undefined ? state.targetSeconds : defaultSeconds}
         hint="길수록 장면이 늘어 장면 생성 비용이 늘어납니다. 완성 영상은 1분을 넘지 않게 합성 때 다시 확인합니다."
       />

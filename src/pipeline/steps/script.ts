@@ -46,6 +46,7 @@ export async function runScriptStep(
         ...lengthRules(episode.targetSeconds, {
           ...(episode.route === "clips" ? { scenes: picks.length } : {}),
           speed: channel?.narrationSpeed,
+          range: channel?.lengthRange,
         }),
         imageOnly: episode.route === "ai",
       },

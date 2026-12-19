@@ -62,10 +62,35 @@ export const RULES = {
 /** 에피소드마다 대본 생성 때 같이 보내는 연출 방향의 최대 길이(episodes.script_direction). */
 export const DIRECTION_MAX = 500;
 
-/** 고를 수 있는 영상 길이(초): 20~50초. 길이 자동은 보통 30초 안팎(AUTO_GUIDE_SECONDS), 길어도 50초. */
-export const TARGET_SECONDS = [20, 25, 30, 35, 40, 45, 50] as const;
-/** 대본을 쓸 때의 최대 길이(초). 자동 길이의 내레이션 상한과 검수 화면의 길이 확인이 이 값을 쓴다. */
-export const MAX_TARGET_SECONDS = 50;
+/** 저장할 수 있는 영상 길이(초): 20~55초, 5초 단위. 채널마다 이 안에서 최소·적정·최대를 고른다(LengthRange). */
+export const TARGET_SECONDS = [20, 25, 30, 35, 40, 45, 50, 55] as const;
+
+/** 채널 설정의 영상 길이 범위(초). 적정은 길이 "자동"일 때 맞추는 길이, 최소·최대는 고를 수 있는 길이와 자동 길이의 범위. */
+export interface LengthRange {
+  min: number;
+  target: number;
+  max: number;
+}
+/** 채널 값이 없을 때(테스트·예전 호출)와 새 채널의 기본값. */
+export const DEFAULT_LENGTH_RANGE: LengthRange = { min: 20, target: 30, max: 50 };
+/** 기본 범위의 최대 길이(초). */
+export const MAX_TARGET_SECONDS = DEFAULT_LENGTH_RANGE.max;
+
+export function isLengthRange(range: LengthRange): boolean {
+  return (
+    [range.min, range.target, range.max].every(isTargetSeconds) && range.min <= range.target && range.target <= range.max
+  );
+}
+
+/** 이 범위에서 고를 수 있는 길이(최소~최대, 5초 단위). */
+export function targetOptions(range: LengthRange = DEFAULT_LENGTH_RANGE): number[] {
+  return TARGET_SECONDS.filter((seconds) => seconds >= range.min && seconds <= range.max);
+}
+
+/** 길이 자동일 때 프롬프트에 주는 가이드(강제하지 않음): 적정 길이 앞뒤 5초, 범위 안에서. */
+export function guideSeconds(range: LengthRange = DEFAULT_LENGTH_RANGE): [number, number] {
+  return [Math.max(range.min, range.target - 5), Math.min(range.max, range.target + 5)];
+}
 /** 완성 영상이 이 길이를 넘으면 합성·업로드에서 막는다(쇼츠 1분 미만 안전선. 실제 읽는 속도가 흔들려도 막히지 않게 목표보다 넉넉히). */
 export const MAX_VIDEO_SECONDS = 59.5;
 /**
@@ -94,14 +119,12 @@ export function isTargetSeconds(value: unknown): value is (typeof TARGET_SECONDS
 }
 
 /**
- * 예전에 저장된 길이(기획안의 55초 등)를 지금 고를 수 있는 가장 가까운 길이로(20~50초, 5초 단위). null(자동)은 그대로.
+ * 범위 밖에 저장된 길이(예전 기획안의 55초, 채널 범위를 줄이기 전의 값 등)를 그 범위의 가장 가까운 길이로(5초 단위). null(자동)은 그대로.
  * 기획안 → 쇼츠 만들기와 길이 고르기 기본값에 쓴다(범위를 줄여도 예전 기획안이 막히거나 "자동"으로 바뀌지 않게).
  */
-export function fitTargetSeconds(seconds: number | null): number | null {
+export function fitTargetSeconds(seconds: number | null, range: LengthRange = DEFAULT_LENGTH_RANGE): number | null {
   if (seconds === null) return null;
-  const first = TARGET_SECONDS[0];
-  const last = TARGET_SECONDS[TARGET_SECONDS.length - 1];
-  return Math.min(last, Math.max(first, Math.round(seconds / 5) * 5));
+  return Math.min(range.max, Math.max(range.min, Math.round(seconds / 5) * 5));
 }
 
 /** 화면에서 받은 길이: 빈 값이면 자동(null), 아니면 숫자(검사는 저장하는 쪽에서). */
@@ -110,11 +133,12 @@ export function parseTargetSeconds(value: FormDataEntryValue | null): number | n
   return text === "" || text === "auto" ? null : Number(text);
 }
 
-/** 길이 자동일 때 장면 수 범위(장면 약 8.5초에 하나, 50초까지면 최대 6개). */
+/** 길이 자동일 때 장면 수 범위: 최소 4개, 최대는 채널 최대 길이에 장면 약 8.5초에 하나(50초면 6개). */
 export const AUTO_MIN_SCENES = 4;
-export const AUTO_MAX_SCENES = 6;
-/** 길이 자동일 때 프롬프트에 주는 가이드(강제하지 않음): 핵심만, 보통 30초 안팎. */
-export const AUTO_GUIDE_SECONDS = [25, 35] as const;
+export const autoMaxScenes = (range: LengthRange = DEFAULT_LENGTH_RANGE) => Math.max(AUTO_MIN_SCENES, Math.round(range.max / 8.5));
+export const AUTO_MAX_SCENES = autoMaxScenes();
+/** 기본 범위의 자동 길이 가이드(25~35초). */
+export const AUTO_GUIDE_SECONDS = guideSeconds();
 /** 길이 자동일 때 이보다 짧으면 경고만(약 15초). */
 const AUTO_NARRATION_MIN = 60;
 
@@ -132,6 +156,8 @@ export interface LengthRules {
   narrationMax: number;
   /** 채널 내레이션 배속(1이면 생략). 글자 수 기준이 이만큼 늘어난다. */
   speed?: number;
+  /** 채널 길이 범위(기본 범위면 생략). 자동 길이의 가이드·상한이 여기서 나온다. */
+  range?: LengthRange;
 }
 
 /** 장면 수에 따른 AI 영상 장면 수: 절반(올림), 최대 3개(비용이 큰 쪽). 나머지는 AI 이미지. */
@@ -146,21 +172,35 @@ export const narrationFor = (seconds: number, speed = 1) => Math.floor((seconds 
  * 고정 길이: 장면은 약 8.5초에 하나(최소 4개), 내레이션은 (길이 − 끝 여유) × 읽는 속도가 상한, 그 85% 가 하한.
  * 자동(null): 장면 4~6개, 내레이션은 50초 상한만. options.scenes 를 주면(편집형: 고른 클립 수) 장면 수를 그 수로 고정한다.
  */
-export function lengthRules(seconds: number | null, options: { scenes?: number; speed?: number } = {}): LengthRules {
-  const speed = options.speed && options.speed !== 1 ? { speed: options.speed } : {};
+export function lengthRules(
+  seconds: number | null,
+  options: { scenes?: number; speed?: number; range?: LengthRange } = {},
+): LengthRules {
+  const range = options.range ?? DEFAULT_LENGTH_RANGE;
+  const extra = {
+    ...(options.speed && options.speed !== 1 ? { speed: options.speed } : {}),
+    ...(options.range && !sameRange(options.range, DEFAULT_LENGTH_RANGE) ? { range: options.range } : {}),
+  };
   if (seconds === null) {
     return {
       seconds: null,
       minScenes: options.scenes ?? AUTO_MIN_SCENES,
-      maxScenes: options.scenes ?? AUTO_MAX_SCENES,
+      maxScenes: options.scenes ?? autoMaxScenes(range),
       narrationMin: AUTO_NARRATION_MIN,
-      narrationMax: narrationFor(MAX_TARGET_SECONDS, options.speed),
-      ...speed,
+      narrationMax: narrationFor(range.max, options.speed),
+      ...extra,
     };
   }
   const scenes = options.scenes ?? Math.max(4, Math.round(seconds / 8.5));
   const narrationMax = narrationFor(seconds, options.speed);
-  return { seconds, minScenes: scenes, maxScenes: scenes, narrationMin: Math.round(narrationMax * 0.85), narrationMax, ...speed };
+  return { seconds, minScenes: scenes, maxScenes: scenes, narrationMin: Math.round(narrationMax * 0.85), narrationMax, ...extra };
+}
+
+const sameRange = (a: LengthRange, b: LengthRange) => a.min === b.min && a.target === b.target && a.max === b.max;
+
+/** 이 대본이 넘으면 안 되는 길이(초): 채널 최대 길이, 고정 길이가 그보다 길면 그 길이. */
+export function hardMaxSeconds(rules: Pick<LengthRules, "seconds" | "range">): number {
+  return Math.max(rules.seconds ?? 0, (rules.range ?? DEFAULT_LENGTH_RANGE).max);
 }
 
 /** "35초" 또는 "자동". */
@@ -332,11 +372,11 @@ export function validateScript(draft: ScriptDraft, rules: LengthRules, preserved
   if (!draft.title) errors.push({ field: "title", message: "제목이 없습니다." });
 
   const length = countChars(draft.narration);
-  const hardMax = narrationFor(MAX_TARGET_SECONDS, rules.speed);
+  const hardMax = narrationFor(hardMaxSeconds(rules), rules.speed);
   if (length > hardMax) {
     errors.push({
       field: "narration",
-      message: `내레이션이 공백 제외 ${length}자라 영상이 ${MAX_TARGET_SECONDS}초를 넘습니다(${hardMax}자 이하, 이 편 기준 ${rules.narrationMax}자 이하).`,
+      message: `내레이션이 공백 제외 ${length}자라 영상이 ${hardMaxSeconds(rules)}초를 넘습니다(${hardMax}자 이하, 이 편 기준 ${rules.narrationMax}자 이하).`,
     });
   } else if (length < rules.narrationMin || length > rules.narrationMax) {
     warnings.push({ field: "narration", message: `내레이션 ${length}자 (${narrationRangeLabel(rules)}, 공백 제외)` });
@@ -359,6 +399,6 @@ export function validateScript(draft: ScriptDraft, rules: LengthRules, preserved
 /** 내레이션 글자 수 기준 설명: "30초 기준 135~159자" 또는 "자동: 50초 이하 267자 이하". */
 export function narrationRangeLabel(rules: LengthRules): string {
   return rules.seconds === null
-    ? `자동: ${MAX_TARGET_SECONDS}초 이하 ${rules.narrationMax}자 이하`
+    ? `자동: ${hardMaxSeconds(rules)}초 이하 ${rules.narrationMax}자 이하`
     : `${rules.seconds}초 기준 ${rules.narrationMin}~${rules.narrationMax}자`;
 }

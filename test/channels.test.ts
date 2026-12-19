@@ -53,6 +53,7 @@ describe.skipIf(!testDatabaseUrl)("채널 (실제 DB)", () => {
       videoNotice: "",
       subtitleFont: 72,
       narrationSpeed: 1,
+      lengthRange: { min: 20, target: 30, max: 50 },
     };
     await expect(updateChannel("saesae", { ...base, name: "  " })).rejects.toThrow("채널 이름을 입력하세요");
     // 자막 44~88px(2px 단위), 배속 1.0~1.5(0.1 단위). 기본은 지금까지와 같은 72px·1배속
@@ -68,9 +69,35 @@ describe.skipIf(!testDatabaseUrl)("채널 (실제 DB)", () => {
       narrationSpeed: 1.3,
     });
     await expect(updateChannel("saesae", { ...base, youtubeChannelId: "my-channel" })).rejects.toThrow("UC 로 시작하는 24자");
-    await expect(updateChannel("saesae", { ...base, defaultSeconds: 60 })).rejects.toThrow(
-      "기본 길이는 자동 또는 20·25·30·35·40·45·50초 중에서",
+    await expect(updateChannel("saesae", { ...base, defaultSeconds: 60 })).rejects.toThrow("기본 길이는 자동 또는 20~50초");
+    // 길이 범위: 20~55초(5초 단위), 최소 ≤ 적정 ≤ 최대. 기본 길이는 그 범위 안
+    expect((await getChannel("saesae"))?.lengthRange).toEqual({ min: 20, target: 30, max: 50 });
+    for (const lengthRange of [
+      { min: 15, target: 30, max: 50 },
+      { min: 20, target: 30, max: 60 },
+      { min: 30, target: 25, max: 50 },
+      { min: 20, target: 32, max: 50 },
+    ]) {
+      await expect(updateChannel("saesae", { ...base, lengthRange })).rejects.toThrow("최소 ≤ 적정 ≤ 최대");
+    }
+    await expect(updateChannel("saesae", { ...base, lengthRange: { min: 35, target: 40, max: 55 } })).rejects.toThrow(
+      "35~55초",
     );
+    expect(
+      await updateChannel("saesae", { ...base, defaultSeconds: null, lengthRange: { min: 25, target: 35, max: 55 } }),
+    ).toMatchObject({ lengthRange: { min: 25, target: 35, max: 55 } });
+    // 새 쇼츠의 길이도 채널 범위 안이어야 한다(범위를 줄이기 전에 연 화면에서 낸 값 등)
+    const { createEpisode } = await import("@/pipeline/episodes");
+    await expect(createEpisode({ topic: "짧게", outline: "", route: "clips", channel: "saesae", targetSeconds: 20 })).rejects.toThrow(
+      "이 채널의 25~55초 안에서",
+    );
+    const made = await Promise.all(
+      [55, null].map((targetSeconds) => createEpisode({ topic: "범위 안", outline: "", route: "clips", channel: "saesae", targetSeconds })),
+    );
+    expect(made.map((episode) => episode.targetSeconds)).toEqual([55, null]);
+    // 다음 테스트(채널별 목록)에 섞이지 않게 지운다
+    const { query } = await import("@/lib/db");
+    await query("delete from episodes where id = any($1)", [made.map((episode) => episode.id)]);
     await expect(updateChannel("nope", base)).rejects.toThrow("채널을 찾을 수 없습니다");
 
     const id = "UC" + "a".repeat(22);
