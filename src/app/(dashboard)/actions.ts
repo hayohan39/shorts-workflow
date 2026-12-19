@@ -327,6 +327,7 @@ export async function editScriptAction(_prev: SimpleState, formData: FormData): 
     refresh();
     return { error: "대본 검토 중일 때만 수정할 수 있습니다." };
   }
+  const channel = await getChannel(episode.channel);
   try {
     await saveEditedScript(
       script,
@@ -336,8 +337,8 @@ export async function editScriptAction(_prev: SimpleState, formData: FormData): 
         description: String(formData.get("description") ?? ""),
         tags: String(formData.get("tags") ?? ""),
       },
-      lengthRules(episode.targetSeconds),
-      (await getChannel(episode.channel))?.descriptionFooter,
+      lengthRules(episode.targetSeconds, { speed: channel?.narrationSpeed }),
+      channel?.descriptionFooter,
     );
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };

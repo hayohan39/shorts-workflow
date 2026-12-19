@@ -4,9 +4,9 @@ import {
   escapeText,
   FONT_NAME,
   LINE_MAX,
+  lineMaxFor,
   splitLines,
-  SUBTITLE_SIZES,
-  type SubtitleSize,
+  SUBTITLE_FONT,
 } from "@/pipeline/compose/ass";
 import type { Timeline } from "@/pipeline/compose/timeline";
 import type { LyricLine } from "@/pipeline/music/lyrics";
@@ -96,8 +96,8 @@ export function karaokeText(text: string, seconds: number, lineMax = LINE_MAX): 
 }
 
 /** 노래방식 가사 자막 + 채널 고지. 차오르기 전은 흰색, 부른 글자는 노란색. 가사는 같은 크기 단계의 본문 자막보다 4px 크다. */
-export function buildLyricAss(cues: LyricCue[], total: number, notice = "", size: SubtitleSize = "large"): string {
-  const { font, lineMax } = SUBTITLE_SIZES[size];
+export function buildLyricAss(cues: LyricCue[], total: number, notice = "", font: number = SUBTITLE_FONT.default): string {
+  const lineMax = lineMaxFor(font);
   const style = `Style: Lyric,${FONT_NAME},${font + 4},&H0000FFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,0,2,80,80,520,1`;
   const events = cues.map(
     (cue) =>

@@ -29,7 +29,8 @@ export async function updateChannelAction(_prev: ChannelSettingsState, formData:
       youtubeChannelId: String(formData.get("youtubeChannelId") ?? ""),
       descriptionFooter: String(formData.get("descriptionFooter") ?? ""),
       videoNotice: String(formData.get("videoNotice") ?? ""),
-      subtitleSize: String(formData.get("subtitleSize") ?? ""),
+      subtitleFont: Number(formData.get("subtitleFont")),
+      narrationSpeed: Number(formData.get("narrationSpeed")),
     });
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };

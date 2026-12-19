@@ -62,8 +62,8 @@ describe("하박 영상 타임라인", () => {
     expect(ass.match(/^Dialogue: 0,/gm)).toHaveLength(4);
     expect(ass).toContain("Dialogue: 1,0:00:00.00,0:00:20.00,Notice,,0,0,0,,AI 이미지 사용");
     expect(ass).toContain("Dialogue: 0,0:00:02.00,0:00:05.50,Lyric");
-    // 채널 자막 크기 "작게": 가사도 4px 큰 60px
-    expect(buildLyricAss(lyricCues(lines, segment), 20, "", "small")).toContain("Style: Lyric,Noto Sans CJK KR,60,");
+    // 채널 자막 56px 이면 가사는 4px 큰 60px
+    expect(buildLyricAss(lyricCues(lines, segment), 20, "", 56)).toContain("Style: Lyric,Noto Sans CJK KR,60,");
   });
 
   it("ffmpeg: 음원은 구간 시작부터, 앞뒤 페이드", () => {

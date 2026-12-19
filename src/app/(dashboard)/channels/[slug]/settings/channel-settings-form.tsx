@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, type CSSProperties } from "react";
 import { LengthSelect } from "@/components/length-select";
 import type { Channel } from "@/pipeline/channels";
-import { SUBTITLE_SIZES, type SubtitleSize } from "@/pipeline/compose/ass";
+import { lineMaxFor, splitLines, SUBTITLE_FONT } from "@/pipeline/compose/ass";
+import { NARRATION_SPEED } from "@/pipeline/script/schema";
 import { ROUTE_ICONS, ROUTE_LABELS } from "@/pipeline/workflow";
 import { updateChannelAction, type ChannelSettingsState } from "../../actions";
 
@@ -17,7 +18,9 @@ export function ChannelSettingsForm({
   limits: { notice: number; footer: number };
 }) {
   const [state, formAction, pending] = useActionState<ChannelSettingsState, FormData>(updateChannelAction, {});
-  const [subtitleSize, setSubtitleSize] = useState<SubtitleSize>(channel.subtitleSize);
+  const [font, setFont] = useState(channel.subtitleFont);
+  const [speed, setSpeed] = useState(channel.narrationSpeed);
+  const music = channel.route === "music";
   return (
     <form action={formAction} className="stack">
       <input type="hidden" name="slug" value={channel.slug} />
@@ -62,29 +65,50 @@ export function ChannelSettingsForm({
           자동 업로드는 토큰의 채널이 이 ID 와 같을 때만 올립니다. 비워 두면 자동 업로드를 하지 않습니다.
         </small>
       </label>
-      <fieldset className="field subtitle-size">
-        <legend>{channel.route === "music" ? "가사 자막 크기" : "자막 크기"}</legend>
-        <div className="choices subtitle-size-choices">
-          {(Object.keys(SUBTITLE_SIZES) as SubtitleSize[]).map((size) => (
-            <label key={size} className={size === subtitleSize ? "choice choice-active" : "choice"}>
-              <input
-                type="radio"
-                name="subtitleSize"
-                value={size}
-                checked={size === subtitleSize}
-                onChange={() => setSubtitleSize(size)}
-              />
-              <span>
-                <strong>{SUBTITLE_SIZES[size].label}</strong>
-                <span className="muted small"> · 한 줄 {SUBTITLE_SIZES[size].lineMax}자</span>
-              </span>
-            </label>
-          ))}
+      {music ? null : (
+        <label className="field">
+          <span>
+            내레이션 배속 <output className="range-value">{speed.toFixed(1)}배</output>
+          </span>
+          <input
+            type="range"
+            name="narrationSpeed"
+            min={NARRATION_SPEED.min}
+            max={NARRATION_SPEED.max}
+            step={NARRATION_SPEED.step}
+            value={speed}
+            onChange={(event) => setSpeed(Number(event.target.value))}
+          />
+          <small className="muted">
+            합성할 때 음 높이는 그대로 두고 빠르게 읽습니다. 대본 글자 수 기준도 배속만큼 늘어 영상 길이는 비슷하게 유지됩니다.
+            이미 만든 영상은 &ldquo;다시 합성(무료)&rdquo;을 누르면 바뀝니다.
+          </small>
+        </label>
+      )}
+      <div className="field">
+        <span>
+          {music ? "가사 자막 크기" : "자막 크기"}{" "}
+          <output className="range-value">
+            {music ? font + 4 : font}px · 한 줄 {lineMaxFor(font)}자
+          </output>
+        </span>
+        <div className="subtitle-setting">
+          <input
+            type="range"
+            name="subtitleFont"
+            aria-label="자막 크기"
+            min={SUBTITLE_FONT.min}
+            max={SUBTITLE_FONT.max}
+            step={SUBTITLE_FONT.step}
+            value={font}
+            onChange={(event) => setFont(Number(event.target.value))}
+          />
+          <SubtitlePreview font={music ? font + 4 : font} lineMax={lineMaxFor(font)} />
         </div>
         <small className="muted">
-          다음 합성부터 적용됩니다. 이미 만든 영상은 쇼츠 화면에서 &ldquo;다시 합성(무료)&rdquo;을 누르면 바뀝니다.
+          {SUBTITLE_FONT.default}px 가 지금까지의 크기입니다. 다음 합성부터 적용되고, 이미 만든 영상은 &ldquo;다시 합성(무료)&rdquo;을 누르면 바뀝니다.
         </small>
-      </fieldset>
+      </div>
       <label className="field">
         <span>영상 고지 문구</span>
         <input
@@ -106,5 +130,16 @@ export function ChannelSettingsForm({
         {pending ? "저장 중…" : "저장"}
       </button>
     </form>
+  );
+}
+
+const SAMPLE = "물기를 빨리 없애려고 얼굴을 세게 문지르는 습관, 누구나 한 번쯤 있죠.";
+
+/** 세로 영상(1080×1920)에서 자막이 차지하는 크기를 줄여서 보여 준다(합성과 같은 줄 나눔, 두 줄까지). */
+function SubtitlePreview({ font, lineMax }: { font: number; lineMax: number }) {
+  return (
+    <div className="subtitle-preview" aria-hidden style={{ "--font": font } as CSSProperties}>
+      <span>{splitLines(SAMPLE, lineMax).slice(0, 2).join("\n")}</span>
+    </div>
   );
 }

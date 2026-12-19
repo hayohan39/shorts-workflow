@@ -107,7 +107,7 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
   const [found, picks] = collection ? await Promise.all([listClips(collection.id), listPicks(episode.id)]) : [[], []];
   const searching = collection ? isJobBusy(collection.status, collection.updatedAt) : false;
   const adopting = collection ? isJobBusy(collection.adoptStatus, collection.updatedAt) : false;
-  const rules = lengthRules(episode.targetSeconds);
+  const rules = lengthRules(episode.targetSeconds, { speed: channel.narrationSpeed });
   const picked = picks.length > 0 && pickCountOk(episode, picks.length);
 
   const busy = isBusy(episode);
@@ -442,6 +442,7 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
             }
             scenes={previewScenes}
             narrationUrl={narrationUrl}
+            narrationSpeed={channel.narrationSpeed}
             shorts={review ? { channel: channel.name, emoji: channel.emoji, title: review.text.title } : null}
           />
         </aside>

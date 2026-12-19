@@ -51,12 +51,22 @@ describe.skipIf(!testDatabaseUrl)("채널 (실제 DB)", () => {
       youtubeChannelId: "",
       descriptionFooter: "",
       videoNotice: "",
-      subtitleSize: "large",
+      subtitleFont: 72,
+      narrationSpeed: 1,
     };
     await expect(updateChannel("saesae", { ...base, name: "  " })).rejects.toThrow("채널 이름을 입력하세요");
-    await expect(updateChannel("saesae", { ...base, subtitleSize: "huge" })).rejects.toThrow("자막 크기는");
-    expect((await getChannel("saesae"))?.subtitleSize).toBe("large");
-    expect((await updateChannel("saesae", { ...base, subtitleSize: "small" })).subtitleSize).toBe("small");
+    // 자막 44~88px(2px 단위), 배속 1.0~1.5(0.1 단위). 기본은 지금까지와 같은 72px·1배속
+    expect(await getChannel("saesae")).toMatchObject({ subtitleFont: 72, narrationSpeed: 1 });
+    for (const subtitleFont of [42, 90, 61, Number.NaN]) {
+      await expect(updateChannel("saesae", { ...base, subtitleFont })).rejects.toThrow("자막 크기는 44~88px");
+    }
+    for (const narrationSpeed of [0.9, 1.6, 1.25, Number.NaN]) {
+      await expect(updateChannel("saesae", { ...base, narrationSpeed })).rejects.toThrow("내레이션 배속은 1~1.5배");
+    }
+    expect(await updateChannel("saesae", { ...base, subtitleFont: 58, narrationSpeed: 1.3 })).toMatchObject({
+      subtitleFont: 58,
+      narrationSpeed: 1.3,
+    });
     await expect(updateChannel("saesae", { ...base, youtubeChannelId: "my-channel" })).rejects.toThrow("UC 로 시작하는 24자");
     await expect(updateChannel("saesae", { ...base, defaultSeconds: 60 })).rejects.toThrow(
       "기본 길이는 자동 또는 20·25·30·35·40·45·50초 중에서",

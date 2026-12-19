@@ -38,6 +38,10 @@ describe("영상 길이별 분량", () => {
     ]);
     // 가장 긴 분량(50초)이 상한 글자 수다
     expect(lengthRules(50).narrationMax).toBe(NARRATION_HARD_MAX);
+    // 채널 배속이면 같은 길이에 그만큼 더 읽는다(30초 1.2배속: 159자 → 191자)
+    expect(lengthRules(30, { speed: 1.2 })).toMatchObject({ narrationMin: 162, narrationMax: 191, speed: 1.2 });
+    expect(lengthRules(30, { speed: 1 })).not.toHaveProperty("speed");
+    expect(lengthRules(null, { speed: 1.5 }).narrationMax).toBe(Math.floor(49.6 * 5.4 * 1.5));
   });
 });
 
@@ -102,6 +106,12 @@ describe("대본 형식", () => {
     long.scenes[3].narration = "가".repeat(NARRATION_HARD_MAX);
     const { errors, warnings } = validateScript(toDraft(long), rules30);
     expect(errors.map((e) => e.message).join()).toContain("영상이 50초를 넘습니다");
+    // 배속이면 그만큼 더 읽어도 50초 안이다(1배속 상한 267자를 조금 넘는 272자: 1배속은 오류, 1.3배속은 통과)
+    const over = validSubmission();
+    over.scenes[3].narration = "가".repeat(NARRATION_HARD_MAX - 100);
+    const fields = (speed: number) => validateScript(toDraft(over), lengthRules(null, { scenes: 4, speed })).errors.map((e) => e.field);
+    expect(fields(1)).toContain("narration");
+    expect(fields(1.3)).not.toContain("narration");
     expect(warnings.map((w) => w.field)).not.toContain("narration");
   });
 
