@@ -121,7 +121,11 @@ export function PhonePreview({
       ) : null}
 
       <div className="device">
-        <div className="device-screen" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        <div
+          className={mode === "scenes" ? "device-screen device-swipe" : "device-screen"}
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+        >
           {mode === "shorts" && finalUrl && shorts ? (
             <ShortsScreen url={finalUrl} info={shorts} />
           ) : mode === "final" && finalUrl ? (

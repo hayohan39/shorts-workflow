@@ -2199,7 +2199,10 @@ main .ws-card {
   overflow: hidden;
   border-radius: 1.85rem;
   background: #000;
-  /* 좌우 밀기는 장면 넘기기에 쓰고 세로 스크롤은 브라우저에 맡긴다. */
+}
+
+/* 장면 미리보기: 좌우 밀기는 장면 넘기기에 쓰고 세로 스크롤은 브라우저에 맡긴다(완성 영상의 재생바 끌기는 막지 않는다). */
+.device-swipe {
   touch-action: pan-y;
 }
 
