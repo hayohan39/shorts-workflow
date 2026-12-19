@@ -15,7 +15,14 @@ import { channelLabel, getChannel } from "@/pipeline/channels";
 import { canPick, listPicks, pickCountOk } from "@/pipeline/clips/picks";
 import { isSelectable } from "@/pipeline/clips/select";
 import { episodeCollection, isJobBusy, listAdoptedClips, listClips } from "@/pipeline/clips/store";
-import { canEditDirection, getEpisode, latestUpload, SCHEDULE_MIN_LEAD_MS, type Episode } from "@/pipeline/episodes";
+import {
+  canEditDirection,
+  getEpisode,
+  latestUpload,
+  PINNED_COMMENT_MAX,
+  SCHEDULE_MIN_LEAD_MS,
+  type Episode,
+} from "@/pipeline/episodes";
 import { latestScript } from "@/pipeline/scripts";
 import { EXAMPLE_NOTE_MAX, getEpisodeExample } from "@/pipeline/examples";
 import { ExampleButtons } from "@/components/example-buttons";
@@ -49,9 +56,11 @@ import { ScenesPanel } from "./scenes-panel";
 import { canRedoScenes } from "@/pipeline/scene-redo";
 import { UploadKit } from "./upload-kit";
 import { MusicEpisode } from "./music-episode";
-import { VideoReview } from "./video-review";
 import { ScriptReview } from "./script-review";
 import { PhonePreview } from "./phone-preview";
+import { ApproveVideoForm } from "./review-forms";
+import { YoutubeSheets } from "./youtube-sheets";
+import { reviewChecks } from "@/pipeline/youtube/review";
 import { ReopenScriptButton } from "./reopen-script-button";
 
 export const dynamic = "force-dynamic";
@@ -164,6 +173,65 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
   const adopted = canFill ? await listAdoptedClips() : [];
   const showClips = byClips && (flow.current === "clips" || picks.length > 0 || searching);
 
+  // 최종 검수: 완성 영상이 있으면 업로드에 쓰는 값으로 쇼츠 화면·설명·댓글과 확인 목록을 보여 준다.
+  const uploadText = script ? buildUploadText(script, clips, hasAiScenes(scenes)) : null;
+  const finalSeconds = Number(finalVideo?.meta.seconds ?? 0);
+  const review =
+    finalVideo?.url && uploadText
+      ? {
+          text: uploadText,
+          seconds: finalSeconds,
+          voiceName: String(finalVideo.meta.voiceName ?? "알 수 없음"),
+          composedAt: formatDateTime(finalVideo.createdAt),
+          dateLabel: monthDay.format(upload?.publishedAt ?? episode.scheduledAt ?? new Date()),
+          checks: reviewChecks({
+            seconds: finalSeconds,
+            text: uploadText,
+            clips: clips.length,
+            shareAlike: hasShareAlike(clips),
+            pinnedComment: episode.pinnedComment,
+          }),
+        }
+      : null;
+
+  // 목소리 칸: 검수 단계에서는 대본 아래(왼쪽 칸)로 내리고, 오른쪽 칸은 설명·댓글 → 확인 → 업로드 순서가 된다.
+  const voicePanel = showNarration ? (
+    <NarrationPanel
+      episodeId={episode.id}
+      voices={VOICES.map((voice) => ({
+        id: voice.id,
+        label: voiceLabel(voice),
+        provider: voice.provider,
+        name: voice.name,
+        detail: `${voice.gender} · ${voice.tone}`,
+      }))}
+      models={VOICE_MODELS.map((model) => ({ id: model.id, label: model.label, provider: model.provider }))}
+      defaultVoiceId={defaultVoiceId}
+      defaultModel={defaultVoiceModel}
+      narrations={narrationAssets
+        .filter((asset) => asset.url)
+        .map((asset) => ({
+          id: asset.id,
+          url: asset.url!,
+          voiceName: String(asset.meta.voiceName ?? "알 수 없음"),
+          voiceModel: asset.model ?? "",
+          credits: asset.credits,
+          createdAt: formatDateTime(asset.createdAt),
+        }))}
+      canRun={narrationBlocked === null}
+      editable={narrationOpen}
+      // 실행할 수 없는 이유는 화면 위 배너가 이미 알린다.
+      blockedReason={availability.ok ? narrationBlocked : null}
+      googleUsage={{ used: await googleCharsThisMonth(), limit: GOOGLE_FREE_CHARS }}
+      samples={Object.fromEntries([...(await listVoiceSamples())].map(([id, sample]) => [id, sample.url]))}
+    />
+  ) : (
+    <section id="voice" className="ws-card ws-card-muted">
+      <h2>목소리</h2>
+      <p className="muted small">대본을 승인하면 목소리를 골라 내레이션을 만들 수 있습니다.</p>
+    </section>
+  );
+
   return (
     <div className="wide">
       <AutoRefresh active={(busy && !stale) || searching || adopting} />
@@ -237,7 +305,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
         ) : null}
       </div>
 
-      <div className="workspace">
+      <div className={review ? "workspace workspace-review" : "workspace"}>
         <div className="ws-main">
           {showClips ? (
             <section id="clips" className="ws-card">
@@ -359,7 +427,7 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
               </details>
             </section>
           ) : null}
-
+          {review ? voicePanel : null}
         </div>
 
         <aside className="ws-preview" aria-label="미리보기">
@@ -372,46 +440,25 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
             }
             scenes={previewScenes}
             narrationUrl={narrationUrl}
+            shorts={review ? { channel: channel.name, emoji: channel.emoji, title: review.text.title } : null}
           />
         </aside>
 
+        {/* 검수 단계에서는 이 칸이 설명·댓글 → 확인 → 업로드가 되고, 좁은 화면에서 대본보다 먼저 나온다(.workspace-review). */}
         <div className="ws-side">
-          {showNarration ? (
-            <NarrationPanel
+          {review ? (
+            <YoutubeSheets
               episodeId={episode.id}
-              voices={VOICES.map((voice) => ({
-                id: voice.id,
-                label: voiceLabel(voice),
-                provider: voice.provider,
-                name: voice.name,
-                detail: `${voice.gender} · ${voice.tone}`,
-              }))}
-              models={VOICE_MODELS.map((model) => ({ id: model.id, label: model.label, provider: model.provider }))}
-              defaultVoiceId={defaultVoiceId}
-              defaultModel={defaultVoiceModel}
-              narrations={narrationAssets
-                .filter((asset) => asset.url)
-                .map((asset) => ({
-                  id: asset.id,
-                  url: asset.url!,
-                  voiceName: String(asset.meta.voiceName ?? "알 수 없음"),
-                  voiceModel: asset.model ?? "",
-                  credits: asset.credits,
-                  createdAt: formatDateTime(asset.createdAt),
-                }))}
-              canRun={narrationBlocked === null}
-              editable={narrationOpen}
-              // 실행할 수 없는 이유는 화면 위 배너가 이미 알린다.
-              blockedReason={availability.ok ? narrationBlocked : null}
-              googleUsage={{ used: await googleCharsThisMonth(), limit: GOOGLE_FREE_CHARS }}
-              samples={Object.fromEntries([...(await listVoiceSamples())].map(([id, sample]) => [id, sample.url]))}
+              text={review.text}
+              channelName={channel.name}
+              channelEmoji={channel.emoji}
+              dateLabel={review.dateLabel}
+              pinnedComment={episode.pinnedComment}
+              commentMax={PINNED_COMMENT_MAX}
+              watchHref={episode.youtubeVideoId ? watchUrl(episode.youtubeVideoId) : null}
             />
-          ) : (
-            <section id="voice" className="ws-card ws-card-muted">
-              <h2>목소리</h2>
-              <p className="muted small">대본을 승인하면 목소리를 골라 내레이션을 만들 수 있습니다.</p>
-            </section>
-          )}
+          ) : null}
+          {review ? null : voicePanel}
 
           {byClips && script && missingScenes.length > 0 && canFill ? (
             <section className="ws-card">
@@ -424,19 +471,35 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
             </section>
           ) : null}
 
-          {finalVideo?.url ? (
-            <VideoReview
-              episodeId={episode.id}
-              url={finalVideo.url}
-              caption={
-                episode.status === "video_review"
-                  ? "가운데 미리보기에서 소리를 켜고 끝까지 본 뒤 승인하세요. 자막·고지·음량을 확인합니다."
-                  : `${Number(finalVideo.meta.seconds ?? 0).toFixed(1)}초 · 목소리 ${String(finalVideo.meta.voiceName ?? "알 수 없음")} · ${formatDateTime(finalVideo.createdAt)} 합성`
-              }
-              note=""
-              reviewing={episode.status === "video_review" && !busy}
-              showVideo={false}
-            />
+          {review ? (
+            <section id="video" className="ws-card">
+              <div className="ws-card-head">
+                <div>
+                  <h2>올리기 전 확인</h2>
+                  <p className="ws-hint">
+                    {review.seconds.toFixed(1)}초 · 목소리 {review.voiceName} · {review.composedAt} 합성
+                  </p>
+                </div>
+              </div>
+              <ul className="checks">
+                {review.checks.map((check) => (
+                  <li key={check.label} className={`check check-${check.state}`}>
+                    <span className="check-mark" aria-hidden>
+                      {check.state === "ok" ? "✓" : check.state === "warn" ? "!" : "i"}
+                    </span>
+                    <span>
+                      <strong>{check.label}</strong>
+                      <small>{check.detail}</small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {episode.status === "video_review" && !busy ? (
+                <ApproveVideoForm episodeId={episode.id} />
+              ) : episode.status === "video_review" ? null : (
+                <p className="ok small">✓ 승인한 영상입니다. 고치려면 장면을 다시 만들거나 다시 합성하세요.</p>
+              )}
+            </section>
           ) : (
             <section id="video" className="ws-card ws-card-muted">
               <h2>완성 영상</h2>
@@ -476,13 +539,13 @@ export default async function EpisodePage({ params, searchParams }: PageProps<"/
                 disabledReason={uploadBlocked}
               />
             ) : null}
-            {finalVideo?.url && script && (episode.status === "ready" || episode.status === "uploaded") ? (
+            {finalVideo?.url && uploadText && (episode.status === "ready" || episode.status === "uploaded") ? (
               <details className="ws-fold" open={episode.status === "uploaded" && !episode.youtubeVideoId}>
                 <summary>직접 올리기 (파일·문구 복사)</summary>
                 <UploadKit
                   episodeId={episode.id}
                   downloadUrl={`${finalVideo.url}?download=1`}
-                  {...buildUploadText(script, clips, hasAiScenes(scenes))}
+                  {...uploadText}
                   canMark={episode.status === "ready" && !busy}
                 />
               </details>
@@ -550,6 +613,9 @@ function Direction({ episode, editable, open = false }: { episode: Episode; edit
 const PRIVACY_LABELS = { public: "공개", unlisted: "일부 공개", private: "비공개" } as const;
 
 const isFuture = (date: Date) => date.getTime() > Date.now();
+
+/** 한국 시간 "12월 19일". */
+const monthDay = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric" });
 
 /** 예약으로 고를 수 있는 가장 이른 시각(한국 시간 datetime-local 값, 분 단위). 제출까지 걸리는 시간을 5분 더 둔다. */
 function earliestSchedule(): string {

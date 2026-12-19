@@ -32,6 +32,8 @@ export interface Episode {
   outline: string;
   /** 대본 생성 때 같이 보내는 이 편의 연출 방향(비우면 보내지 않음). */
   scriptDirection: string;
+  /** 업로드 뒤 직접 달아 고정할 댓글 초안(비어 있을 수 있다). */
+  pinnedComment: string;
   status: Status;
   step: Step | null;
   stepState: StepState | null;
@@ -61,6 +63,7 @@ interface EpisodeRow {
   topic: string;
   outline: string;
   script_direction: string;
+  pinned_comment: string;
   status: Status;
   step: Step | null;
   step_state: StepState | null;
@@ -77,10 +80,12 @@ interface EpisodeRow {
   updated_at: Date;
 }
 
-const COLUMNS = `id, channel, route, target_seconds, topic, outline, script_direction, status, step, step_state, step_started_at, step_progress, voice_id, voice_model, run_url, scheduled_at, upload_privacy,
+const COLUMNS = `id, channel, route, target_seconds, topic, outline, script_direction, pinned_comment, status, step, step_state, step_started_at, step_progress, voice_id, voice_model, run_url, scheduled_at, upload_privacy,
   youtube_video_id, error, created_at, updated_at`;
 
 export const TOPIC_MAX = 200;
+/** 고정 댓글 초안 최대 길이(DB 체크와 같다). */
+export const PINNED_COMMENT_MAX = 1000;
 export const OUTLINE_MAX = 2000;
 const ERROR_MAX = 2000;
 const PROGRESS_MAX = 200;
@@ -101,6 +106,7 @@ function toEpisode(row: EpisodeRow): Episode {
     topic: row.topic,
     outline: row.outline,
     scriptDirection: row.script_direction,
+    pinnedComment: row.pinned_comment,
     status: row.status,
     step: row.step,
     stepState: row.step_state,
@@ -323,6 +329,17 @@ export async function setScriptDirection(id: number, input: string): Promise<voi
     [id, direction],
   );
   if (!rows.length) throw new RangeError("지금은 바꿀 수 없습니다(진행 중인 단계가 있거나 이미 승인했습니다).");
+}
+
+/** 고정 댓글 초안 저장. 언제든 고칠 수 있다(업로드 뒤에도 유튜브에 직접 달 때 복사해 쓴다). */
+export async function setPinnedComment(id: number, input: string): Promise<void> {
+  const text = input.replace(/\r\n/g, "\n").trim();
+  if ([...text].length > PINNED_COMMENT_MAX) throw new RangeError(`고정 댓글은 ${PINNED_COMMENT_MAX}자까지 쓸 수 있습니다.`);
+  const rows = await query<{ id: number }>(
+    "update episodes set pinned_comment = $2, updated_at = now() where id = $1 returning id",
+    [id, text],
+  );
+  if (!rows.length) throw new EpisodeNotFoundError(id);
 }
 
 /**

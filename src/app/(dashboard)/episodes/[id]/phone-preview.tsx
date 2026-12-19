@@ -4,6 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { planTimeline } from "@/pipeline/compose/timeline";
 import type { Scene } from "@/pipeline/script/schema";
 
+/** 쇼츠 화면처럼 보이기 위한 채널·제목. */
+export interface ShortsInfo {
+  channel: string;
+  emoji: string | null;
+  title: string;
+}
+
 export interface PreviewScene {
   scene: Scene;
   /** 만든 장면 파일(없으면 아직 만들기 전). */
@@ -13,6 +20,7 @@ export interface PreviewScene {
 
 /**
  * 작업실 가운데의 휴대폰 미리보기.
+ *   - 쇼츠 화면: 완성 영상 위에 유튜브 쇼츠의 버튼·채널·제목을 겹쳐, 올라갔을 때 모습과 자막이 가려지지 않는지 본다.
  *   - 완성 영상: 합성한 영상을 그대로 재생한다.
  *   - 장면 미리보기: 내레이션을 틀면 합성과 같은 규칙(planTimeline: 글자 수 비율)으로 장면이 넘어간다.
  *     자막은 장면 내레이션을 대략 보여 준다(실제 줄바꿈·강조는 합성 때 정해진다).
@@ -22,13 +30,21 @@ export function PhonePreview({
   finalCaption,
   scenes,
   narrationUrl,
+  shorts = null,
 }: {
   finalUrl: string | null;
   finalCaption: string | null;
   scenes: PreviewScene[];
   narrationUrl: string | null;
+  /** 주면(검수 단계) 완성 영상을 쇼츠 화면으로 먼저 보여 준다. */
+  shorts?: ShortsInfo | null;
 }) {
-  const [mode, setMode] = useState<"final" | "scenes">(finalUrl ? "final" : "scenes");
+  const modes = [
+    ...(finalUrl && shorts ? [{ id: "shorts" as const, label: "쇼츠 화면" }] : []),
+    ...(finalUrl ? [{ id: "final" as const, label: "완성 영상" }] : []),
+    ...(scenes.length ? [{ id: "scenes" as const, label: "장면" }] : []),
+  ];
+  const [mode, setMode] = useState<"shorts" | "final" | "scenes">(modes[0]?.id ?? "scenes");
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [spoken, setSpoken] = useState<number | null>(null);
@@ -67,20 +83,27 @@ export function PhonePreview({
 
   return (
     <div className="preview">
-      {finalUrl && scenes.length ? (
+      {modes.length > 1 ? (
         <div className="segmented" role="tablist" aria-label="미리보기">
-          <button type="button" role="tab" aria-selected={mode === "final"} onClick={() => setMode("final")}>
-            완성 영상
-          </button>
-          <button type="button" role="tab" aria-selected={mode === "scenes"} onClick={() => setMode("scenes")}>
-            장면 미리보기
-          </button>
+          {modes.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={mode === item.id}
+              onClick={() => setMode(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
       ) : null}
 
       <div className="device">
         <div className="device-screen">
-          {mode === "final" && finalUrl ? (
+          {mode === "shorts" && finalUrl && shorts ? (
+            <ShortsScreen url={finalUrl} info={shorts} />
+          ) : mode === "final" && finalUrl ? (
             <video key={finalUrl} className="device-media" controls playsInline preload="metadata" src={finalUrl} />
           ) : current ? (
             <>
@@ -122,7 +145,9 @@ export function PhonePreview({
         </div>
       </div>
 
-      {mode === "final" && finalUrl ? (
+      {mode === "shorts" ? (
+        <p className="preview-caption">🔊 눌러서 소리와 함께 재생 · 자막이 버튼·제목에 가리지 않는지 보세요</p>
+      ) : mode === "final" && finalUrl ? (
         <p className="preview-caption">{finalCaption}</p>
       ) : scenes.length ? (
         <div className="preview-controls">
@@ -157,5 +182,79 @@ export function PhonePreview({
         />
       ) : null}
     </div>
+  );
+}
+
+/** 유튜브 쇼츠 화면 흉내: 화면을 누르면 소리와 함께 재생·멈춤, 아래 빨간 진행 막대. 댓글·제목은 옆의 설명·댓글 창으로 이어진다. */
+function ShortsScreen({ url, info }: { url: string; info: ShortsInfo }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [paused, setPaused] = useState(true);
+  const [progress, setProgress] = useState(0);
+  const toggle = () => {
+    const element = video.current;
+    if (!element) return;
+    if (element.paused) void element.play();
+    else element.pause();
+  };
+  return (
+    <>
+      <video
+        ref={video}
+        className="device-media"
+        src={url}
+        playsInline
+        preload="metadata"
+        loop
+        onClick={toggle}
+        onPlay={() => setPaused(false)}
+        onPause={() => setPaused(true)}
+        onTimeUpdate={(event) => {
+          const element = event.currentTarget;
+          setProgress(element.duration ? element.currentTime / element.duration : 0);
+        }}
+      />
+      {paused ? (
+        <button type="button" className="shorts-play" onClick={toggle} aria-label="소리와 함께 재생">
+          ▶
+        </button>
+      ) : null}
+      <div className="shorts-top" aria-hidden>
+        <span>Shorts</span>
+        <span>⌕ ⋮</span>
+      </div>
+      <div className="shorts-rail">
+        <span>
+          <i aria-hidden>👍</i>좋아요
+        </span>
+        <span>
+          <i aria-hidden>👎</i>싫어요
+        </span>
+        <a href="#yt-comments">
+          <i aria-hidden>💬</i>댓글
+        </a>
+        <span>
+          <i aria-hidden>↗</i>공유
+        </span>
+        <span>
+          <i aria-hidden>⟳</i>리믹스
+        </span>
+      </div>
+      <div className="shorts-bottom">
+        <div className="shorts-channel">
+          <span className="shorts-avatar" aria-hidden>
+            {info.emoji ?? info.channel.slice(0, 1)}
+          </span>
+          <b>@{info.channel}</b>
+          <span className="shorts-subscribe">구독</span>
+        </div>
+        <a href="#yt-description" className="shorts-title">
+          {info.title}
+        </a>
+        <div className="shorts-sound">♪ 원본 사운드 · {info.channel}</div>
+      </div>
+      <div className="shorts-progress" aria-hidden>
+        <i style={{ width: `${progress * 100}%` }} />
+      </div>
+    </>
   );
 }
