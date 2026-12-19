@@ -72,13 +72,94 @@ export interface Cue {
   lines: string[];
 }
 
-/** 장면마다 두 줄씩 묶어 자막 하나로. 시간은 그 장면의 말하는 시간을 글자 수 비율로 나눈다. */
+// ── 자막 나누기: 한국어 끝맺음에 맞춰 ──
+// 자막 하나는 두 줄까지. 문장이 끝나면 자막도 끝나고(두 문장을 한 자막에 섞지 않는다), 긴 문장은 쉼표 → 연결어미(~고·~지만·~는데·~면…)
+// → 띄어쓰기 순으로 끊는다. 두 줄은 길이를 고르게, 한두 단어만 따로 떨어지는 자막·줄은 피한다.
+
+const width = (text: string) => [...text].length;
+
+/** 이 단어 뒤에서 끊기 좋은 정도: 쉼표 2, 연결어미 1, 그 밖 0. */
+const CONNECTIVE = /(?:고|며|면|서|니|지만|는데|은데|던데|니까|도록|려고|다가|거나|면서|듯이|자마자|라서|이라|인데)$/;
+function breakScore(word: string): number {
+  if (/[,，、]$/.test(word)) return 2;
+  return CONNECTIVE.test(word) ? 1 : 0;
+}
+
+/** 단어들을 한 줄 또는 고르게 두 줄로(줄마다 lineMax 이하). 두 줄로도 안 되면 null. */
+function wrapTwo(words: string[], lineMax: number): string[] | null {
+  const text = words.join(" ");
+  if (width(text) <= lineMax) return [text];
+  let best: { lines: string[]; cost: number } | null = null;
+  for (let i = 1; i < words.length; i++) {
+    const first = words.slice(0, i).join(" ");
+    const second = words.slice(i).join(" ");
+    if (width(first) > lineMax || width(second) > lineMax) continue;
+    // 길이 차이가 적을수록, 쉼표·연결어미 뒤일수록 좋다(연결어미는 글자 4개, 쉼표는 8개 차이만큼 낫다).
+    const cost = Math.abs(width(first) - width(second)) - breakScore(words[i - 1]) * 4;
+    if (!best || cost < best.cost) best = { lines: [first, second], cost };
+  }
+  return best?.lines ?? null;
+}
+
+/**
+ * 한 문장을 자막(두 줄 이하) 여러 개로. 가능한 나눔을 모두 비교해(문장은 짧아 단어 수가 적다) 비용이 가장 작은 것을 고른다.
+ * 자막 하나마다 30(자막 수를 줄인다), 짧은 자막(10자 미만, 문장 전체가 아니면) 25, 자막 길이가 평균에서 벗어난 만큼(제곱/40),
+ * 문장 중간에서 끊을 때 절 경계(쉼표·연결어미) 뒤면 −8×점수, 아니면(구 한가운데) +20.
+ */
+const boundaryCost = (score: number) => (score ? -8 * score : 20);
+
+function sentenceCaptions(words: string[], lineMax: number): string[][] {
+  const n = words.length;
+  const span = (i: number, j: number) => wrapTwo(words.slice(i, j), lineMax);
+  // 필요한 최소 자막 수로 평균 길이를 잡는다.
+  const fewest: number[] = [0, ...Array<number>(n).fill(Infinity)];
+  for (let j = 1; j <= n; j++) {
+    for (let i = j - 1; i >= 0 && span(i, j); i--) fewest[j] = Math.min(fewest[j], fewest[i] + 1);
+  }
+  // 한 단어가 두 줄보다 길면(드묾) 예전 방식대로 글자 수로 자른다.
+  if (!Number.isFinite(fewest[n])) return [splitLines(words.join(" "), lineMax)];
+  const average = width(words.join(" ")) / fewest[n];
+  const best: { cost: number; from: number; lines: string[] }[] = [{ cost: 0, from: -1, lines: [] }];
+  for (let j = 1; j <= n; j++) {
+    best[j] = { cost: Infinity, from: -1, lines: [] };
+    for (let i = j - 1; i >= 0; i--) {
+      const lines = span(i, j);
+      if (!lines) break; // 더 앞에서 시작하면 더 길어지므로 두 줄을 넘는다
+      const size = width(lines.join(" "));
+      const cost =
+        best[i].cost +
+        30 +
+        (size < 10 && !(i === 0 && j === n) ? 25 : 0) +
+        (size - average) ** 2 / 40 +
+        (j < n ? boundaryCost(breakScore(words[j - 1])) : 0);
+      if (cost < best[j].cost) best[j] = { cost, from: i, lines };
+    }
+  }
+  const groups: string[][] = [];
+  for (let j = n; j > 0; j = best[j].from) groups.unshift(best[j].lines);
+  return groups;
+}
+
+/** 내레이션 → 자막 묶음(각 1~2줄). 문장마다 따로 나눈다. */
+export function captionGroups(text: string, lineMax = LINE_MAX): string[][] {
+  return text
+    .split(/(?<=[.?!。？！])\s+/)
+    .map((sentence) => sentence.trim().split(/\s+/).filter(Boolean))
+    .filter((words) => words.length)
+    .flatMap((words) => sentenceCaptions(words, lineMax));
+}
+
+/** 한 줄 가사·짧은 글을 한 줄 또는 고르게 두 줄로(두 줄로 안 되면 글자 수로). */
+export function captionLines(text: string, lineMax = LINE_MAX): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  return wrapTwo(words, lineMax) ?? splitLines(text, lineMax);
+}
+
+/** 장면마다 자막을 문장·절 단위로 나눈다. 시간은 그 장면의 말하는 시간을 글자 수 비율로 나눈다. */
 export function buildCues(timeline: Timeline, lineMax = LINE_MAX): Cue[] {
   const cues: Cue[] = [];
   for (const scene of timeline.scenes) {
-    const lines = splitLines(scene.narration, lineMax);
-    const groups: string[][] = [];
-    for (let i = 0; i < lines.length; i += 2) groups.push(lines.slice(i, i + 2));
+    const groups = captionGroups(scene.narration, lineMax);
     const weights = groups.map((group) => Math.max(countChars(group.join("")), 1));
     const sum = weights.reduce((a, b) => a + b, 0);
     let start = scene.start;

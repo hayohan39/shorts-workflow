@@ -4,8 +4,8 @@ import {
   escapeText,
   FONT_NAME,
   LINE_MAX,
+  captionLines,
   lineMaxFor,
-  splitLines,
   SUBTITLE_FONT,
 } from "@/pipeline/compose/ass";
 import type { Timeline } from "@/pipeline/compose/timeline";
@@ -74,7 +74,7 @@ export function lyricCues(
 
 /** 한 줄을 노래방식(\kf)으로: 부르는 시간을 글자(공백 제외)마다 고르게 나눈다. 긴 줄은 두 줄로 나눠 보인다. */
 export function karaokeText(text: string, seconds: number, lineMax = LINE_MAX): string {
-  const rows = splitLines(text, lineMax);
+  const rows = captionLines(text, lineMax);
   const letters = rows.reduce((sum, row) => sum + [...row].filter((ch) => ch.trim()).length, 0);
   const total = Math.max(1, Math.round(seconds * 100));
   let given = 0;
