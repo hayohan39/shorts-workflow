@@ -4,7 +4,7 @@ import { useActionState, useState, type CSSProperties } from "react";
 import { LengthSelect } from "@/components/length-select";
 import type { Channel } from "@/pipeline/channels";
 import { lineMaxFor, splitLines, SUBTITLE_FONT } from "@/pipeline/compose/ass";
-import { NARRATION_SPEED } from "@/pipeline/script/schema";
+import { NARRATION_SPEED, TARGET_SECONDS, type LengthRange } from "@/pipeline/script/schema";
 import { ROUTE_ICONS, ROUTE_LABELS } from "@/pipeline/workflow";
 import { updateChannelAction, type ChannelSettingsState } from "../../actions";
 
@@ -21,6 +21,7 @@ export function ChannelSettingsForm({
   const [font, setFont] = useState(channel.subtitleFont);
   const [speed, setSpeed] = useState(channel.narrationSpeed);
   const music = channel.route === "music";
+  const [range, setRange] = useState(channel.lengthRange);
   return (
     <form action={formAction} className="stack">
       <input type="hidden" name="slug" value={channel.slug} />
@@ -42,15 +43,55 @@ export function ChannelSettingsForm({
         <span className="muted"> · 채널 특성이라 바꾸지 않습니다. 새 쇼츠에서 한 편만 다른 방식으로 만들 수는 있습니다.</span>
       </p>
       {channel.route === "music" ? (
-        // 하박은 음원 전체 길이가 쇼츠 길이라 기본 길이를 쓰지 않는다(저장 값은 그대로 둔다).
-        <input type="hidden" name="defaultSeconds" value={channel.defaultSeconds ?? ""} />
+        // 하박은 음원 전체 길이가 쇼츠 길이라 길이 설정을 쓰지 않는다(저장 값은 그대로 둔다).
+        <>
+          <input type="hidden" name="defaultSeconds" value={channel.defaultSeconds ?? ""} />
+          <input type="hidden" name="lengthMin" value={channel.lengthRange.min} />
+          <input type="hidden" name="lengthTarget" value={channel.lengthRange.target} />
+          <input type="hidden" name="lengthMax" value={channel.lengthRange.max} />
+        </>
       ) : (
-        <LengthSelect
-          name="defaultSeconds"
-          label="기본 영상 길이"
-          defaultValue={channel.defaultSeconds}
-          hint="새 쇼츠의 기본 길이입니다. 자동이면 주제·컨셉에 맞게 Claude 가 길이와 장면 수를 정합니다(보통 30초 안팎, 50초까지). 쇼츠마다 바꿀 수 있습니다."
-        />
+        <>
+          <fieldset className="field length-range">
+            <legend>영상 길이 범위</legend>
+            <div className="length-range-row">
+              {(
+                [
+                  ["lengthMin", "최소", "min"],
+                  ["lengthTarget", "적정", "target"],
+                  ["lengthMax", "최대", "max"],
+                ] as const
+              ).map(([name, label, key]) => (
+                <label key={name} className="field">
+                  <span className="small">{label}</span>
+                  <select
+                    name={name}
+                    value={range[key]}
+                    onChange={(event) => setRange((before) => fitRange({ ...before, [key]: Number(event.target.value) }, key))}
+                  >
+                    {TARGET_SECONDS.map((seconds) => (
+                      <option key={seconds} value={seconds}>
+                        {seconds}초
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <small className="muted">
+              길이 &ldquo;자동&rdquo;이면 적정 길이 안팎(±5초)으로 대본을 쓰고 최대 길이를 넘기지 않습니다. 쇼츠마다 고르는 길이도
+              최소~최대 안에서 고릅니다.
+            </small>
+          </fieldset>
+          <LengthSelect
+            key={`${range.min}-${range.target}-${range.max}`}
+            name="defaultSeconds"
+            label="기본 영상 길이"
+            defaultValue={channel.defaultSeconds}
+            range={range}
+            hint="새 쇼츠의 기본 길이입니다. 자동이면 적정 길이에 맞춰 Claude 가 길이와 장면 수를 정합니다. 쇼츠마다 바꿀 수 있습니다."
+          />
+        </>
       )}
       <label className="field">
         <span>유튜브 채널 ID</span>
@@ -145,4 +186,12 @@ function SubtitlePreview({ font, lineMax }: { font: number; lineMax: number }) {
       <span>{splitLines(SAMPLE, lineMax).slice(0, 2).join("\n")}</span>
     </div>
   );
+}
+
+/** 하나를 바꾸면 최소 ≤ 적정 ≤ 최대가 되게 나머지를 맞춘다(바꾼 값은 그대로). */
+function fitRange(range: LengthRange, changed: keyof LengthRange): LengthRange {
+  const { min, target, max } = range;
+  if (changed === "min") return { min, target: Math.max(target, min), max: Math.max(max, min) };
+  if (changed === "max") return { min: Math.min(min, max), target: Math.min(target, max), max };
+  return { min: Math.min(min, target), target, max: Math.max(max, target) };
 }

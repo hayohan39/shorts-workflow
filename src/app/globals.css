@@ -997,6 +997,24 @@ div.empty p {
   background: var(--accent-soft);
 }
 
+/* 채널 설정: 영상 길이 범위(최소·적정·최대 한 줄) */
+.length-range {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.length-range legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+
+.length-range-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
 /* 채널 설정: 배속·자막 크기 슬라이더와 세로 영상 미리보기 */
 .range-value {
   margin-left: 0.35rem;

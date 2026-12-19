@@ -86,6 +86,7 @@ export default async function NewEpisodePage({ searchParams }: PageProps<"/episo
                 <NewEpisodeForm
                   channel={channel.slug}
                   defaultSeconds={channel.defaultSeconds}
+                  lengthRange={channel.lengthRange}
                   topicMax={TOPIC_MAX}
                   outlineMax={OUTLINE_MAX}
                   startsRun={availability.ok}
@@ -100,6 +101,7 @@ export default async function NewEpisodePage({ searchParams }: PageProps<"/episo
                 <ClipsEpisodeForm
                   channel={channel.slug}
                   defaultSeconds={channel.defaultSeconds}
+                  lengthRange={channel.lengthRange}
                   maxLength={CLIP_TOPIC_MAX}
                   startsRun={availability.ok}
                 />

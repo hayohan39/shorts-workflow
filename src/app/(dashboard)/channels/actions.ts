@@ -26,6 +26,11 @@ export async function updateChannelAction(_prev: ChannelSettingsState, formData:
       name: String(formData.get("name") ?? ""),
       emoji: String(formData.get("emoji") ?? ""),
       defaultSeconds: parseTargetSeconds(formData.get("defaultSeconds")),
+      lengthRange: {
+        min: Number(formData.get("lengthMin")),
+        target: Number(formData.get("lengthTarget")),
+        max: Number(formData.get("lengthMax")),
+      },
       youtubeChannelId: String(formData.get("youtubeChannelId") ?? ""),
       descriptionFooter: String(formData.get("descriptionFooter") ?? ""),
       videoNotice: String(formData.get("videoNotice") ?? ""),

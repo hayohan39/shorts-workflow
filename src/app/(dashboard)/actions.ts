@@ -337,7 +337,7 @@ export async function editScriptAction(_prev: SimpleState, formData: FormData): 
         description: String(formData.get("description") ?? ""),
         tags: String(formData.get("tags") ?? ""),
       },
-      lengthRules(episode.targetSeconds, { speed: channel?.narrationSpeed }),
+      lengthRules(episode.targetSeconds, { speed: channel?.narrationSpeed, range: channel?.lengthRange }),
       channel?.descriptionFooter,
     );
   } catch (error) {

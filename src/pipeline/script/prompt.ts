@@ -1,6 +1,6 @@
 import {
-  AUTO_GUIDE_SECONDS,
-  MAX_TARGET_SECONDS,
+  DEFAULT_LENGTH_RANGE,
+  guideSeconds,
   narrationFor,
   RULES,
   videoScenesFor,
@@ -129,14 +129,16 @@ export function lengthLine(rules: LengthRules): string {
       `내레이션 전체 공백 제외 ${rules.narrationMin}~${rules.narrationMax}자`
     );
   }
-  const [low, high] = AUTO_GUIDE_SECONDS.map((seconds) => narrationFor(seconds, rules.speed));
+  const range = rules.range ?? DEFAULT_LENGTH_RANGE;
+  const guide = guideSeconds(range);
+  const [low, high] = guide.map((seconds) => narrationFor(seconds, rules.speed));
   const scenes =
     rules.minScenes === rules.maxScenes
       ? `장면 ${rules.minScenes}개(고른 클립 수, ${sceneMix(rules.minScenes)})`
       : `장면 ${rules.minScenes}~${rules.maxScenes}개 중 내용에 맞게(약 8초에 하나). ${rules.imageOnly ? "첫 장면 포함 모두 정지 이미지(kind image)" : "첫 장면은 영상, AI 영상은 장면 수의 절반(올림)·최대 3개, 나머지는 AI 이미지"}`;
   return (
-    `길이 자동 — 주제·컨셉에 맞게 정한다. 핵심만, 보통 30초 안팎(${AUTO_GUIDE_SECONDS[0]}~${AUTO_GUIDE_SECONDS[1]}초, ` +
-    `내레이션 공백 제외 약 ${low}~${high}자). ${MAX_TARGET_SECONDS}초를 넘으면 안 된다(내레이션 최대 ${rules.narrationMax}자). ${scenes}`
+    `길이 자동 — 주제·컨셉에 맞게 정한다. 핵심만, 보통 ${range.target}초 안팎(${guide[0]}~${guide[1]}초, ` +
+    `내레이션 공백 제외 약 ${low}~${high}자). ${range.max}초를 넘으면 안 된다(내레이션 최대 ${rules.narrationMax}자). ${scenes}`
   );
 }
 

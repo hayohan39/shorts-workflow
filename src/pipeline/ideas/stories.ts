@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { getChannel } from "@/pipeline/channels";
 import { savePicks } from "@/pipeline/clips/picks";
 import { createStoryCollection, markPoolUsed } from "@/pipeline/clips/pool";
 import { getClips, type StoredClip } from "@/pipeline/clips/store";
@@ -8,7 +9,7 @@ import { SOURCE_LABELS } from "@/pipeline/clips/types";
 import { IdeaGenerationError, type GeneratedIdeas } from "@/pipeline/ideas/generate";
 import { roundCost } from "@/pipeline/script/pricing";
 import { modelProfile } from "@/pipeline/script/model";
-import { fitTargetSeconds, lengthRules, TARGET_SECONDS } from "@/pipeline/script/schema";
+import { DEFAULT_LENGTH_RANGE, fitTargetSeconds, lengthRules, targetOptions, type LengthRange } from "@/pipeline/script/schema";
 import type { SendMessage } from "@/pipeline/script/generate";
 
 // 편집형 채널(새새 열매)의 스토리 후보: 소재 풀에서 장면 순서대로 소재를 골라 이야기를 입힌 기획안 N개.
@@ -37,6 +38,8 @@ export interface StoryRequest {
   channelPrompt: string;
   /** null = 자동(주제에 맞게) */
   defaultSeconds: number | null;
+  /** 채널 길이 범위 */
+  lengthRange?: LengthRange;
   recentTopics: string[];
   items: StoredClip[];
   count?: number;
@@ -52,12 +55,13 @@ const mediaLabel = (clip: StoredClip) => (clip.media === "image" ? "사진" : `�
 
 export function buildStoriesPrompt(request: StoryRequest): string {
   const count = request.count ?? STORY_COUNT;
+  const range = request.lengthRange ?? DEFAULT_LENGTH_RANGE;
   return [
     "채널:",
     request.channelPrompt,
     "",
-    `만들 후보: ${count}개 · 기본 길이 ${request.defaultSeconds === null ? "주제에 맞게(핵심만, 보통 30초 안팎)" : `${request.defaultSeconds}초`}`,
-    `길이별 장면 수: ${TARGET_SECONDS.map((seconds) => `${seconds}초 ${lengthRules(seconds).minScenes}개`).join(", ")}`,
+    `만들 후보: ${count}개 · 기본 길이 ${request.defaultSeconds === null ? `주제에 맞게(핵심만, 보통 ${range.target}초 안팎)` : `${request.defaultSeconds}초`}`,
+    `길이별 장면 수: ${targetOptions(range).map((seconds) => `${seconds}초 ${lengthRules(seconds).minScenes}개`).join(", ")}`,
     "",
     "소재 목록(ID · 종류 · 제목 · 출처 · 검색어):",
     ...request.items.map(
@@ -70,7 +74,7 @@ export function buildStoriesPrompt(request: StoryRequest): string {
   ].join("\n");
 }
 
-function submitTool(ids: number[]): Anthropic.Beta.Messages.BetaTool {
+function submitTool(ids: number[], seconds: number[]): Anthropic.Beta.Messages.BetaTool {
   return {
     name: TOOL_NAME,
     description: "소재를 골라 만든 스토리 후보를 제출한다. 반드시 이 도구로 제출해야 작업이 끝난다.",
@@ -86,7 +90,7 @@ function submitTool(ids: number[]): Anthropic.Beta.Messages.BetaTool {
               title: { type: "string" },
               hook: { type: "string" },
               outline: { type: "array", items: { type: "string" } },
-              target_seconds: { type: "integer", enum: [...TARGET_SECONDS] },
+              target_seconds: { type: "integer", enum: seconds },
               item_ids: { type: "array", items: { type: "integer", enum: ids } },
               reason: { type: "string" },
             },
@@ -131,7 +135,7 @@ export async function generateStories(
 ): Promise<GeneratedIdeas> {
   const count = request.count ?? STORY_COUNT;
   const ids = request.items.map((clip) => clip.id);
-  const minimum = count * lengthRules(TARGET_SECONDS[0]).minScenes;
+  const minimum = count * lengthRules((request.lengthRange ?? DEFAULT_LENGTH_RANGE).min).minScenes;
   if (ids.length < minimum) {
     throw new IdeaGenerationError(
       `쓸 수 있는 소재가 ${ids.length}개라 후보 ${count}개를 만들 수 없습니다(${minimum}개 이상 필요). 소재 풀을 먼저 채우세요.`,
@@ -145,7 +149,7 @@ export async function generateStories(
     // 생각(thinking) 토큰도 이 한도에 들어간다(Haiku 5.5 는 기본으로 생각을 켠다). 넉넉히 둔다 — 한도는 상한일 뿐, 쓴 만큼만 낸다.
     max_tokens: 32_000,
     system: STORIES_SYSTEM_PROMPT,
-    tools: [{ type: profile.webSearch, name: "web_search" as const, max_uses: MAX_SEARCHES }, submitTool(ids)],
+    tools: [{ type: profile.webSearch, name: "web_search" as const, max_uses: MAX_SEARCHES }, submitTool(ids, targetOptions(request.lengthRange ?? DEFAULT_LENGTH_RANGE))],
   };
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: buildStoriesPrompt(request) }];
   let costUsd: number | null = 0;
@@ -236,8 +240,8 @@ export async function createStoryEpisode(
     outline: `컨셉: ${idea.hook}\n\n${edit.outline.trim()}`,
     route: "clips",
     channel: idea.channel,
-    // 예전 범위(55초)로 만든 후보도 지금 고를 수 있는 길이로 맞춘다.
-    targetSeconds: fitTargetSeconds(idea.targetSeconds),
+    // 채널 길이 범위를 바꾸기 전에 만든 후보도 지금 범위 안의 길이로 맞춘다.
+    targetSeconds: fitTargetSeconds(idea.targetSeconds, (await getChannel(idea.channel))?.lengthRange),
     scriptDirection: edit.scriptDirection,
   });
   const picked = await createStoryCollection(episode.id, edit.title, clips);

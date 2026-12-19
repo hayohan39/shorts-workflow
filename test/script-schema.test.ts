@@ -3,10 +3,13 @@ import { checkGuardrails, findForbidden } from "@/pipeline/script/guardrails";
 import {
   countChars,
   fitTargetSeconds,
+  guideSeconds,
+  isLengthRange,
   lengthRules,
   NARRATION_HARD_MAX,
   parseTargetSeconds,
   TARGET_SECONDS,
+  targetOptions,
   toDraft,
   validateScript,
   videoScenesFor,
@@ -36,6 +39,7 @@ describe("영상 길이별 분량", () => {
       "40:3+2:181-213",
       "45:3+2:204-240",
       "50:3+3:227-267",
+      "55:3+3:250-294",
     ]);
     // 가장 긴 분량(50초)이 상한 글자 수다
     expect(lengthRules(50).narrationMax).toBe(NARRATION_HARD_MAX);
@@ -55,8 +59,10 @@ describe("영상 길이 자동", () => {
     expect([4, 5, 6, 7].map(videoScenesFor)).toEqual([2, 3, 3, 3]);
     expect(parseTargetSeconds("")).toBeNull();
     // 예전 범위로 저장된 기획안 길이(55초)는 가장 가까운 고를 수 있는 길이로
-    expect([55, 60, 50, 30, 10, 33].map(fitTargetSeconds)).toEqual([50, 50, 50, 30, 20, 35]);
+    expect([55, 60, 50, 30, 10, 33].map((seconds) => fitTargetSeconds(seconds))).toEqual([50, 50, 50, 30, 20, 35]);
     expect(fitTargetSeconds(null)).toBeNull();
+    // 채널 범위가 있으면 그 범위로
+    expect([55, 20].map((seconds) => fitTargetSeconds(seconds, { min: 25, target: 35, max: 55 }))).toEqual([55, 25]);
     expect(parseTargetSeconds("35")).toBe(35);
   });
 
@@ -75,6 +81,27 @@ describe("영상 길이 자동", () => {
     expect([3, 4, 6, 7].map((n) => pickCountOk({ targetSeconds: null }, n))).toEqual([false, true, true, false]);
     expect(pickRangeLabel({ targetSeconds: null })).toBe("4~6개");
     expect([4, 5].map((n) => pickCountOk({ targetSeconds: 35 }, n))).toEqual([true, false]);
+  });
+
+  it("채널 길이 범위: 고를 수 있는 길이·자동 가이드·장면 수·상한이 범위에서 나온다", () => {
+    const range = { min: 25, target: 40, max: 55 };
+    expect(isLengthRange(range)).toBe(true);
+    expect([{ min: 30, target: 25, max: 50 }, { min: 20, target: 30, max: 60 }, { min: 20, target: 33, max: 50 }].map(isLengthRange)).toEqual([false, false, false]);
+    expect(targetOptions(range)).toEqual([25, 30, 35, 40, 45, 50, 55]);
+    expect(targetOptions()).toEqual([20, 25, 30, 35, 40, 45, 50]);
+    expect(guideSeconds(range)).toEqual([35, 45]);
+    expect(guideSeconds({ min: 20, target: 20, max: 30 })).toEqual([20, 25]);
+    const auto = lengthRules(null, { range });
+    expect(auto).toMatchObject({ minScenes: 4, maxScenes: 6, narrationMax: Math.floor(54.6 * 5.4), range });
+    expect(lengthRules(null, { range: { min: 20, target: 30, max: 50 } })).not.toHaveProperty("range");
+    const line = lengthLine(auto);
+    expect(line).toContain("보통 40초 안팎(35~45초");
+    expect(line).toContain(`55초를 넘으면 안 된다(내레이션 최대 ${Math.floor(54.6 * 5.4)}자)`);
+    // 상한도 채널 최대 길이: 기본(50초) 상한을 넘는 글자 수도 55초 채널이면 통과
+    const over = validSubmission();
+    over.scenes[3].narration = "가".repeat(NARRATION_HARD_MAX - 100);
+    expect(validateScript(toDraft(over), lengthRules(null, { scenes: 4, range })).errors.map((e) => e.field)).not.toContain("narration");
+    expect(validateScript(toDraft(over), lengthRules(null, { scenes: 4 })).errors.map((e) => e.field)).toContain("narration");
   });
 
   it("프롬프트 분량 줄: 자동은 '핵심만, 보통 30초 안팎' 가이드와 50초 상한만, 고정은 정확한 수", () => {
