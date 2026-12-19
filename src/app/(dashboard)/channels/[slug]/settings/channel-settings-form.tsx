@@ -46,7 +46,7 @@ export function ChannelSettingsForm({
           name="defaultSeconds"
           label="기본 영상 길이"
           defaultValue={channel.defaultSeconds}
-          hint="새 쇼츠의 기본 길이입니다. 자동이면 주제·컨셉에 맞게 Claude 가 길이와 장면 수를 정합니다(1분 미만). 쇼츠마다 바꿀 수 있습니다."
+          hint="새 쇼츠의 기본 길이입니다. 자동이면 주제·컨셉에 맞게 Claude 가 길이와 장면 수를 정합니다(보통 30초 안팎, 50초까지). 쇼츠마다 바꿀 수 있습니다."
         />
       )}
       <label className="field">

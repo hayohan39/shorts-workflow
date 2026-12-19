@@ -56,7 +56,7 @@ export function buildStoriesPrompt(request: StoryRequest): string {
     "채널:",
     request.channelPrompt,
     "",
-    `만들 후보: ${count}개 · 기본 길이 ${request.defaultSeconds === null ? "주제에 맞게(핵심만, 보통 30~45초)" : `${request.defaultSeconds}초`}`,
+    `만들 후보: ${count}개 · 기본 길이 ${request.defaultSeconds === null ? "주제에 맞게(핵심만, 보통 30초 안팎)" : `${request.defaultSeconds}초`}`,
     `길이별 장면 수: ${TARGET_SECONDS.map((seconds) => `${seconds}초 ${lengthRules(seconds).minScenes}개`).join(", ")}`,
     "",
     "소재 목록(ID · 종류 · 제목 · 출처 · 검색어):",

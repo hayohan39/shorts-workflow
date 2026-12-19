@@ -1,4 +1,4 @@
-import { MAX_VIDEO_SECONDS } from "@/pipeline/script/schema";
+import { MAX_TARGET_SECONDS } from "@/pipeline/script/schema";
 import { LIMITS, type UploadText } from "@/pipeline/youtube/metadata";
 
 // 최종 검수의 "올리기 전 확인" 목록. 업로드에 쓰는 값(buildUploadText)과 합성 결과를 보고 자동으로 정한다(DB 를 모르는 순수 규칙).
@@ -16,7 +16,7 @@ const number = (n: number) => n.toLocaleString("ko-KR");
 export function reviewChecks(input: {
   /** 완성 영상 길이(초) */
   seconds: number;
-  /** 길이 한도(초). 생성형·편집형은 1분, 하박은 음원 전체(3분까지). */
+  /** 길이 한도(초). 생성형·편집형은 50초, 하박은 음원 전체(3분까지). */
   maxSeconds?: number;
   text: UploadText;
   /** 장면에 쓴 무료 클립 수 */
@@ -25,8 +25,8 @@ export function reviewChecks(input: {
   shareAlike: boolean;
   pinnedComment: string;
 }): ReviewCheck[] {
-  const { text, maxSeconds = MAX_VIDEO_SECONDS } = input;
-  const limit = `${Math.round(maxSeconds / 60)}분`;
+  const { text, maxSeconds = MAX_TARGET_SECONDS } = input;
+  const limit = maxSeconds % 60 === 0 ? `${maxSeconds / 60}분` : `${maxSeconds}초`;
   const descriptionBytes = bytes(text.description);
   const hashtags = (text.description.match(/#[^\s#]+/g) ?? []).length;
   // finishUploadText 는 다음 글자(최대 4바이트)가 안 들어갈 때 "…"를 붙여 자르므로, 잘렸으면 한도 4바이트 안쪽이다.

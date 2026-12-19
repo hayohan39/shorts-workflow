@@ -23,7 +23,7 @@ describe("영상 먼저 찾기(clips 길) 규칙", () => {
       ],
     });
     expect(prompt).toContain("미리 고른 무료 영상 클립");
-    expect(prompt).toContain("분량: 30초 영상 — 장면 4개(AI 영상 2개 + AI 이미지 2개), 내레이션 전체 공백 제외 111~130자");
+    expect(prompt).toContain("분량: 30초 영상 — 장면 4개(AI 영상 2개 + AI 이미지 2개), 내레이션 전체 공백 제외 135~159자");
     expect(prompt).toContain('- 장면 1: ocean waves (검색어 "winter sea", 원본 12초)');
     expect(prompt).toContain('- 장면 2: ice (검색어 "ice")');
     expect(

@@ -1,6 +1,6 @@
 import { AUTO_GUIDE_SECONDS, AUTO_MAX_SCENES, AUTO_MIN_SCENES, lengthRules, TARGET_SECONDS } from "@/pipeline/script/schema";
 
-/** 영상 길이(초) 고르기. "자동"(빈 값)이면 주제·컨셉에 맞게 Claude 가 정한다(1분 미만). 길이마다 장면 수가 정해진다. */
+/** 영상 길이(초) 고르기. "자동"(빈 값)이면 주제·컨셉에 맞게 Claude 가 정한다(보통 30초 안팎, 50초까지). 길이마다 장면 수가 정해진다. */
 export function LengthSelect({
   name = "targetSeconds",
   label = "영상 길이",

@@ -62,14 +62,18 @@ export const RULES = {
 /** 에피소드마다 대본 생성 때 같이 보내는 연출 방향의 최대 길이(episodes.script_direction). */
 export const DIRECTION_MAX = 500;
 
-export const TARGET_SECONDS = [20, 25, 30, 35, 40, 45, 50, 55] as const;
-/** 완성 영상은 이 길이를 넘으면 안 된다(쇼츠 1분 미만). 합성·업로드에서 막는다. */
+/** 고를 수 있는 영상 길이(초): 20~50초. 길이 자동은 보통 30초 안팎(AUTO_GUIDE_SECONDS), 길어도 50초. */
+export const TARGET_SECONDS = [20, 25, 30, 35, 40, 45, 50] as const;
+/** 대본을 쓸 때의 최대 길이(초). 자동 길이의 내레이션 상한과 검수 화면의 길이 확인이 이 값을 쓴다. */
+export const MAX_TARGET_SECONDS = 50;
+/** 완성 영상이 이 길이를 넘으면 합성·업로드에서 막는다(쇼츠 1분 미만 안전선. 실제 읽는 속도가 흔들려도 막히지 않게 목표보다 넉넉히). */
 export const MAX_VIDEO_SECONDS = 59.5;
 /**
- * 내레이션 읽는 속도(공백 제외 글자/초). 2026-11 실측: 160자 → 내레이션 약 36.8초(ElevenLabs v3, Sian).
+ * 내레이션 읽는 속도(공백 제외 글자/초, 1배속). 2026-12 실측: Google Chirp 3 HD 최근 13편 평균 약 5.5자/초
+ * (예전 값 4.4 는 ElevenLabs 기준이라 "30초" 대본이 약 24초로 나왔다). 넘치지 않게 조금 낮춰 잡는다.
  * 글자 수 기준을 길이로 바꾸는 데만 쓰고, 실제 길이는 합성 때 내레이션 파일을 재서 확인한다.
  */
-export const CHARS_PER_SECOND = 4.4;
+export const CHARS_PER_SECOND = 5.4;
 /** 마지막 장면 뒤에 두는 여유(초). 말이 끝나자마자 영상이 끊기지 않게(compose/timeline.ts). */
 export const TAIL_SECONDS = 0.4;
 
@@ -83,17 +87,17 @@ export function parseTargetSeconds(value: FormDataEntryValue | null): number | n
   return text === "" || text === "auto" ? null : Number(text);
 }
 
-/** 길이 자동일 때 장면 수 범위(장면 약 8.5초에 하나, 1분 미만이면 최대 7개). */
+/** 길이 자동일 때 장면 수 범위(장면 약 8.5초에 하나, 50초까지면 최대 6개). */
 export const AUTO_MIN_SCENES = 4;
-export const AUTO_MAX_SCENES = 7;
-/** 길이 자동일 때 프롬프트에 주는 가이드(강제하지 않음): 핵심만, 보통 30~45초. */
-export const AUTO_GUIDE_SECONDS = [30, 45] as const;
+export const AUTO_MAX_SCENES = 6;
+/** 길이 자동일 때 프롬프트에 주는 가이드(강제하지 않음): 핵심만, 보통 30초 안팎. */
+export const AUTO_GUIDE_SECONDS = [25, 35] as const;
 /** 길이 자동일 때 이보다 짧으면 경고만(약 15초). */
 const AUTO_NARRATION_MIN = 60;
 
 /**
  * 대본 분량: 장면 수 범위, 내레이션 글자 수.
- * seconds 가 null 이면 자동: 주제·컨셉에 맞게 Claude 가 길이와 장면 수(4~7)를 정하고, 지킬 것은 1분 미만 하나.
+ * seconds 가 null 이면 자동: 주제·컨셉에 맞게 Claude 가 길이와 장면 수(4~6)를 정하고, 지킬 것은 50초 이하 하나.
  */
 export interface LengthRules {
   /** 새 생성형 대본은 이미지 전용. 기존 혼합 대본과 편집형의 형식은 유지한다. */
@@ -114,7 +118,7 @@ const narrationFor = (seconds: number) => Math.floor((seconds - TAIL_SECONDS) * 
 
 /**
  * 고정 길이: 장면은 약 8.5초에 하나(최소 4개), 내레이션은 (길이 − 끝 여유) × 읽는 속도가 상한, 그 85% 가 하한.
- * 자동(null): 장면 4~7개, 내레이션은 1분 미만 상한만. options.scenes 를 주면(편집형: 고른 클립 수) 장면 수를 그 수로 고정한다.
+ * 자동(null): 장면 4~6개, 내레이션은 50초 상한만. options.scenes 를 주면(편집형: 고른 클립 수) 장면 수를 그 수로 고정한다.
  */
 export function lengthRules(seconds: number | null, options: { scenes?: number } = {}): LengthRules {
   if (seconds === null) {
@@ -141,8 +145,8 @@ export function sceneRangeLabel(rules: Pick<LengthRules, "minScenes" | "maxScene
   return rules.minScenes === rules.maxScenes ? `${rules.minScenes}개` : `${rules.minScenes}~${rules.maxScenes}개`;
 }
 
-/** 이 글자 수를 넘으면 완성 영상이 60초를 넘을 수 있다(저장을 막는다). */
-export const NARRATION_HARD_MAX = Math.floor((MAX_VIDEO_SECONDS - TAIL_SECONDS) * CHARS_PER_SECOND);
+/** 이 글자 수를 넘으면 완성 영상이 50초를 넘을 수 있다(저장을 막는다). */
+export const NARRATION_HARD_MAX = Math.floor((MAX_TARGET_SECONDS - TAIL_SECONDS) * CHARS_PER_SECOND);
 
 /** submit_script 도구의 입력 스키마 (strict: 모든 객체에 additionalProperties: false). */
 export const submissionSchema = (imageOnly: boolean) => ({
@@ -303,7 +307,7 @@ export function validateScript(draft: ScriptDraft, rules: LengthRules, preserved
   if (length > NARRATION_HARD_MAX) {
     errors.push({
       field: "narration",
-      message: `내레이션이 공백 제외 ${length}자라 영상이 1분을 넘습니다(${NARRATION_HARD_MAX}자 이하, 이 편 기준 ${rules.narrationMax}자 이하).`,
+      message: `내레이션이 공백 제외 ${length}자라 영상이 ${MAX_TARGET_SECONDS}초를 넘습니다(${NARRATION_HARD_MAX}자 이하, 이 편 기준 ${rules.narrationMax}자 이하).`,
     });
   } else if (length < rules.narrationMin || length > rules.narrationMax) {
     warnings.push({ field: "narration", message: `내레이션 ${length}자 (${narrationRangeLabel(rules)}, 공백 제외)` });
@@ -323,9 +327,9 @@ export function validateScript(draft: ScriptDraft, rules: LengthRules, preserved
   return { errors, warnings };
 }
 
-/** 내레이션 글자 수 기준 설명: "35초 기준 128~151자" 또는 "자동: 1분 미만 260자 이하". */
+/** 내레이션 글자 수 기준 설명: "30초 기준 135~159자" 또는 "자동: 50초 이하 267자 이하". */
 export function narrationRangeLabel(rules: LengthRules): string {
   return rules.seconds === null
-    ? `자동: 1분 미만 ${rules.narrationMax}자 이하`
+    ? `자동: ${MAX_TARGET_SECONDS}초 이하 ${rules.narrationMax}자 이하`
     : `${rules.seconds}초 기준 ${rules.narrationMin}~${rules.narrationMax}자`;
 }
