@@ -65,7 +65,10 @@ export function ChannelSettingsForm({
           자동 업로드는 토큰의 채널이 이 ID 와 같을 때만 올립니다. 비워 두면 자동 업로드를 하지 않습니다.
         </small>
       </label>
-      {music ? null : (
+      {music ? (
+        // 하박은 내레이션이 없어 배속을 쓰지 않는다(저장 값은 그대로 둔다).
+        <input type="hidden" name="narrationSpeed" value={channel.narrationSpeed} />
+      ) : (
         <label className="field">
           <span>
             내레이션 배속 <output className="range-value">{speed.toFixed(1)}배</output>
