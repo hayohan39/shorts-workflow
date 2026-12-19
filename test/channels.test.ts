@@ -86,6 +86,18 @@ describe.skipIf(!testDatabaseUrl)("채널 (실제 DB)", () => {
     expect(
       await updateChannel("saesae", { ...base, defaultSeconds: null, lengthRange: { min: 25, target: 35, max: 55 } }),
     ).toMatchObject({ lengthRange: { min: 25, target: 35, max: 55 } });
+    // 새 쇼츠의 길이도 채널 범위 안이어야 한다(범위를 줄이기 전에 연 화면에서 낸 값 등)
+    const { createEpisode } = await import("@/pipeline/episodes");
+    await expect(createEpisode({ topic: "짧게", outline: "", route: "clips", channel: "saesae", targetSeconds: 20 })).rejects.toThrow(
+      "이 채널의 25~55초 안에서",
+    );
+    const made = await Promise.all(
+      [55, null].map((targetSeconds) => createEpisode({ topic: "범위 안", outline: "", route: "clips", channel: "saesae", targetSeconds })),
+    );
+    expect(made.map((episode) => episode.targetSeconds)).toEqual([55, null]);
+    // 다음 테스트(채널별 목록)에 섞이지 않게 지운다
+    const { query } = await import("@/lib/db");
+    await query("delete from episodes where id = any($1)", [made.map((episode) => episode.id)]);
     await expect(updateChannel("nope", base)).rejects.toThrow("채널을 찾을 수 없습니다");
 
     const id = "UC" + "a".repeat(22);

@@ -144,6 +144,16 @@ export async function createEpisode(input: {
   if (input.targetSeconds !== undefined && input.targetSeconds !== null && !isTargetSeconds(input.targetSeconds)) {
     throw new RangeError(`영상 길이는 ${TARGET_SECONDS.join("·")}초 중에서 고르세요.`);
   }
+  // 대본 쇼츠는 채널 길이 범위(최소~최대) 안이어야 한다(범위를 줄인 뒤 예전 화면에서 낸 값도 막는다). 하박은 노래 길이라 따지지 않는다.
+  if (typeof input.targetSeconds === "number" && (input.route ?? "ai") !== "music") {
+    const [range] = await query<{ length_min: number; length_max: number }>(
+      "select length_min, length_max from channels where slug = coalesce($1, 'raccoon')",
+      [input.channel ?? null],
+    );
+    if (range && (input.targetSeconds < range.length_min || input.targetSeconds > range.length_max)) {
+      throw new RangeError(`영상 길이는 이 채널의 ${range.length_min}~${range.length_max}초 안에서 고르세요(채널 설정의 길이 범위).`);
+    }
+  }
   // 채널·길이를 주지 않으면(테스트·예전 호출) 마이그레이션의 기본값과 같은 값을 쓴다.
   const [row] = await query<EpisodeRow>(
     `insert into episodes (topic, outline, route, channel, target_seconds, script_direction)
