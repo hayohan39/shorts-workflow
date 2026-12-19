@@ -29,6 +29,7 @@ export async function updateChannelAction(_prev: ChannelSettingsState, formData:
       youtubeChannelId: String(formData.get("youtubeChannelId") ?? ""),
       descriptionFooter: String(formData.get("descriptionFooter") ?? ""),
       videoNotice: String(formData.get("videoNotice") ?? ""),
+      subtitleSize: String(formData.get("subtitleSize") ?? ""),
     });
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };

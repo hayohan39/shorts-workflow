@@ -51,8 +51,12 @@ describe.skipIf(!testDatabaseUrl)("채널 (실제 DB)", () => {
       youtubeChannelId: "",
       descriptionFooter: "",
       videoNotice: "",
+      subtitleSize: "large",
     };
     await expect(updateChannel("saesae", { ...base, name: "  " })).rejects.toThrow("채널 이름을 입력하세요");
+    await expect(updateChannel("saesae", { ...base, subtitleSize: "huge" })).rejects.toThrow("자막 크기는");
+    expect((await getChannel("saesae"))?.subtitleSize).toBe("large");
+    expect((await updateChannel("saesae", { ...base, subtitleSize: "small" })).subtitleSize).toBe("small");
     await expect(updateChannel("saesae", { ...base, youtubeChannelId: "my-channel" })).rejects.toThrow("UC 로 시작하는 24자");
     await expect(updateChannel("saesae", { ...base, defaultSeconds: 60 })).rejects.toThrow(
       "기본 길이는 자동 또는 20·25·30·35·40·45·50·55초 중에서",

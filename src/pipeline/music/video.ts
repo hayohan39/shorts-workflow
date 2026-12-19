@@ -1,4 +1,13 @@
-import { assDocument, assTime, escapeText, FONT_NAME, splitLines } from "@/pipeline/compose/ass";
+import {
+  assDocument,
+  assTime,
+  escapeText,
+  FONT_NAME,
+  LINE_MAX,
+  splitLines,
+  SUBTITLE_SIZES,
+  type SubtitleSize,
+} from "@/pipeline/compose/ass";
 import type { Timeline } from "@/pipeline/compose/timeline";
 import type { LyricLine } from "@/pipeline/music/lyrics";
 import type { MusicScene } from "@/pipeline/music/scenes";
@@ -64,8 +73,8 @@ export function lyricCues(
 }
 
 /** 한 줄을 노래방식(\kf)으로: 부르는 시간을 글자(공백 제외)마다 고르게 나눈다. 긴 줄은 두 줄로 나눠 보인다. */
-export function karaokeText(text: string, seconds: number): string {
-  const rows = splitLines(text);
+export function karaokeText(text: string, seconds: number, lineMax = LINE_MAX): string {
+  const rows = splitLines(text, lineMax);
   const letters = rows.reduce((sum, row) => sum + [...row].filter((ch) => ch.trim()).length, 0);
   const total = Math.max(1, Math.round(seconds * 100));
   let given = 0;
@@ -86,12 +95,13 @@ export function karaokeText(text: string, seconds: number): string {
     .join("\\N");
 }
 
-/** 노래방식 가사 자막 + 채널 고지. 차오르기 전은 흰색, 부른 글자는 노란색. */
-export function buildLyricAss(cues: LyricCue[], total: number, notice = ""): string {
-  const style = `Style: Lyric,${FONT_NAME},76,&H0000FFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,0,2,80,80,520,1`;
+/** 노래방식 가사 자막 + 채널 고지. 차오르기 전은 흰색, 부른 글자는 노란색. 가사는 같은 크기 단계의 본문 자막보다 4px 크다. */
+export function buildLyricAss(cues: LyricCue[], total: number, notice = "", size: SubtitleSize = "large"): string {
+  const { font, lineMax } = SUBTITLE_SIZES[size];
+  const style = `Style: Lyric,${FONT_NAME},${font + 4},&H0000FFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,0,2,80,80,520,1`;
   const events = cues.map(
     (cue) =>
-      `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Lyric,,0,0,0,,${karaokeText(cue.text, cue.singEnd - cue.start)}`,
+      `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Lyric,,0,0,0,,${karaokeText(cue.text, cue.singEnd - cue.start, lineMax)}`,
   );
   return assDocument([style], events, notice, total);
 }

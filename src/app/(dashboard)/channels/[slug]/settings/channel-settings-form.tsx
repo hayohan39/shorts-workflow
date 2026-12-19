@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { LengthSelect } from "@/components/length-select";
 import type { Channel } from "@/pipeline/channels";
+import { SUBTITLE_SIZES, type SubtitleSize } from "@/pipeline/compose/ass";
 import { ROUTE_ICONS, ROUTE_LABELS } from "@/pipeline/workflow";
 import { updateChannelAction, type ChannelSettingsState } from "../../actions";
 
@@ -16,6 +17,7 @@ export function ChannelSettingsForm({
   limits: { notice: number; footer: number };
 }) {
   const [state, formAction, pending] = useActionState<ChannelSettingsState, FormData>(updateChannelAction, {});
+  const [subtitleSize, setSubtitleSize] = useState<SubtitleSize>(channel.subtitleSize);
   return (
     <form action={formAction} className="stack">
       <input type="hidden" name="slug" value={channel.slug} />
@@ -60,6 +62,29 @@ export function ChannelSettingsForm({
           자동 업로드는 토큰의 채널이 이 ID 와 같을 때만 올립니다. 비워 두면 자동 업로드를 하지 않습니다.
         </small>
       </label>
+      <fieldset className="field subtitle-size">
+        <legend>{channel.route === "music" ? "가사 자막 크기" : "자막 크기"}</legend>
+        <div className="choices subtitle-size-choices">
+          {(Object.keys(SUBTITLE_SIZES) as SubtitleSize[]).map((size) => (
+            <label key={size} className={size === subtitleSize ? "choice choice-active" : "choice"}>
+              <input
+                type="radio"
+                name="subtitleSize"
+                value={size}
+                checked={size === subtitleSize}
+                onChange={() => setSubtitleSize(size)}
+              />
+              <span>
+                <strong>{SUBTITLE_SIZES[size].label}</strong>
+                <span className="muted small"> · 한 줄 {SUBTITLE_SIZES[size].lineMax}자</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <small className="muted">
+          다음 합성부터 적용됩니다. 이미 만든 영상은 쇼츠 화면에서 &ldquo;다시 합성(무료)&rdquo;을 누르면 바뀝니다.
+        </small>
+      </fieldset>
       <label className="field">
         <span>영상 고지 문구</span>
         <input

@@ -967,7 +967,7 @@ div.empty p {
   font-size: 0.9rem;
 }
 
-/* 자동 업로드: 공개 상태 고르기 */
+/* 라디오·체크 고르기 목록(수정본 장면 고르기, 채널 자막 크기) */
 .choices {
   display: grid;
   gap: 0.45rem;
@@ -995,6 +995,23 @@ div.empty p {
 .choice-active {
   border-color: var(--accent-strong);
   background: var(--accent-soft);
+}
+
+/* 채널 설정: 자막 크기 세 칸 */
+.subtitle-size {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.subtitle-size legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+
+.subtitle-size-choices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  font-weight: 400;
 }
 
 details.manual > summary {
