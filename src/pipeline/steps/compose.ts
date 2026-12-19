@@ -77,16 +77,18 @@ export async function runComposeStep(
           .map(async (scene) => [scene.no, (await probeMedia(path.join(dir, files.get(scene.no)!))).duration] as const),
       ),
     );
-    const timeline = planTimeline(planned, voice.duration);
+    // 채널 배속만큼 내레이션을 빠르게 읽는다(합성 때 atempo, 음 높이는 그대로). 장면·자막 시간도 빨라진 길이로 나눈다.
+    const channel = await getChannel(episode.channel);
+    const speed = channel?.narrationSpeed ?? 1;
+    const timeline = planTimeline(planned, voice.duration / speed);
     // 쇼츠는 1분 미만. 내레이션 실제 길이로 정해지는 영상 길이가 넘으면 합성하지 않는다.
     if (timeline.total > MAX_VIDEO_SECONDS) {
       throw new Error(
-        `내레이션이 ${voice.duration.toFixed(1)}초라 영상이 ${timeline.total.toFixed(1)}초가 됩니다(${MAX_VIDEO_SECONDS}초까지). ` +
+        `내레이션이 ${(voice.duration / speed).toFixed(1)}초라 영상이 ${timeline.total.toFixed(1)}초가 됩니다(${MAX_VIDEO_SECONDS}초까지). ` +
           "대본 내레이션을 줄이고 내레이션을 다시 만드세요.",
       );
     }
-    const channel = await getChannel(episode.channel);
-    await writeFile(path.join(dir, SUBTITLE_FILE), buildAss(timeline, channel?.videoNotice, channel?.subtitleSize));
+    await writeFile(path.join(dir, SUBTITLE_FILE), buildAss(timeline, channel?.videoNotice, channel?.subtitleFont));
 
     await progress(`영상 합성 중 (${timeline.total.toFixed(1)}초 영상, 보통 1분 안팎)`);
     const fitWhole = episode.channel === "saesae";
@@ -98,7 +100,7 @@ export async function runComposeStep(
       }
     }
     await runFfmpeg(buildFfmpegArgs(timeline, {
-      scenes: files, narration: "narration.mp3", output: "final.mp4", videoSeconds, fitWhole, focus,
+      scenes: files, narration: "narration.mp3", output: "final.mp4", videoSeconds, fitWhole, focus, speed,
     }), dir);
     const info = await probeMedia(path.join(dir, "final.mp4"));
     const problems = checkOutput(info, timeline.total);

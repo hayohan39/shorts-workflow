@@ -32,6 +32,7 @@ export function PhonePreview({
   narrationUrl,
   shorts = null,
   emptyHint = "대본을 만들면 장면이 여기에 나옵니다",
+  narrationSpeed = 1,
 }: {
   finalUrl: string | null;
   finalCaption: string | null;
@@ -41,6 +42,8 @@ export function PhonePreview({
   shorts?: ShortsInfo | null;
   /** 보여 줄 영상·장면이 아직 없을 때 안내 */
   emptyHint?: string;
+  /** 채널 내레이션 배속: 장면 미리보기도 합성과 같은 빠르기로 읽는다. */
+  narrationSpeed?: number;
 }) {
   const modes = [
     ...(finalUrl && shorts ? [{ id: "shorts" as const, label: "쇼츠 화면" }] : []),
@@ -201,7 +204,10 @@ export function PhonePreview({
           ref={audio}
           src={narrationUrl}
           preload="metadata"
-          onLoadedMetadata={(event) => setSpoken(event.currentTarget.duration)}
+          onLoadedMetadata={(event) => {
+            event.currentTarget.playbackRate = narrationSpeed;
+            setSpoken(event.currentTarget.duration);
+          }}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
         />

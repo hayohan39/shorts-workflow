@@ -8,16 +8,22 @@ export const FONT_NAME = "Noto Sans CJK KR";
 /** 한 줄 최대 글자 수(공백 포함). 1080px 폭에서 72px 글씨 기준. */
 export const LINE_MAX = 16;
 
-/** 채널 설정의 자막 크기: 글씨 크기(px, 1080px 폭 기준)와 한 줄 최대 글자 수. 글씨가 작으면 한 줄에 더 넣는다. */
-export const SUBTITLE_SIZES = {
-  small: { label: "작게", font: 56, lineMax: 20 },
-  medium: { label: "보통", font: 64, lineMax: 18 },
-  large: { label: "크게", font: 72, lineMax: LINE_MAX },
-} as const;
-export type SubtitleSize = keyof typeof SUBTITLE_SIZES;
+/** 채널 설정의 자막 글씨 크기(px, 1080px 폭 기준): 44~88, 2px 단위. 기본 72. */
+export const SUBTITLE_FONT = { min: 44, max: 88, step: 2, default: 72 } as const;
 
-export function isSubtitleSize(value: unknown): value is SubtitleSize {
-  return typeof value === "string" && Object.hasOwn(SUBTITLE_SIZES, value);
+export function isSubtitleFont(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= SUBTITLE_FONT.min &&
+    value <= SUBTITLE_FONT.max &&
+    value % SUBTITLE_FONT.step === 0
+  );
+}
+
+/** 글씨 크기에 맞춘 한 줄 최대 글자 수: 72px 16자를 기준으로 반비례(64px 18자, 56px 20자). */
+export function lineMaxFor(font: number): number {
+  return Math.floor((LINE_MAX * 72) / font);
 }
 
 const YELLOW = "&H0000FFFF&";
@@ -112,12 +118,11 @@ export function assDocument(styles: string[], events: string[], notice: string, 
   return [...header, ...noticeEvent, ...events, ""].join("\n");
 }
 
-/** notice: 영상 내내 맨 아래에 띄우는 채널 고지(채널 설정). 비우면 띄우지 않는다. size: 채널 설정의 자막 크기. */
-export function buildAss(timeline: Timeline, notice = "", size: SubtitleSize = "large"): string {
-  const { font, lineMax } = SUBTITLE_SIZES[size];
+/** notice: 영상 내내 맨 아래에 띄우는 채널 고지(채널 설정). 비우면 띄우지 않는다. font: 채널 설정의 자막 글씨 크기(px). */
+export function buildAss(timeline: Timeline, notice = "", font: number = SUBTITLE_FONT.default): string {
   // 본문 자막: 흰 글씨 + 두꺼운 검은 테두리, 하단 중앙(유튜브 쇼츠 하단 UI 위).
   const caption = `Style: Caption,${FONT_NAME},${font},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,0,2,80,80,520,1`;
-  const events = buildCues(timeline, lineMax).map(
+  const events = buildCues(timeline, lineMaxFor(font)).map(
     (cue) =>
       `Dialogue: 0,${assTime(cue.start)},${assTime(cue.end)},Caption,,0,0,0,,${cue.lines.map(highlightNumbers).join("\\N")}`,
   );

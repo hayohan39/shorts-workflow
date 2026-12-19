@@ -7,9 +7,9 @@ import {
   isCharacterBlobUrl,
   type ChannelCharacter,
 } from "@/pipeline/character";
-import { isSubtitleSize, type SubtitleSize } from "@/pipeline/compose/ass";
+import { isSubtitleFont, SUBTITLE_FONT } from "@/pipeline/compose/ass";
 import type { Route } from "@/pipeline/episodes";
-import { isTargetSeconds, TARGET_SECONDS } from "@/pipeline/script/schema";
+import { isNarrationSpeed, isTargetSeconds, NARRATION_SPEED, TARGET_SECONDS } from "@/pipeline/script/schema";
 
 /** 유튜브 채널. 에피소드는 하나의 채널에 속한다(migrations/…_add-channels.sql). */
 export interface Channel {
@@ -32,8 +32,10 @@ export interface Channel {
   descriptionFooter: string;
   /** 영상 위쪽에 계속 띄우는 짧은 고지. 비우면 띄우지 않는다. */
   videoNotice: string;
-  /** 영상 자막 글씨 크기(compose/ass.ts 의 SUBTITLE_SIZES). */
-  subtitleSize: SubtitleSize;
+  /** 영상 자막 글씨 크기(px, 1080px 폭 기준. compose/ass.ts 의 SUBTITLE_FONT). */
+  subtitleFont: number;
+  /** 내레이션 배속 1.0~1.5(합성 때 적용, 대본 글자 수 기준에도 반영). 음악형은 쓰지 않는다. */
+  narrationSpeed: number;
   /** 대표 캐릭터(참고 이미지). 장면 생성에 쓰는 규칙은 pipeline/character.ts */
   character: ChannelCharacter;
 }
@@ -50,7 +52,8 @@ interface ChannelRow {
   youtube_token_secret: string;
   description_footer: string;
   video_notice: string;
-  subtitle_size: SubtitleSize;
+  subtitle_font: number;
+  narration_speed: string;
   character_image_urls: string[];
   character_name: string;
   character_description: string;
@@ -59,7 +62,7 @@ interface ChannelRow {
 }
 
 const COLUMNS = `slug, name, emoji, route, default_seconds, ideas_auto, ideas_every_days, youtube_channel_id, youtube_token_secret,
-  description_footer, video_notice, subtitle_size, character_image_urls, character_name, character_description, character_image_notes, character_enabled`;
+  description_footer, video_notice, subtitle_font, narration_speed, character_image_urls, character_name, character_description, character_image_notes, character_enabled`;
 
 export const CHANNEL_NAME_MAX = 40;
 export const DESCRIPTION_FOOTER_MAX = 300;
@@ -79,7 +82,8 @@ function toChannel(row: ChannelRow): Channel {
     youtubeTokenSecret: row.youtube_token_secret,
     descriptionFooter: row.description_footer,
     videoNotice: row.video_notice,
-    subtitleSize: row.subtitle_size,
+    subtitleFont: row.subtitle_font,
+    narrationSpeed: Number(row.narration_speed),
     character: {
       imageUrls: row.character_image_urls,
       name: row.character_name,
@@ -114,7 +118,8 @@ export async function updateChannel(
     youtubeChannelId: string;
     descriptionFooter: string;
     videoNotice: string;
-    subtitleSize: string;
+    subtitleFont: number;
+    narrationSpeed: number;
   },
 ): Promise<Channel> {
   const name = input.name.trim();
@@ -131,15 +136,20 @@ export async function updateChannel(
   if (descriptionFooter.length > DESCRIPTION_FOOTER_MAX)
     throw new RangeError(`설명란 끝 문구는 ${DESCRIPTION_FOOTER_MAX}자 이내로 입력하세요.`);
   if (videoNotice.length > VIDEO_NOTICE_MAX) throw new RangeError(`영상 고지 문구는 ${VIDEO_NOTICE_MAX}자 이내로 입력하세요.`);
-  if (!isSubtitleSize(input.subtitleSize)) throw new RangeError("자막 크기는 작게·보통·크게 중에서 고르세요.");
+  if (!isSubtitleFont(input.subtitleFont)) {
+    throw new RangeError(`자막 크기는 ${SUBTITLE_FONT.min}~${SUBTITLE_FONT.max}px(${SUBTITLE_FONT.step}px 단위)로 고르세요.`);
+  }
+  if (!isNarrationSpeed(input.narrationSpeed)) {
+    throw new RangeError(`내레이션 배속은 ${NARRATION_SPEED.min}~${NARRATION_SPEED.max}배(0.1 단위)로 고르세요.`);
+  }
   if (youtubeChannelId && !YOUTUBE_CHANNEL_ID_PATTERN.test(youtubeChannelId)) {
     throw new RangeError("유튜브 채널 ID 는 UC 로 시작하는 24자입니다(YouTube Studio → 설정 → 채널 → 고급 설정).");
   }
   const [row] = await query<ChannelRow>(
     `update channels set name = $2, emoji = $3, default_seconds = $4, youtube_channel_id = $5, description_footer = $6,
-        video_notice = $7, subtitle_size = $8, updated_at = now()
+        video_notice = $7, subtitle_font = $8, narration_speed = $9, updated_at = now()
       where slug = $1 returning ${COLUMNS}`,
-    [slug, name, emoji, input.defaultSeconds, youtubeChannelId || null, descriptionFooter, videoNotice, input.subtitleSize],
+    [slug, name, emoji, input.defaultSeconds, youtubeChannelId || null, descriptionFooter, videoNotice, input.subtitleFont, input.narrationSpeed],
   );
   if (!row) throw new RangeError("채널을 찾을 수 없습니다.");
   return toChannel(row);

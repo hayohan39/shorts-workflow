@@ -1,10 +1,8 @@
 import {
   AUTO_GUIDE_SECONDS,
-  CHARS_PER_SECOND,
   MAX_TARGET_SECONDS,
-  NARRATION_HARD_MAX,
+  narrationFor,
   RULES,
-  TAIL_SECONDS,
   videoScenesFor,
   type LengthRules,
 } from "@/pipeline/script/schema";
@@ -131,14 +129,14 @@ export function lengthLine(rules: LengthRules): string {
       `내레이션 전체 공백 제외 ${rules.narrationMin}~${rules.narrationMax}자`
     );
   }
-  const [low, high] = AUTO_GUIDE_SECONDS.map((seconds) => Math.floor((seconds - TAIL_SECONDS) * CHARS_PER_SECOND));
+  const [low, high] = AUTO_GUIDE_SECONDS.map((seconds) => narrationFor(seconds, rules.speed));
   const scenes =
     rules.minScenes === rules.maxScenes
       ? `장면 ${rules.minScenes}개(고른 클립 수, ${sceneMix(rules.minScenes)})`
       : `장면 ${rules.minScenes}~${rules.maxScenes}개 중 내용에 맞게(약 8초에 하나). ${rules.imageOnly ? "첫 장면 포함 모두 정지 이미지(kind image)" : "첫 장면은 영상, AI 영상은 장면 수의 절반(올림)·최대 3개, 나머지는 AI 이미지"}`;
   return (
     `길이 자동 — 주제·컨셉에 맞게 정한다. 핵심만, 보통 30초 안팎(${AUTO_GUIDE_SECONDS[0]}~${AUTO_GUIDE_SECONDS[1]}초, ` +
-    `내레이션 공백 제외 약 ${low}~${high}자). ${MAX_TARGET_SECONDS}초를 넘으면 안 된다(내레이션 최대 ${NARRATION_HARD_MAX}자). ${scenes}`
+    `내레이션 공백 제외 약 ${low}~${high}자). ${MAX_TARGET_SECONDS}초를 넘으면 안 된다(내레이션 최대 ${rules.narrationMax}자). ${scenes}`
   );
 }
 

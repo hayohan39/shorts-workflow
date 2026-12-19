@@ -74,6 +74,18 @@ export const MAX_VIDEO_SECONDS = 59.5;
  * 글자 수 기준을 길이로 바꾸는 데만 쓰고, 실제 길이는 합성 때 내레이션 파일을 재서 확인한다.
  */
 export const CHARS_PER_SECOND = 5.4;
+/** 채널 설정의 내레이션 배속: 1.0~1.5, 0.1 단위. 합성 때 적용하고, 같은 길이에 더 읽으니 대본 글자 수 기준에도 곱한다. */
+export const NARRATION_SPEED = { min: 1, max: 1.5, step: 0.1, default: 1 } as const;
+
+export function isNarrationSpeed(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    value >= NARRATION_SPEED.min &&
+    value <= NARRATION_SPEED.max + 1e-9 &&
+    Math.abs(value * 10 - Math.round(value * 10)) < 1e-9
+  );
+}
+
 /** 마지막 장면 뒤에 두는 여유(초). 말이 끝나자마자 영상이 끊기지 않게(compose/timeline.ts). */
 export const TAIL_SECONDS = 0.4;
 
@@ -118,6 +130,8 @@ export interface LengthRules {
   maxScenes: number;
   narrationMin: number;
   narrationMax: number;
+  /** 채널 내레이션 배속(1이면 생략). 글자 수 기준이 이만큼 늘어난다. */
+  speed?: number;
 }
 
 /** 장면 수에 따른 AI 영상 장면 수: 절반(올림), 최대 3개(비용이 큰 쪽). 나머지는 AI 이미지. */
@@ -125,25 +139,28 @@ export function videoScenesFor(scenes: number): number {
   return Math.min(3, Math.ceil(scenes / 2));
 }
 
-const narrationFor = (seconds: number) => Math.floor((seconds - TAIL_SECONDS) * CHARS_PER_SECOND);
+/** 이 길이(초) 영상에 들어가는 내레이션 글자 수(공백 제외). 배속이면 같은 시간에 그만큼 더 읽는다. */
+export const narrationFor = (seconds: number, speed = 1) => Math.floor((seconds - TAIL_SECONDS) * CHARS_PER_SECOND * speed);
 
 /**
  * 고정 길이: 장면은 약 8.5초에 하나(최소 4개), 내레이션은 (길이 − 끝 여유) × 읽는 속도가 상한, 그 85% 가 하한.
  * 자동(null): 장면 4~6개, 내레이션은 50초 상한만. options.scenes 를 주면(편집형: 고른 클립 수) 장면 수를 그 수로 고정한다.
  */
-export function lengthRules(seconds: number | null, options: { scenes?: number } = {}): LengthRules {
+export function lengthRules(seconds: number | null, options: { scenes?: number; speed?: number } = {}): LengthRules {
+  const speed = options.speed && options.speed !== 1 ? { speed: options.speed } : {};
   if (seconds === null) {
     return {
       seconds: null,
       minScenes: options.scenes ?? AUTO_MIN_SCENES,
       maxScenes: options.scenes ?? AUTO_MAX_SCENES,
       narrationMin: AUTO_NARRATION_MIN,
-      narrationMax: NARRATION_HARD_MAX,
+      narrationMax: narrationFor(MAX_TARGET_SECONDS, options.speed),
+      ...speed,
     };
   }
   const scenes = options.scenes ?? Math.max(4, Math.round(seconds / 8.5));
-  const narrationMax = narrationFor(seconds);
-  return { seconds, minScenes: scenes, maxScenes: scenes, narrationMin: Math.round(narrationMax * 0.85), narrationMax };
+  const narrationMax = narrationFor(seconds, options.speed);
+  return { seconds, minScenes: scenes, maxScenes: scenes, narrationMin: Math.round(narrationMax * 0.85), narrationMax, ...speed };
 }
 
 /** "35초" 또는 "자동". */
@@ -156,8 +173,8 @@ export function sceneRangeLabel(rules: Pick<LengthRules, "minScenes" | "maxScene
   return rules.minScenes === rules.maxScenes ? `${rules.minScenes}개` : `${rules.minScenes}~${rules.maxScenes}개`;
 }
 
-/** 이 글자 수를 넘으면 완성 영상이 50초를 넘을 수 있다(저장을 막는다). */
-export const NARRATION_HARD_MAX = Math.floor((MAX_TARGET_SECONDS - TAIL_SECONDS) * CHARS_PER_SECOND);
+/** 이 글자 수를 넘으면 완성 영상이 50초를 넘을 수 있다(저장을 막는다). 1배속 기준, 배속이면 narrationFor(50, 배속). */
+export const NARRATION_HARD_MAX = narrationFor(MAX_TARGET_SECONDS);
 
 /** submit_script 도구의 입력 스키마 (strict: 모든 객체에 additionalProperties: false). */
 export const submissionSchema = (imageOnly: boolean) => ({
@@ -315,10 +332,11 @@ export function validateScript(draft: ScriptDraft, rules: LengthRules, preserved
   if (!draft.title) errors.push({ field: "title", message: "제목이 없습니다." });
 
   const length = countChars(draft.narration);
-  if (length > NARRATION_HARD_MAX) {
+  const hardMax = narrationFor(MAX_TARGET_SECONDS, rules.speed);
+  if (length > hardMax) {
     errors.push({
       field: "narration",
-      message: `내레이션이 공백 제외 ${length}자라 영상이 ${MAX_TARGET_SECONDS}초를 넘습니다(${NARRATION_HARD_MAX}자 이하, 이 편 기준 ${rules.narrationMax}자 이하).`,
+      message: `내레이션이 공백 제외 ${length}자라 영상이 ${MAX_TARGET_SECONDS}초를 넘습니다(${hardMax}자 이하, 이 편 기준 ${rules.narrationMax}자 이하).`,
     });
   } else if (length < rules.narrationMin || length > rules.narrationMax) {
     warnings.push({ field: "narration", message: `내레이션 ${length}자 (${narrationRangeLabel(rules)}, 공백 제외)` });

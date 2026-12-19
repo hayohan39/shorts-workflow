@@ -31,6 +31,8 @@ export interface ComposeInputs {
   output: string;
   /** 음악형: 음원의 이 시각(초)부터 영상 길이만큼 쓰고, 앞뒤를 짧게 페이드한다. */
   audioStart?: number;
+  /** 내레이션 배속(채널 설정, 1이면 그대로). 음 높이는 그대로 두고 빠르게 한다(atempo). */
+  speed?: number;
   /** 새새 열매는 가장자리까지 원본을 보존한다. */
   fitWhole?: boolean;
   focus?: Map<number, Focus>;
@@ -163,7 +165,8 @@ export function buildFfmpegArgs(timeline: Timeline, inputs: ComposeInputs): stri
     inputs.audioStart !== undefined
       ? `afade=t=in:d=0.2,afade=t=out:st=${Math.max(0, timeline.total - MUSIC_FADE_OUT).toFixed(3)}:d=${MUSIC_FADE_OUT},`
       : "";
-  filters.push(`[${audioIndex}:a]${fade}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,apad[aout]`);
+  const tempo = inputs.speed && inputs.speed !== 1 ? `atempo=${inputs.speed},` : "";
+  filters.push(`[${audioIndex}:a]${tempo}${fade}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,apad[aout]`);
   args.push(
     "-filter_complex",
     filters.join(";"),
