@@ -8,7 +8,7 @@ import { SOURCE_LABELS } from "@/pipeline/clips/types";
 import { IdeaGenerationError, type GeneratedIdeas } from "@/pipeline/ideas/generate";
 import { roundCost } from "@/pipeline/script/pricing";
 import { modelProfile } from "@/pipeline/script/model";
-import { lengthRules, TARGET_SECONDS } from "@/pipeline/script/schema";
+import { fitTargetSeconds, lengthRules, TARGET_SECONDS } from "@/pipeline/script/schema";
 import type { SendMessage } from "@/pipeline/script/generate";
 
 // 편집형 채널(새새 열매)의 스토리 후보: 소재 풀에서 장면 순서대로 소재를 골라 이야기를 입힌 기획안 N개.
@@ -236,7 +236,8 @@ export async function createStoryEpisode(
     outline: `컨셉: ${idea.hook}\n\n${edit.outline.trim()}`,
     route: "clips",
     channel: idea.channel,
-    targetSeconds: idea.targetSeconds,
+    // 예전 범위(55초)로 만든 후보도 지금 고를 수 있는 길이로 맞춘다.
+    targetSeconds: fitTargetSeconds(idea.targetSeconds),
     scriptDirection: edit.scriptDirection,
   });
   const picked = await createStoryCollection(episode.id, edit.title, clips);

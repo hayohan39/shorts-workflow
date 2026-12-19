@@ -81,6 +81,17 @@ export function isTargetSeconds(value: unknown): value is (typeof TARGET_SECONDS
   return TARGET_SECONDS.includes(value as (typeof TARGET_SECONDS)[number]);
 }
 
+/**
+ * 예전에 저장된 길이(기획안의 55초 등)를 지금 고를 수 있는 가장 가까운 길이로(20~50초, 5초 단위). null(자동)은 그대로.
+ * 기획안 → 쇼츠 만들기와 길이 고르기 기본값에 쓴다(범위를 줄여도 예전 기획안이 막히거나 "자동"으로 바뀌지 않게).
+ */
+export function fitTargetSeconds(seconds: number | null): number | null {
+  if (seconds === null) return null;
+  const first = TARGET_SECONDS[0];
+  const last = TARGET_SECONDS[TARGET_SECONDS.length - 1];
+  return Math.min(last, Math.max(first, Math.round(seconds / 5) * 5));
+}
+
 /** 화면에서 받은 길이: 빈 값이면 자동(null), 아니면 숫자(검사는 저장하는 쪽에서). */
 export function parseTargetSeconds(value: FormDataEntryValue | null): number | null {
   const text = String(value ?? "").trim();

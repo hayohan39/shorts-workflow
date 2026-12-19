@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkGuardrails, findForbidden } from "@/pipeline/script/guardrails";
 import {
   countChars,
+  fitTargetSeconds,
   lengthRules,
   NARRATION_HARD_MAX,
   parseTargetSeconds,
@@ -49,6 +50,9 @@ describe("영상 길이 자동", () => {
     expect(lengthRules(null, { scenes: 5 })).toMatchObject({ minScenes: 5, maxScenes: 5, narrationMax: NARRATION_HARD_MAX });
     expect([4, 5, 6, 7].map(videoScenesFor)).toEqual([2, 3, 3, 3]);
     expect(parseTargetSeconds("")).toBeNull();
+    // 예전 범위로 저장된 기획안 길이(55초)는 가장 가까운 고를 수 있는 길이로
+    expect([55, 60, 50, 30, 10, 33].map(fitTargetSeconds)).toEqual([50, 50, 50, 30, 20, 35]);
+    expect(fitTargetSeconds(null)).toBeNull();
     expect(parseTargetSeconds("35")).toBe(35);
   });
 
