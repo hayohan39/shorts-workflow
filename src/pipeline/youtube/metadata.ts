@@ -8,7 +8,7 @@ import type { Script } from "@/pipeline/scripts";
 //   AI 로 만든 장면(무료 클립이 아닌 장면)이 하나라도 있거나 실사 인물이 나오면 "변경되었거나 합성된 콘텐츠" 로 표시한다.
 
 /** YouTube 제한: 제목 100자, 설명 5,000바이트, 태그 합계 500자. < > 는 쓸 수 없다. */
-const LIMITS = { title: 100, descriptionBytes: 5000, tagsChars: 500 };
+export const LIMITS = { title: 100, descriptionBytes: 5000, tagsChars: 500 };
 export interface UploadText {
   title: string;
   description: string;

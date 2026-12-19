@@ -2545,3 +2545,464 @@ main .ws-card section {
   color: var(--foreground);
   font-size: 0.92rem;
 }
+
+/* ── 최종 검수: 쇼츠 화면 위 버튼·제목, 유튜브 설명·댓글 창, 올리기 전 확인 ── */
+
+/* 쇼츠 화면: 영상 위 겹침은 누름을 영상에 넘기고, 링크만 누를 수 있다. */
+.shorts-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  width: 3.6rem;
+  height: 3.6rem;
+  padding: 0 0 0 0.2rem;
+  translate: -50% -50%;
+  color: #fff;
+  font-size: 1.4rem;
+  background: rgb(0 0 0 / 0.5);
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+.shorts-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  padding: 0.85rem 0.95rem 1.6rem;
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 800;
+  background: linear-gradient(rgb(0 0 0 / 0.4), transparent);
+  pointer-events: none;
+}
+
+.shorts-rail {
+  position: absolute;
+  right: 0.35rem;
+  bottom: 5.6rem;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  pointer-events: none;
+}
+
+.shorts-rail > * {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-decoration: none;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+}
+
+.shorts-rail a {
+  pointer-events: auto;
+}
+
+.shorts-rail i {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  font-size: 1rem;
+  font-style: normal;
+  background: rgb(255 255 255 / 0.16);
+  border-radius: 50%;
+}
+
+.shorts-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 3rem 3.4rem 0.85rem 0.85rem;
+  color: #fff;
+  font-size: 0.78rem;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.55));
+  pointer-events: none;
+}
+
+.shorts-channel {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.shorts-channel b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shorts-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  font-size: 0.9rem;
+  background: #fff;
+  border-radius: 50%;
+  text-shadow: none;
+}
+
+.shorts-subscribe {
+  flex: none;
+  padding: 0.2rem 0.6rem;
+  color: #0f0f0f;
+  font-size: 0.7rem;
+  font-weight: 800;
+  background: #fff;
+  border-radius: 999px;
+  text-shadow: none;
+}
+
+.shorts-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1.35;
+  text-decoration: none;
+  pointer-events: auto;
+}
+
+.shorts-sound {
+  overflow: hidden;
+  font-size: 0.7rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.9;
+}
+
+.shorts-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgb(255 255 255 / 0.3);
+  pointer-events: none;
+}
+
+.shorts-progress i {
+  display: block;
+  height: 100%;
+  background: #ff0033;
+}
+
+/* 유튜브 설명·댓글 창: 카드가 넓으면 두 칸 */
+.yt-sheets {
+  --yt-link: #065fd4;
+  container-type: inline-size;
+}
+
+.yt-grid {
+  display: grid;
+  gap: 0.85rem;
+  align-items: start;
+}
+
+@container (min-width: 36rem) {
+  .yt-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.yt-sheet {
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  scroll-margin-top: calc(var(--topbar-h, 0rem) + 1rem);
+}
+
+.yt-sheet-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.7rem 0.9rem;
+  font-weight: 800;
+  border-bottom: 1px solid var(--border);
+}
+
+.yt-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.85rem 0.9rem;
+}
+
+.yt-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.yt-stats {
+  display: flex;
+  justify-content: space-around;
+  text-align: center;
+}
+
+.yt-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.yt-stats b {
+  font-size: 0.98rem;
+}
+
+.yt-stats span {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.yt-desc {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border-radius: 0.6rem;
+}
+
+.yt-link {
+  color: var(--yt-link);
+}
+
+.yt-ai {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  font-size: 0.82rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+
+.yt-ai small {
+  display: block;
+  color: var(--muted);
+}
+
+.yt-tags {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.yt-tags span {
+  font-weight: 700;
+}
+
+.yt-comment {
+  display: flex;
+  gap: 0.65rem;
+}
+
+.yt-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  background: var(--accent-soft);
+  border-radius: 50%;
+}
+
+.yt-pin {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.yt-author {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.yt-author b {
+  color: var(--foreground);
+}
+
+.yt-comment-text {
+  margin: 0.15rem 0 0;
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.yt-sheet-body > p,
+.yt-comment-form p {
+  margin: 0;
+}
+
+.yt-comment-form {
+  margin: 0;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--border);
+}
+
+@media (prefers-color-scheme: dark) {
+  .yt-sheets {
+    --yt-link: #3ea6ff;
+  }
+}
+
+/* 올리기 전 확인 목록 */
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.check strong {
+  display: block;
+  font-size: 0.88rem;
+}
+
+.check small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.check-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin-top: 0.05rem;
+  font-size: 0.72rem;
+  font-weight: 900;
+  border-radius: 50%;
+}
+
+.check-ok .check-mark {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+
+.check-warn .check-mark {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+
+.check-info .check-mark {
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.check-warn small {
+  color: var(--warn);
+}
+
+.check-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.7rem 0.8rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  background: var(--surface);
+  border-radius: 0.6rem;
+  cursor: pointer;
+}
+
+.check-confirm input {
+  width: auto;
+  margin-top: 0.2rem;
+  accent-color: var(--accent-strong);
+}
+
+/* 검수 단계: 오른쪽 칸(설명·댓글 → 확인 → 업로드)을 대본보다 먼저 */
+.workspace-review {
+  grid-template-areas: "preview" "side" "main";
+}
+
+@media (min-width: 56rem) {
+  .workspace-review {
+    grid-template-areas: "side preview" "main preview";
+  }
+}
+
+@media (min-width: 80rem) {
+  .workspace-review {
+    grid-template-areas: "main preview side";
+  }
+}
+
+/* 업로드 공개 상태: 2×2 버튼 */
+.upload-target {
+  margin: -0.35rem 0 0.7rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.privacy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.privacy-option {
+  padding: 0.55rem 0.4rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-align: center;
+  background: var(--card);
+  border: 1.5px solid var(--border);
+  border-radius: 0.65rem;
+  cursor: pointer;
+}
+
+.privacy-on {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-strong);
+}
+
+.privacy-option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

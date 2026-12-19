@@ -15,9 +15,11 @@ import {
   decide,
   reopenScript,
   deleteEpisode,
+  EpisodeNotFoundError,
   episodeBlobFolders,
   getEpisode,
   saveUpload,
+  setPinnedComment,
   setReschedule,
   setScriptDirection,
   setUploadPlan,
@@ -170,6 +172,21 @@ export async function setDirectionAction(_prev: SimpleState, formData: FormData)
     await setScriptDirection(id, String(formData.get("direction") ?? ""));
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+/** 최종 검수의 고정 댓글 초안 저장. */
+export async function setPinnedCommentAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {
+  await requireSession();
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id) || id <= 0) return { error: "잘못된 요청입니다." };
+  try {
+    await setPinnedComment(id, String(formData.get("comment") ?? ""));
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof EpisodeNotFoundError) return { error: error.message };
     throw error;
   }
   refresh();
