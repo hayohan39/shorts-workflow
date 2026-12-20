@@ -5,7 +5,16 @@ import { WorkflowStepper } from "@/components/workflow-steps";
 import { formatClock, formatDateTime, formatElapsed, kstInputValue } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
 import { channelLabel, type Channel } from "@/pipeline/channels";
-import { canEditDirection, latestUpload, PINNED_COMMENT_MAX, SCHEDULE_MIN_LEAD_MS, type Episode } from "@/pipeline/episodes";
+import {
+  canEditCompose,
+  canEditDirection,
+  composeSettings,
+  composedWith,
+  latestUpload,
+  PINNED_COMMENT_MAX,
+  SCHEDULE_MIN_LEAD_MS,
+  type Episode,
+} from "@/pipeline/episodes";
 import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { isStale, runnableStep } from "@/pipeline/trigger";
 import { listAssets } from "@/pipeline/assets";
@@ -317,6 +326,23 @@ export async function MusicEpisode({ episode, channel }: { episode: Episode; cha
             narrationUrl={null}
             shorts={review ? { channel: channel.name, emoji: channel.emoji, title: review.text.title } : null}
             emptyHint="이미지를 만들면 이어서 합성한 영상이 여기에 나옵니다"
+            edit={
+              lines?.length
+                ? {
+                    episodeId: episode.id,
+                    saved: composeSettings(episode, channel),
+                    composed: finalVideo ? composedWith(finalVideo.meta) : null,
+                    music: true,
+                    lockedReason: canEditCompose(episode)
+                      ? null
+                      : busy
+                        ? "진행 중인 단계가 끝난 뒤에 바꿀 수 있습니다."
+                        : "영상을 승인한 뒤라 바꿀 수 없습니다.",
+                    canRecompose: Boolean(canCompose) && availability.ok,
+                    sample: lines.find((line) => line.text.trim())?.text,
+                  }
+                : null
+            }
           />
         </aside>
 

@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { buildCues, captionGroups, lineMaxFor, SUBTITLE_FONT } from "@/pipeline/compose/ass";
 import { planTimeline } from "@/pipeline/compose/timeline";
-import type { Scene } from "@/pipeline/script/schema";
+import { NARRATION_SPEED, type Scene } from "@/pipeline/script/schema";
+import { CaptionLines, ComposeSettings, type ComposeEdit, type ComposeValues } from "./compose-settings";
 
 /** 쇼츠 화면처럼 보이기 위한 채널·제목. */
 export interface ShortsInfo {
@@ -22,8 +24,9 @@ export interface PreviewScene {
  * 작업실 가운데의 휴대폰 미리보기.
  *   - 쇼츠 화면: 완성 영상 위에 유튜브 쇼츠의 버튼·채널·제목을 겹쳐, 올라갔을 때 모습과 자막이 가려지지 않는지 본다.
  *   - 완성 영상: 합성한 영상을 그대로 재생한다.
- *   - 장면 미리보기: 내레이션을 틀면 합성과 같은 규칙(planTimeline: 글자 수 비율)으로 장면이 넘어간다.
- *     자막은 장면 내레이션을 대략 보여 준다(실제 줄바꿈·강조는 합성 때 정해진다).
+ *   - 장면 미리보기: 내레이션을 틀면 합성과 같은 규칙(planTimeline: 글자 수 비율)으로 장면이 넘어가고,
+ *     자막도 합성과 같은 규칙(buildCues: 문장·줄 나누기, 글씨 크기)으로 띄운다.
+ *   - edit 를 주면 아래에 "편집"(배속·자막 크기)이 붙고, 슬라이더를 움직이면 장면 미리보기에 바로 반영된다.
  */
 export function PhonePreview({
   finalUrl,
@@ -32,7 +35,7 @@ export function PhonePreview({
   narrationUrl,
   shorts = null,
   emptyHint = "대본을 만들면 장면이 여기에 나옵니다",
-  narrationSpeed = 1,
+  edit = null,
 }: {
   finalUrl: string | null;
   finalCaption: string | null;
@@ -42,8 +45,8 @@ export function PhonePreview({
   shorts?: ShortsInfo | null;
   /** 보여 줄 영상·장면이 아직 없을 때 안내 */
   emptyHint?: string;
-  /** 채널 내레이션 배속: 장면 미리보기도 합성과 같은 빠르기로 읽는다. */
-  narrationSpeed?: number;
+  /** 배속·자막 크기 편집. 없으면 기본값으로 보여 준다. */
+  edit?: ComposeEdit | null;
 }) {
   const modes = [
     ...(finalUrl && shorts ? [{ id: "shorts" as const, label: "쇼츠 화면" }] : []),
@@ -54,12 +57,41 @@ export function PhonePreview({
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [spoken, setSpoken] = useState<number | null>(null);
-  const audio = useRef<HTMLAudioElement>(null);
-  const timeline = useMemo(
-    () => (spoken && scenes.length ? planTimeline(scenes.map((item) => item.scene), spoken) : null),
-    [scenes, spoken],
+  /** 영상 시각(배속을 적용한 시각, 초). 자막을 고르는 데 쓴다. */
+  const [now, setNow] = useState(0);
+  const [values, setValues] = useState<ComposeValues>(
+    edit?.saved ?? { narrationSpeed: NARRATION_SPEED.default, subtitleFont: SUBTITLE_FONT.default },
   );
+  const speed = values.narrationSpeed;
+  const audio = useRef<HTMLAudioElement>(null);
+  // 합성과 같이 배속을 적용한 내레이션 길이로 장면·자막 시간을 나눈다. 오디오 시각 = 영상 시각 × 배속.
+  const timeline = useMemo(
+    () => (spoken && scenes.length ? planTimeline(scenes.map((item) => item.scene), spoken / speed) : null),
+    [scenes, spoken, speed],
+  );
+  const lineMax = lineMaxFor(values.subtitleFont);
+  const cues = useMemo(() => (timeline ? buildCues(timeline, lineMax) : null), [timeline, lineMax]);
   const current = scenes[Math.min(index, scenes.length - 1)];
+  const scene = timeline?.scenes[Math.min(index, timeline.scenes.length - 1)];
+  // 보이는 자막: 지금 시각의 자막이 이 장면 안이면 그것, 아니면(멈춘 채 장면을 옮겼을 때) 이 장면의 첫 자막.
+  const caption =
+    cues && scene
+      ? (cues.find((cue) => now >= cue.start && now < cue.end && cue.start >= scene.start && cue.start < scene.start + scene.duration) ??
+          cues.find((cue) => cue.start >= scene.start))?.lines
+      : current
+        ? captionGroups(current.scene.narration, lineMax)[0]
+        : undefined;
+
+  // 배속을 바꾸면 재생 중인 내레이션도 바로 그 빠르기로.
+  useEffect(() => {
+    if (audio.current) audio.current.playbackRate = speed;
+  }, [speed]);
+
+  // 화면이 준비되기 전에 내레이션 길이를 이미 읽었으면(loadedmetadata 를 놓침) 여기서 읽는다.
+  useEffect(() => {
+    const element = audio.current;
+    if (element && element.readyState >= 1 && element.duration > 0) setSpoken(element.duration);
+  }, [narrationUrl]);
 
   // 재생 중에는 내레이션 시각에 맞는 장면으로 넘긴다(멈춰 있을 때 화살표·밀기로 옮긴 장면은 그대로 둔다).
   useEffect(() => {
@@ -67,19 +99,30 @@ export function PhonePreview({
     if (!element || !timeline) return;
     const onTime = () => {
       if (element.paused) return;
-      const at = timeline.scenes.findIndex((item) => element.currentTime < item.start + item.duration);
-      setIndex(at === -1 ? timeline.scenes.length - 1 : at);
+      const at = element.currentTime / speed;
+      setNow(at);
+      const found = timeline.scenes.findIndex((item) => at < item.start + item.duration);
+      setIndex(found === -1 ? timeline.scenes.length - 1 : found);
     };
     element.addEventListener("timeupdate", onTime);
     return () => element.removeEventListener("timeupdate", onTime);
-  }, [timeline]);
+  }, [timeline, speed]);
 
   function jump(next: number) {
     setIndex(next);
     const element = audio.current;
     const start = timeline?.scenes[next]?.start;
     // 오디오는 요청한 시각보다 살짝 앞에 멈출 수 있어(앞 장면으로 되돌아감), 장면 안쪽으로 조금 들어간 곳을 고른다.
-    if (element && start !== undefined) element.currentTime = start + 0.05;
+    if (element && start !== undefined) {
+      element.currentTime = (start + 0.05) * speed;
+      setNow(start + 0.05);
+    }
+  }
+
+  // 편집 값을 바꾸면 장면 미리보기로 넘어가 바로 보이게 한다.
+  function changeValues(next: ComposeValues) {
+    setValues(next);
+    if (scenes.length) setMode("scenes");
   }
 
   // 휴대폰: 장면 미리보기를 좌우로 밀어 넘긴다(세로 스크롤은 그대로).
@@ -151,7 +194,11 @@ export function PhonePreview({
               <span className="device-tag">
                 장면 {current.scene.no} / {scenes.length}
               </span>
-              <span className="device-subtitle">{current.scene.narration}</span>
+              {caption ? (
+                <span className="device-subtitle" style={{ "--font": values.subtitleFont } as CSSProperties}>
+                  <CaptionLines lines={caption} />
+                </span>
+              ) : null}
               <span className="device-dots">
                 {scenes.map((item, i) => (
                   <button
@@ -205,13 +252,14 @@ export function PhonePreview({
           src={narrationUrl}
           preload="metadata"
           onLoadedMetadata={(event) => {
-            event.currentTarget.playbackRate = narrationSpeed;
+            event.currentTarget.playbackRate = speed;
             setSpoken(event.currentTarget.duration);
           }}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
         />
       ) : null}
+      {edit ? <ComposeSettings edit={edit} values={values} onChange={changeValues} /> : null}
     </div>
   );
 }

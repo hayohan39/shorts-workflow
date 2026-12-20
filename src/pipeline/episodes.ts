@@ -2,7 +2,8 @@ import type { PoolClient } from "pg";
 import { getPool, query, transaction } from "@/lib/db";
 import { watchUrl } from "@/pipeline/youtube/links";
 import { redact } from "@/lib/health";
-import { DIRECTION_MAX, isTargetSeconds, TARGET_SECONDS } from "@/pipeline/script/schema";
+import { DIRECTION_MAX, isNarrationSpeed, isTargetSeconds, NARRATION_SPEED, TARGET_SECONDS } from "@/pipeline/script/schema";
+import { isSubtitleFont, SUBTITLE_FONT } from "@/pipeline/compose/ass";
 import {
   canReopenScript,
   statusForDecision,
@@ -50,6 +51,10 @@ export interface Episode {
   /** 자동 업로드에서 고른 공개 상태. 예약이면 private + scheduledAt. */
   uploadPrivacy: UploadPrivacy | null;
   youtubeVideoId: string | null;
+  /** 이 편의 내레이션 배속(작업실 "편집"에서 고른 값). null 이면 채널 기본값. composeSettings 로 읽는다. */
+  narrationSpeed: number | null;
+  /** 이 편의 자막 글씨 크기(px). null 이면 채널 기본값. */
+  subtitleFont: number | null;
   error: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -75,13 +80,16 @@ interface EpisodeRow {
   scheduled_at: Date | null;
   upload_privacy: UploadPrivacy | null;
   youtube_video_id: string | null;
+  /** numeric 이라 pg 가 문자열로 돌려준다. */
+  narration_speed: string | null;
+  subtitle_font: number | null;
   error: string | null;
   created_at: Date;
   updated_at: Date;
 }
 
 const COLUMNS = `id, channel, route, target_seconds, topic, outline, script_direction, pinned_comment, status, step, step_state, step_started_at, step_progress, voice_id, voice_model, run_url, scheduled_at, upload_privacy,
-  youtube_video_id, error, created_at, updated_at`;
+  youtube_video_id, narration_speed, subtitle_font, error, created_at, updated_at`;
 
 export const TOPIC_MAX = 200;
 /** 고정 댓글 초안 최대 길이(DB 체크와 같다). */
@@ -118,6 +126,8 @@ function toEpisode(row: EpisodeRow): Episode {
     scheduledAt: row.scheduled_at,
     uploadPrivacy: row.upload_privacy,
     youtubeVideoId: row.youtube_video_id,
+    narrationSpeed: row.narration_speed === null ? null : Number(row.narration_speed),
+    subtitleFont: row.subtitle_font,
     error: row.error,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -383,6 +393,61 @@ export function isScheduledAhead(
 /** 이 쇼츠만 쓰는 Blob 폴더(내레이션·장면·완성 영상, 음원). 채택한 무료 클립(clips/…)은 다른 쇼츠와 같이 쓰므로 넣지 않는다. */
 export function episodeBlobFolders(id: number): string[] {
   return [`episodes/${id}/`, `music/${id}/`];
+}
+
+export interface ComposeSettings {
+  narrationSpeed: number;
+  subtitleFont: number;
+}
+
+/** 합성에 쓸 배속·자막 크기: 이 편에서 고른 값, 없으면 채널 기본값. */
+export function composeSettings(
+  episode: Pick<Episode, "narrationSpeed" | "subtitleFont">,
+  channel: ComposeSettings | null,
+): ComposeSettings {
+  return {
+    narrationSpeed: episode.narrationSpeed ?? channel?.narrationSpeed ?? NARRATION_SPEED.default,
+    subtitleFont: episode.subtitleFont ?? channel?.subtitleFont ?? SUBTITLE_FONT.default,
+  };
+}
+
+/** 완성 영상(final 자산 meta)을 합성할 때 쓴 배속·자막 크기. 예전 영상은 기록이 없어 빠진다. */
+export function composedWith(meta: Record<string, unknown>): Partial<ComposeSettings> {
+  return {
+    ...(typeof meta.narrationSpeed === "number" ? { narrationSpeed: meta.narrationSpeed } : {}),
+    ...(typeof meta.subtitleFont === "number" ? { subtitleFont: meta.subtitleFont } : {}),
+  };
+}
+
+/** 배속·자막 크기를 고칠 수 있는 상태: 영상을 승인하기 전, 진행 중인 단계가 없을 때. 승인한 뒤에는 되돌려서 고친다. */
+const COMPOSE_EDIT_STATUSES = ["queued", "script_review", "approved", "rendering", "video_review", "failed"] as const;
+
+/** 업로드 단계의 실패는 영상을 승인한 뒤라 고치지 않는다. */
+const AFTER_APPROVAL_STEPS = ["upload", "reschedule"] as const;
+
+export function canEditCompose(episode: Pick<Episode, "status" | "step" | "stepState">): boolean {
+  const busy = episode.stepState === "pending" || episode.stepState === "running";
+  if (busy || !(COMPOSE_EDIT_STATUSES as readonly string[]).includes(episode.status)) return false;
+  return !(episode.status === "failed" && (AFTER_APPROVAL_STEPS as readonly (string | null)[]).includes(episode.step));
+}
+
+/** 이 편의 배속·자막 크기를 저장한다(다음 합성부터 반영). 음악형은 배속을 쓰지 않아 자막 크기만 바꾼다. */
+export async function setComposeSettings(id: number, settings: ComposeSettings): Promise<void> {
+  if (!isNarrationSpeed(settings.narrationSpeed)) {
+    throw new RangeError(`배속은 ${NARRATION_SPEED.min}~${NARRATION_SPEED.max}배, 0.1 단위로 고르세요.`);
+  }
+  if (!isSubtitleFont(settings.subtitleFont)) {
+    throw new RangeError(`자막 크기는 ${SUBTITLE_FONT.min}~${SUBTITLE_FONT.max}px, ${SUBTITLE_FONT.step}px 단위로 고르세요.`);
+  }
+  const rows = await query<{ id: number }>(
+    `update episodes
+        set narration_speed = case when route = 'music' then narration_speed else $2 end, subtitle_font = $3, updated_at = now()
+      where id = $1 and status = any($4::text[])
+        and not (status = 'failed' and step = any($5::text[]))
+        and (step_state is null or step_state not in ('pending', 'running')) returning id`,
+    [id, settings.narrationSpeed, settings.subtitleFont, [...COMPOSE_EDIT_STATUSES], [...AFTER_APPROVAL_STEPS]],
+  );
+  if (!rows.length) throw new RangeError("진행 중인 단계가 없을 때, 영상을 승인하기 전까지만 바꿀 수 있습니다.");
 }
 
 /** 다음 내레이션에 쓸 목소리를 정한다. 값 검증은 부르는 쪽(voices.ts 목록)이 한다. */

@@ -43,9 +43,12 @@ export function escapeText(text: string): string {
   return text.replace(/\\/g, "＼").replace(/\{/g, "｛").replace(/\}/g, "｝");
 }
 
+/** 노란색으로 강조하는 숫자·연도·퍼센트(단위 포함). 작업실 미리보기도 같은 규칙을 쓴다. */
+export const HIGHLIGHT_PATTERN = /\d[\d,.]*\s?(?:%|퍼센트|년|배|명|개|mg|ml)?/g;
+
 /** 숫자·연도·퍼센트를 노란색으로. */
 export function highlightNumbers(text: string): string {
-  return escapeText(text).replace(/\d[\d,.]*\s?(?:%|퍼센트|년|배|명|개|mg|ml)?/g, (match) => `{\\c${YELLOW}}${match}{\\r}`);
+  return escapeText(text).replace(HIGHLIGHT_PATTERN, (match) => `{\\c${YELLOW}}${match}{\\r}`);
 }
 
 /** 문장 단위로 자른 뒤 줄 길이에 맞춰 공백에서 나눈다. */
