@@ -17,11 +17,14 @@ describe("쇼츠별 배속·자막 크기", () => {
   });
 
   it("영상을 승인하기 전, 진행 중인 단계가 없을 때만 바꿀 수 있다", () => {
-    expect(canEditCompose({ status: "video_review", stepState: "done" })).toBe(true);
-    expect(canEditCompose({ status: "script_review", stepState: null })).toBe(true);
-    expect(canEditCompose({ status: "video_review", stepState: "running" })).toBe(false);
-    expect(canEditCompose({ status: "ready", stepState: "done" })).toBe(false);
-    expect(canEditCompose({ status: "uploaded", stepState: "done" })).toBe(false);
+    expect(canEditCompose({ status: "video_review", step: "compose", stepState: "done" })).toBe(true);
+    expect(canEditCompose({ status: "script_review", step: null, stepState: null })).toBe(true);
+    expect(canEditCompose({ status: "failed", step: "compose", stepState: "failed" })).toBe(true);
+    expect(canEditCompose({ status: "video_review", step: "compose", stepState: "running" })).toBe(false);
+    expect(canEditCompose({ status: "ready", step: "compose", stepState: "done" })).toBe(false);
+    expect(canEditCompose({ status: "uploaded", step: "upload", stepState: "done" })).toBe(false);
+    // 업로드 실패는 영상을 승인한 뒤다
+    expect(canEditCompose({ status: "failed", step: "upload", stepState: "failed" })).toBe(false);
   });
 });
 
@@ -66,6 +69,8 @@ describe.skipIf(!testDatabaseUrl)("쇼츠별 배속·자막 크기 저장 (실�
     await query("update episodes set status = 'video_review', step = 'compose', step_state = 'running' where id = $1", [episode.id]);
     await expect(setComposeSettings(episode.id, { narrationSpeed: 1.2, subtitleFont: 72 })).rejects.toThrow("진행 중인 단계가 없을 때");
     await query("update episodes set status = 'ready', step_state = 'done' where id = $1", [episode.id]);
+    await expect(setComposeSettings(episode.id, { narrationSpeed: 1.2, subtitleFont: 72 })).rejects.toThrow("영상을 승인하기 전까지만");
+    await query("update episodes set status = 'failed', step = 'upload', step_state = 'failed' where id = $1", [episode.id]);
     await expect(setComposeSettings(episode.id, { narrationSpeed: 1.2, subtitleFont: 72 })).rejects.toThrow("영상을 승인하기 전까지만");
     expect(await getEpisode(episode.id)).toMatchObject({ narrationSpeed: null, subtitleFont: null });
   });

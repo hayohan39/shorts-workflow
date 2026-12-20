@@ -422,9 +422,13 @@ export function composedWith(meta: Record<string, unknown>): Partial<ComposeSett
 /** 배속·자막 크기를 고칠 수 있는 상태: 영상을 승인하기 전, 진행 중인 단계가 없을 때. 승인한 뒤에는 되돌려서 고친다. */
 const COMPOSE_EDIT_STATUSES = ["queued", "script_review", "approved", "rendering", "video_review", "failed"] as const;
 
-export function canEditCompose(episode: Pick<Episode, "status" | "stepState">): boolean {
+/** 업로드 단계의 실패는 영상을 승인한 뒤라 고치지 않는다. */
+const AFTER_APPROVAL_STEPS = ["upload", "reschedule"] as const;
+
+export function canEditCompose(episode: Pick<Episode, "status" | "step" | "stepState">): boolean {
   const busy = episode.stepState === "pending" || episode.stepState === "running";
-  return !busy && (COMPOSE_EDIT_STATUSES as readonly string[]).includes(episode.status);
+  if (busy || !(COMPOSE_EDIT_STATUSES as readonly string[]).includes(episode.status)) return false;
+  return !(episode.status === "failed" && (AFTER_APPROVAL_STEPS as readonly (string | null)[]).includes(episode.step));
 }
 
 /** 이 편의 배속·자막 크기를 저장한다(다음 합성부터 반영). 음악형은 배속을 쓰지 않아 자막 크기만 바꾼다. */
@@ -439,8 +443,9 @@ export async function setComposeSettings(id: number, settings: ComposeSettings):
     `update episodes
         set narration_speed = case when route = 'music' then narration_speed else $2 end, subtitle_font = $3, updated_at = now()
       where id = $1 and status = any($4::text[])
+        and not (status = 'failed' and step = any($5::text[]))
         and (step_state is null or step_state not in ('pending', 'running')) returning id`,
-    [id, settings.narrationSpeed, settings.subtitleFont, [...COMPOSE_EDIT_STATUSES]],
+    [id, settings.narrationSpeed, settings.subtitleFont, [...COMPOSE_EDIT_STATUSES], [...AFTER_APPROVAL_STEPS]],
   );
   if (!rows.length) throw new RangeError("진행 중인 단계가 없을 때, 영상을 승인하기 전까지만 바꿀 수 있습니다.");
 }
