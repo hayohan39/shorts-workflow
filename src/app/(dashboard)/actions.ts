@@ -14,6 +14,7 @@ import {
   createEpisode,
   decide,
   reopenScript,
+  reopenVideo,
   deleteEpisode,
   EpisodeNotFoundError,
   episodeBlobFolders,
@@ -337,6 +338,22 @@ export async function reopenScriptAction(_prev: SimpleState, formData: FormData)
   if (!id) return { error: "잘못된 요청입니다." };
   try {
     await reopenScript(id);
+  } catch (error) {
+    refresh();
+    if (error instanceof TransitionError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+/** 승인한(올린) 영상을 영상 검토로 되돌린다. */
+export async function reopenVideoAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {
+  await requireSession();
+  const id = episodeId(formData);
+  if (!id) return { error: "잘못된 요청입니다." };
+  try {
+    await reopenVideo(id);
   } catch (error) {
     refresh();
     if (error instanceof TransitionError) return { error: error.message };
