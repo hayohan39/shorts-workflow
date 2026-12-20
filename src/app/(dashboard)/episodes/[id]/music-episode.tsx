@@ -15,7 +15,7 @@ import {
   SCHEDULE_MIN_LEAD_MS,
   type Episode,
 } from "@/pipeline/episodes";
-import { isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
+import { canReopenVideo, isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { isStale, runnableStep } from "@/pipeline/trigger";
 import { listAssets } from "@/pipeline/assets";
 import { canEditMusic, MUSIC_MAX_SECONDS, musicSegment } from "@/pipeline/music/rules";
@@ -37,6 +37,7 @@ import { PhonePreview } from "./phone-preview";
 import { RunStepButton } from "./run-step-button";
 import { UploadKit } from "./upload-kit";
 import { ReviewCard, YoutubeSheets } from "./youtube-sheets";
+import { ReopenVideoButton } from "./reopen-buttons";
 
 // 음악형(하박) 쇼츠 작업실: 생성형과 같은 한 페이지 3단.
 //   왼쪽 음원·가사·이미지 | 가운데 휴대폰 미리보기 | 오른쪽 영상·업로드.
@@ -91,7 +92,10 @@ export async function MusicEpisode({ episode, channel }: { episode: Episode; cha
   const canCompose =
     !busy && plan && scenesLeft === 0 && (episode.status === "rendering" || episode.status === "video_review");
   const directionEditable = canEditDirection(episode);
-  const upload = episode.youtubeVideoId ? await latestUpload(episode.id) : null;
+  const lastUpload = await latestUpload(episode.id);
+  const upload = episode.youtubeVideoId ? lastUpload : null;
+  // 올린 쇼츠를 되돌렸으면 영상 ID 는 비었고, 예전 업로드 기록만 남아 있다.
+  const previousUpload = episode.youtubeVideoId ? null : lastUpload;
 
   // 최종 검수: 완성 영상이 있으면 업로드에 쓰는 문구로 쇼츠 화면·설명·댓글과 확인 목록을 보여 준다.
   const uploadFields = track ? musicUploadFields(track, episode, channel.descriptionFooter) : null;
@@ -337,7 +341,7 @@ export async function MusicEpisode({ episode, channel }: { episode: Episode; cha
                       ? null
                       : busy
                         ? "진행 중인 단계가 끝난 뒤에 바꿀 수 있습니다."
-                        : "영상을 승인한 뒤라 바꿀 수 없습니다.",
+                        : "영상을 승인한 뒤입니다. 바꾸려면 “올리기 전 확인”의 “영상 다시 고치기”로 되돌리세요.",
                     canRecompose: Boolean(canCompose) && availability.ok,
                     sample: lines.find((line) => line.text.trim())?.text,
                   }
@@ -367,7 +371,15 @@ export async function MusicEpisode({ episode, channel }: { episode: Episode; cha
               hint={`${finalSeconds.toFixed(1)}초 · ${review.composedAt} 합성`}
               checks={review.checks}
               approval={episode.status !== "video_review" ? "done" : busy ? "busy" : "open"}
-              approvedNote="이미지를 바꾸려면 이미지 칸에서 고친 뒤 다시 합성하세요."
+              reopen={
+                canReopenVideo(episode) ? (
+                  <ReopenVideoButton
+                    episodeId={episode.id}
+                    uploaded={Boolean(episode.youtubeVideoId)}
+                    hint="가사 자막 크기를 바꿔 다시 합성하거나 이미지를 고칠 수 있고, 음원·가사까지 고치려면 이어서 이미지 칸의 “음원·가사 다시 고치기”를 누르세요."
+                  />
+                ) : null
+              }
             />
           ) : (
             <section id="video" className="ws-card ws-card-muted">
@@ -378,6 +390,15 @@ export async function MusicEpisode({ episode, channel }: { episode: Episode; cha
 
           <section id="upload" className="ws-card">
             <h2>업로드</h2>
+            {!episode.youtubeVideoId && previousUpload?.youtubeUrl ? (
+              <p className="muted small">
+                되돌리기 전에 올린 영상:{" "}
+                <a href={previousUpload.youtubeUrl} target="_blank" rel="noreferrer">
+                  유튜브에서 보기
+                </a>{" "}
+                · 다시 올리면 새 영상으로 올라갑니다.
+              </p>
+            ) : null}
             {episode.youtubeVideoId ? (
               <div className="stack">
                 {upload ? (

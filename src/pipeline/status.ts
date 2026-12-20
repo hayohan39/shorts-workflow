@@ -4,6 +4,7 @@
 //   (voice 는 approved·rendering·video_review 에서 여러 번 돌릴 수 있고 상태를 바꾸지 않는다)
 //          ─compose─► video_review ─approve-video─► ready ─upload─► uploaded
 //   어느 단계든 실패 ─► failed (step 에 실패한 단계) ─다시 시도─► 그 단계부터
+//   되돌리기(사람): 영상 승인·업로드 뒤 ─► video_review(canReopenVideo), 대본 승인 뒤 ─► script_review(canReopenScript)
 
 import type { Route } from "@/pipeline/episodes";
 
@@ -194,15 +195,31 @@ export function statusForDone(episode: EpisodeState, step: Step): Status {
 
 /** 사람의 승인·반려 직후의 상태. */
 /** 승인한 대본을 다시 고칠 수 있는 상태(대본 검토로 되돌린다). 업로드한 뒤에는 되돌리지 않는다. */
-const REOPEN_SCRIPT_FROM: readonly Status[] = ["approved", "rendering", "video_review", "ready"];
+const REOPEN_SCRIPT_FROM: readonly Status[] = ["approved", "rendering", "video_review", "ready", "uploaded"];
 /** 대본 승인 뒤 단계에서 실패했으면 그 실패 상태에서도 되돌릴 수 있다. */
-const REOPEN_SCRIPT_FAILED_STEPS: readonly Step[] = ["voice", "render", "compose"];
+const REOPEN_SCRIPT_FAILED_STEPS: readonly Step[] = ["voice", "render", "compose", "upload", "reschedule"];
 
-/** 승인한 대본을 다시 고칠 수 있는가(음악형은 대본이 없어 제외, 진행 중이면 끝난 뒤에). */
+/**
+ * 승인한 대본을 다시 고칠 수 있는가(음악형은 대본이 없어 제외, 진행 중이면 끝난 뒤에).
+ * 유튜브에 올린 뒤에도 되돌릴 수 있다(올린 영상은 그대로 두고, 고친 뒤 새 영상으로 다시 올린다).
+ */
 export function canReopenScript(episode: EpisodeState & { route: Route }): boolean {
   if (episode.route === "music" || isBusy(episode)) return false;
   if (episode.status === "failed") return episode.step !== null && REOPEN_SCRIPT_FAILED_STEPS.includes(episode.step);
   return REOPEN_SCRIPT_FROM.includes(episode.status);
+}
+
+/** 업로드 단계에서 실패했으면 그 실패 상태에서도 영상을 되돌릴 수 있다. */
+const REOPEN_VIDEO_FAILED_STEPS: readonly Step[] = ["upload", "reschedule"];
+
+/**
+ * 승인한(유튜브에 올린) 영상을 영상 검토로 되돌릴 수 있는가. 되돌리면 다시 합성·장면 고치기·대본 되돌리기
+ * (음악형은 이미지·음원 고치기)를 할 수 있고, 다시 승인하면 업로드 대기로 간다.
+ */
+export function canReopenVideo(episode: EpisodeState): boolean {
+  if (isBusy(episode)) return false;
+  if (episode.status === "failed") return episode.step !== null && REOPEN_VIDEO_FAILED_STEPS.includes(episode.step);
+  return episode.status === "ready" || episode.status === "uploaded";
 }
 
 export function statusForDecision(episode: EpisodeState, decision: Decision): Status {

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { UploadText } from "@/pipeline/youtube/metadata";
 import type { ReviewCheck } from "@/pipeline/youtube/review";
 import { ApproveVideoForm, PinnedCommentForm } from "./review-forms";
@@ -111,7 +112,7 @@ export function ReviewCard({
   hint,
   checks,
   approval,
-  approvedNote,
+  reopen = null,
 }: {
   episodeId: number;
   /** 길이·합성 시각 등 */
@@ -119,7 +120,8 @@ export function ReviewCard({
   checks: ReviewCheck[];
   /** open: 승인할 차례 · busy: 작업이 도는 중 · done: 이미 승인함 */
   approval: "open" | "busy" | "done";
-  approvedNote: string;
+  /** 승인한 뒤 되돌리기(영상 다시 고치기). */
+  reopen?: ReactNode;
 }) {
   return (
     <section id="video" className="ws-card">
@@ -145,7 +147,10 @@ export function ReviewCard({
       {approval === "open" ? (
         <ApproveVideoForm episodeId={episodeId} />
       ) : approval === "done" ? (
-        <p className="ok small">✓ 승인한 영상입니다. {approvedNote}</p>
+        <>
+          <p className="ok small">✓ 승인한 영상입니다.</p>
+          {reopen}
+        </>
       ) : null}
     </section>
   );

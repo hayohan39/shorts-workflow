@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canReopenScript,
+  canReopenVideo,
   STATUSES,
   STEP_RULES,
   STEPS,
@@ -24,14 +25,27 @@ describe("승인한 대본 다시 고치기", () => {
       ...idle(status, step),
       route,
     });
-    for (const status of ["approved", "rendering", "video_review", "ready"] as const) expect(canReopenScript(at(status))).toBe(true);
+    for (const status of ["approved", "rendering", "video_review", "ready", "uploaded"] as const) {
+      expect(canReopenScript(at(status))).toBe(true);
+    }
     expect(canReopenScript(at("video_review", null, "clips"))).toBe(true);
-    for (const status of ["queued", "script_review", "uploaded"] as const) expect(canReopenScript(at(status))).toBe(false);
+    for (const status of ["queued", "script_review"] as const) expect(canReopenScript(at(status))).toBe(false);
     expect(canReopenScript(at("video_review", null, "music"))).toBe(false);
     expect(canReopenScript({ ...at("rendering", "render"), stepState: "running" })).toBe(false);
     expect(canReopenScript(at("failed", "compose"))).toBe(true);
     expect(canReopenScript(at("failed", "script"))).toBe(false);
-    expect(canReopenScript(at("failed", "upload"))).toBe(false);
+    expect(canReopenScript(at("failed", "upload"))).toBe(true);
+  });
+
+  it("승인한(올린) 영상은 영상 검토로 되돌릴 수 있다(음악형 포함, 진행 중이면 끝난 뒤에)", () => {
+    for (const status of ["ready", "uploaded"] as const) expect(canReopenVideo(idle(status, "compose"))).toBe(true);
+    expect(canReopenVideo(idle("failed", "upload"))).toBe(true);
+    expect(canReopenVideo(idle("failed", "reschedule"))).toBe(true);
+    for (const status of ["queued", "script_review", "approved", "rendering", "video_review"] as const) {
+      expect(canReopenVideo(idle(status))).toBe(false);
+    }
+    expect(canReopenVideo(idle("failed", "compose"))).toBe(false);
+    expect(canReopenVideo({ status: "uploaded", step: "reschedule", stepState: "running" })).toBe(false);
   });
 });
 

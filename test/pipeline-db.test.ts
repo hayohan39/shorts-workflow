@@ -108,16 +108,44 @@ describe.skipIf(!testDatabaseUrl)("파이프라인 DB (실제 DB)", () => {
     });
   });
 
-  it("승인한 대본 다시 고치기: 대본 검토로 되돌리고 단계 표시를 지운다. 업로드 전까지만", async () => {
+  it("승인한 대본 다시 고치기: 대본 검토로 되돌리고 단계 표시를 지운다. 진행 중이면 되돌리지 않는다", async () => {
     const { createEpisode, getEpisode, reopenScript } = await import("@/pipeline/episodes");
     const { query } = await import("@/lib/db");
     const episode = await createEpisode({ topic: "다시 고치기", outline: "" });
     await expect(reopenScript(episode.id)).rejects.toThrow("다시 고칠 수 없습니다");
     await query("update episodes set status = 'video_review', step = 'compose', step_state = 'done' where id = $1", [episode.id]);
     expect(await reopenScript(episode.id)).toMatchObject({ status: "script_review", step: null, stepState: null });
-    await query("update episodes set status = 'uploaded' where id = $1", [episode.id]);
+    await query("update episodes set status = 'uploaded', step = 'reschedule', step_state = 'running' where id = $1", [episode.id]);
     await expect(reopenScript(episode.id)).rejects.toThrow("다시 고칠 수 없습니다");
     expect((await getEpisode(episode.id))?.status).toBe("uploaded");
+  });
+
+  it("올린 쇼츠 되돌리기: 영상 검토(또는 대본 검토)로 가고, 다시 올릴 수 있게 영상 ID·예약을 비운다. 업로드 기록은 남는다", async () => {
+    const { createEpisode, getEpisode, latestUpload, reopenScript, reopenVideo, saveUpload } = await import("@/pipeline/episodes");
+    const { query } = await import("@/lib/db");
+    const episode = await createEpisode({ topic: "올린 뒤 고치기", outline: "" });
+    await query("update episodes set status = 'video_review', step = 'compose', step_state = 'done' where id = $1", [episode.id]);
+    await expect(reopenVideo(episode.id)).rejects.toThrow("영상을 되돌릴 수 없습니다");
+
+    // 업로드 대기(아직 안 올림)는 업로드 계획을 그대로 둔 채 되돌린다.
+    const at = new Date("2027-01-01T03:00:00Z");
+    await query("update episodes set status = 'ready', scheduled_at = $2, upload_privacy = 'private' where id = $1", [episode.id, at]);
+    expect(await reopenVideo(episode.id)).toMatchObject({ status: "video_review", step: null, scheduledAt: at, uploadPrivacy: "private" });
+
+    await saveUpload(episode.id, "abcdefghijk", "private", at);
+    await query("update episodes set status = 'uploaded', step = 'upload', step_state = 'done' where id = $1", [episode.id]);
+    expect(await reopenVideo(episode.id)).toMatchObject({
+      status: "video_review",
+      youtubeVideoId: null,
+      scheduledAt: null,
+      uploadPrivacy: null,
+    });
+    expect(await latestUpload(episode.id)).toMatchObject({ privacy: "private" });
+
+    await saveUpload(episode.id, "abcdefghijl", "public");
+    await query("update episodes set status = 'uploaded' where id = $1", [episode.id]);
+    expect(await reopenScript(episode.id)).toMatchObject({ status: "script_review", youtubeVideoId: null });
+    expect((await getEpisode(episode.id))?.youtubeVideoId).toBeNull();
   });
 
   it("구현되지 않은 단계는 실패로 기록된다", async () => {

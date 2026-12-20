@@ -31,7 +31,7 @@ import { EXAMPLE_NOTE_MAX, getEpisodeExample } from "@/pipeline/examples";
 import { ExampleButtons } from "@/components/example-buttons";
 import { getSettings } from "@/pipeline/settings";
 import { TAIL_SECONDS, hardMaxSeconds, lengthLabel, lengthRules, sceneRangeLabel } from "@/pipeline/script/schema";
-import { canReopenScript, isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
+import { canReopenScript, canReopenVideo, isBusy, STEP_LABELS, STEP_STATE_LABELS, STEP_TYPICAL_DURATION } from "@/pipeline/status";
 import { estimateScenesUsd, sceneUsd, scenesDone, usdLabel, VIDEO_USD_PER_SECOND_LABEL } from "@/pipeline/steps/render";
 import { studioUrl, watchUrl } from "@/pipeline/youtube/links";
 import { buildUploadText, hasAiScenes } from "@/pipeline/youtube/metadata";
@@ -63,7 +63,7 @@ import { ScriptReview } from "./script-review";
 import { PhonePreview } from "./phone-preview";
 import { ReviewCard, YoutubeSheets } from "./youtube-sheets";
 import { reviewChecks } from "@/pipeline/youtube/review";
-import { ReopenScriptButton } from "./reopen-script-button";
+import { ReopenScriptButton, ReopenVideoButton } from "./reopen-buttons";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +90,8 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
     getEpisodeExample(id),
   ]);
   if (!episode) notFound();
+  // 올린 쇼츠를 되돌렸으면 영상 ID 는 비었고, 예전 업로드 기록만 남아 있다.
+  const previousUpload = episode.youtubeVideoId ? null : upload;
   const channel = await getChannel(episode.channel);
   if (!channel) notFound();
   // 음악형은 대본·내레이션이 없어 화면이 따로 있다.
@@ -372,7 +374,7 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
                   {canReopenScript(episode) ? (
                     <details className="ws-fold">
                       <summary>대본 다시 고치기</summary>
-                      <ReopenScriptButton episodeId={episode.id} />
+                      <ReopenScriptButton episodeId={episode.id} uploaded={Boolean(episode.youtubeVideoId)} />
                     </details>
                   ) : null}
                   <ExampleButtons kind="script" sourceId={episode.id} saved={example} noteMax={EXAMPLE_NOTE_MAX} />
@@ -459,7 +461,7 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
                       ? null
                       : busy
                         ? "진행 중인 단계가 끝난 뒤에 바꿀 수 있습니다."
-                        : "영상을 승인한 뒤라 바꿀 수 없습니다. 미리보기로만 볼 수 있습니다.",
+                        : "영상을 승인한 뒤입니다. 바꾸려면 “올리기 전 확인”의 “영상 다시 고치기”로 되돌리세요.",
                     canRecompose: step === "compose" && canDispatch,
                   }
                 : null
@@ -501,7 +503,15 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
               hint={`${review.seconds.toFixed(1)}초 · 목소리 ${review.voiceName} · ${review.composedAt} 합성`}
               checks={review.checks}
               approval={episode.status !== "video_review" ? "done" : busy ? "busy" : "open"}
-              approvedNote="고치려면 장면을 다시 만들거나 다시 합성하세요."
+              reopen={
+                canReopenVideo(episode) ? (
+                  <ReopenVideoButton
+                    episodeId={episode.id}
+                    uploaded={Boolean(episode.youtubeVideoId)}
+                    hint="배속·자막 크기를 바꿔 다시 합성하거나 장면을 다시 만들 수 있고, 대본까지 고치려면 이어서 대본 칸의 “대본 다시 고치기”를 누르세요."
+                  />
+                ) : null
+              }
             />
           ) : (
             <section id="video" className="ws-card ws-card-muted">
@@ -512,6 +522,15 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
 
           <section id="upload" className="ws-card">
             <h2>업로드</h2>
+            {!episode.youtubeVideoId && previousUpload?.youtubeUrl ? (
+              <p className="muted small">
+                되돌리기 전에 올린 영상:{" "}
+                <a href={previousUpload.youtubeUrl} target="_blank" rel="noreferrer">
+                  유튜브에서 보기
+                </a>{" "}
+                · 다시 올리면 새 영상으로 올라갑니다.
+              </p>
+            ) : null}
             {episode.youtubeVideoId ? (
               <div className="stack">
                 {upload ? (
