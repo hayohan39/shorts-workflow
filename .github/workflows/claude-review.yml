@@ -117,10 +117,18 @@ jobs:
           claude_args: ${{ env.REVIEW_ARGS }}
           prompt: ${{ steps.prompt.outputs.text }}
 
-      # 판정을 정해진 형식(JSON)으로 내지 않고 끝나는 때가 있다(2026-12-17 #104). 그때만 한 번 더 시도한다.
+      # 판정을 정해진 형식(JSON)으로 내지 않고 끝나거나(2026-12-17 #104), 형식만 맞고 내용이 "test" 인 채
+      # 제출되는 때가 있다(2026-12 #113·#114·#117). scripts/review-result.mjs 가 쓸 수 없다고 하면 한 번 더 시도한다.
+      - name: Check review
+        id: check
+        if: steps.pr.outputs.number != ''
+        env:
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+        run: node scripts/review-result.mjs
+
       - name: Claude review (retry)
         id: retry
-        if: steps.pr.outputs.number != '' && steps.claude.outputs.structured_output == ''
+        if: steps.pr.outputs.number != '' && steps.check.outputs.ok != 'true'
         continue-on-error: true
         uses: anthropics/claude-code-action@v1
         with:
@@ -130,11 +138,22 @@ jobs:
           claude_args: ${{ env.REVIEW_ARGS }}
           prompt: ${{ steps.prompt.outputs.text }}
 
+      - name: Check review (retry)
+        id: check_retry
+        if: steps.pr.outputs.number != '' && steps.check.outputs.ok != 'true'
+        env:
+          RESULT: ${{ steps.retry.outputs.structured_output }}
+        run: node scripts/review-result.mjs
+
+      # 확인을 통과한 결과만 쓴다. 둘 다 못 쓰면 판정 없이 "리뷰 실패" 를 남기고 라벨도 붙이지 않는다.
       - name: Comment and label
         if: steps.pr.outputs.number != ''
         env:
           PR: ${{ steps.pr.outputs.number }}
-          RESULT: ${{ steps.claude.outputs.structured_output || steps.retry.outputs.structured_output }}
+          RESULT: >-
+            ${{ steps.check.outputs.ok == 'true' && steps.claude.outputs.structured_output
+            || steps.check_retry.outputs.ok == 'true' && steps.retry.outputs.structured_output || '' }}
+          REASONS: ${{ steps.check.outputs.reason }} / ${{ steps.check_retry.outputs.reason }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           marker="<!-- claude-review sha=$SHA -->"
@@ -144,8 +163,8 @@ jobs:
             body=$(printf '%s\n### 🤖 Claude 리뷰 — `%s`\n\n%s\n\n%s\n\n**%s**\n\n<sub>PR 당 1회(통과하면 `ai-reviewed` 라벨) · [실행 로그](%s)</sub>' \
               "$marker" "${SHA:0:7}" "$(jq -r .summary <<<"$RESULT")" "$(jq -r .findings <<<"$RESULT")" "$line" "$RUN_URL")
           else
-            body=$(printf '%s\n### 🤖 Claude 리뷰 — `%s`\n\n두 번 시도했지만 리뷰가 결과를 남기지 못했습니다(시크릿 없음·사용량 한도·장애). [실행 로그](%s)를 확인하고, 필요하면 `@claude 리뷰해줘` 로 코멘트하세요.' \
-              "$marker" "${SHA:0:7}" "$RUN_URL")
+            body=$(printf '%s\n### 🤖 Claude 리뷰 — `%s`\n\n**⚠️ 리뷰 실패** — 두 번 시도했지만 쓸 수 있는 결과가 없습니다(1차 / 2차: %s). 판정이 없으니 직접 확인하세요. [실행 로그](%s)를 보고, 필요하면 `@claude 리뷰해줘` 로 코멘트하세요.' \
+              "$marker" "${SHA:0:7}" "$REASONS" "$RUN_URL")
           fi
           existing=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- claude-review"))) | .id' | head -n1)
