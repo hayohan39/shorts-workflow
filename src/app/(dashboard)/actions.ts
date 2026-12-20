@@ -21,9 +21,11 @@ import {
   saveUpload,
   setPinnedComment,
   setReschedule,
+  setComposeSettings,
   setScriptDirection,
   setUploadPlan,
   setVoiceSelection,
+  composeSettings,
 } from "@/pipeline/episodes";
 import { lengthRules, parseTargetSeconds } from "@/pipeline/script/schema";
 import { latestScript, NOTE_MAX, saveEditedScript, setReviewerNote } from "@/pipeline/scripts";
@@ -161,6 +163,33 @@ export async function deleteEpisodeAction(_prev: SimpleState, formData: FormData
   }
   refresh();
   return {};
+}
+
+/**
+ * 작업실 "편집"의 배속·자막 크기 저장(다음 합성부터 반영). recompose 를 주면 저장한 뒤 바로 다시 합성한다(무료).
+ */
+export async function saveComposeSettingsAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {
+  await requireSession();
+  const id = episodeId(formData);
+  if (!id) return { error: "잘못된 요청입니다." };
+  const recompose = formData.get("recompose") === "1";
+  if (recompose) {
+    const availability = dispatchAvailability();
+    if (!availability.ok) return { error: availability.reason };
+  }
+  try {
+    await setComposeSettings(id, {
+      narrationSpeed: Number(formData.get("narrationSpeed")),
+      subtitleFont: Number(formData.get("subtitleFont")),
+    });
+    if (recompose) await triggerStep(id, "compose", createDispatcher());
+  } catch (error) {
+    refresh();
+    if (error instanceof RangeError || error instanceof TransitionError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
 }
 
 /** 대본 탭의 대본 방향 저장(다음 대본 생성부터 반영). */
@@ -337,7 +366,7 @@ export async function editScriptAction(_prev: SimpleState, formData: FormData): 
         description: String(formData.get("description") ?? ""),
         tags: String(formData.get("tags") ?? ""),
       },
-      lengthRules(episode.targetSeconds, { speed: channel?.narrationSpeed, range: channel?.lengthRange }),
+      lengthRules(episode.targetSeconds, { speed: composeSettings(episode, channel).narrationSpeed, range: channel?.lengthRange }),
       channel?.descriptionFooter,
     );
   } catch (error) {

@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { activeCharacter } from "@/pipeline/character";
 import { listPicks, pickCountOk, pickRangeLabel } from "@/pipeline/clips/picks";
-import type { Episode } from "@/pipeline/episodes";
+import { composeSettings, type Episode } from "@/pipeline/episodes";
 import { readAnthropicKey } from "@/pipeline/providers/anthropic";
 import { createSender, describeUsage, generateScript, ScriptGenerationError, type SendMessage } from "@/pipeline/script/generate";
 import { DEFAULT_SCRIPT_MODEL } from "@/pipeline/script/model";
@@ -45,7 +45,7 @@ export async function runScriptStep(
       rules: {
         ...lengthRules(episode.targetSeconds, {
           ...(episode.route === "clips" ? { scenes: picks.length } : {}),
-          speed: channel?.narrationSpeed,
+          speed: composeSettings(episode, channel).narrationSpeed,
           range: channel?.lengthRange,
         }),
         imageOnly: episode.route === "ai",

@@ -1048,7 +1048,7 @@ input[type="range"] {
 }
 
 /* 합성 자막과 같은 비율: 1080px 폭 기준 글씨, 아래에서 520px 위, 흰 글씨 + 검은 테두리 */
-.subtitle-preview span {
+.subtitle-preview > span {
   position: absolute;
   left: 7%;
   right: 7%;
@@ -1999,6 +1999,10 @@ button.danger {
   .ws-preview {
     position: sticky;
     top: calc(var(--topbar-h, 0rem) + 1rem);
+    /* 휴대폰 + 편집이 화면보다 길면 이 칸만 스크롤한다(아래가 잘리지 않게). */
+    max-height: calc(100dvh - var(--topbar-h, 0rem) - 2rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 }
 
@@ -2266,6 +2270,8 @@ main .ws-card {
   overflow: hidden;
   border-radius: 1.85rem;
   background: #000;
+  /* 자막 글씨를 화면 폭 기준(1080px 폭의 px)으로 맞추기 위해 */
+  container-type: inline-size;
 }
 
 /* 장면 미리보기: 좌우 밀기는 장면 넘기기에 쓰고 세로 스크롤은 브라우저에 맡긴다(완성 영상의 재생바 끌기는 막지 않는다). */
@@ -2318,25 +2324,57 @@ main .ws-card {
   border-radius: 999px;
 }
 
-/* 합성 자막과 비슷하게(굵은 흰 글씨 + 검은 테두리) */
+/* 합성 자막과 같은 비율(compose/ass.ts Caption): 1080px 폭 기준 글씨, 좌우 80px, 아래에서 520px 위, 흰 글씨 + 검은 테두리 */
 .device-subtitle {
   position: absolute;
-  left: 0.9rem;
-  right: 0.9rem;
-  top: 58%;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  left: 7.4%;
+  right: 7.4%;
+  bottom: 27%;
   color: #fff;
-  font-size: 1.05rem;
+  font-size: calc(var(--font, 72) * 100cqw / 1080);
   font-weight: 900;
-  line-height: 1.35;
+  line-height: 1.25;
   text-align: center;
   text-shadow:
-    0 2px 0 #000,
-    0 0 8px rgb(0 0 0 / 0.7);
+    0 0 1px #000,
+    0 0 2px #000,
+    0 0 3px #000;
   pointer-events: none;
+}
+
+.caption-line {
+  display: block;
+}
+
+/* 숫자·연도는 합성처럼 노란색 */
+.caption-line b {
+  color: #ffff00;
+  font-weight: inherit;
+}
+
+/* 작업실 "편집": 미리보기 아래 배속·자막 크기 */
+.compose-settings {
+  width: 100%;
+  padding: 0.85rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+}
+
+.compose-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.compose-settings h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.compose-sample {
+  width: 10rem;
+  margin: 0 auto;
 }
 
 .device-dots {

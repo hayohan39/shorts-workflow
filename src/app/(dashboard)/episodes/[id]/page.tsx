@@ -16,7 +16,10 @@ import { canPick, listPicks, pickCountOk } from "@/pipeline/clips/picks";
 import { isSelectable } from "@/pipeline/clips/select";
 import { episodeCollection, isJobBusy, listAdoptedClips, listClips } from "@/pipeline/clips/store";
 import {
+  canEditCompose,
   canEditDirection,
+  composeSettings,
+  composedWith,
   getEpisode,
   latestUpload,
   PINNED_COMMENT_MAX,
@@ -107,7 +110,8 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
   const [found, picks] = collection ? await Promise.all([listClips(collection.id), listPicks(episode.id)]) : [[], []];
   const searching = collection ? isJobBusy(collection.status, collection.updatedAt) : false;
   const adopting = collection ? isJobBusy(collection.adoptStatus, collection.updatedAt) : false;
-  const rules = lengthRules(episode.targetSeconds, { speed: channel.narrationSpeed, range: channel.lengthRange });
+  const compose = composeSettings(episode, channel);
+  const rules = lengthRules(episode.targetSeconds, { speed: compose.narrationSpeed, range: channel.lengthRange });
   const picked = picks.length > 0 && pickCountOk(episode, picks.length);
 
   const busy = isBusy(episode);
@@ -444,7 +448,22 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
             }
             scenes={previewScenes}
             narrationUrl={narrationUrl}
-            narrationSpeed={channel.narrationSpeed}
+            edit={
+              script
+                ? {
+                    episodeId: episode.id,
+                    saved: compose,
+                    composed: finalVideo ? composedWith(finalVideo.meta) : null,
+                    music: false,
+                    lockedReason: canEditCompose(episode)
+                      ? null
+                      : busy
+                        ? "진행 중인 단계가 끝난 뒤에 바꿀 수 있습니다."
+                        : "영상을 승인한 뒤라 바꿀 수 없습니다. 미리보기로만 볼 수 있습니다.",
+                    canRecompose: step === "compose" && canDispatch,
+                  }
+                : null
+            }
             shorts={review ? { channel: channel.name, emoji: channel.emoji, title: review.text.title } : null}
           />
         </aside>

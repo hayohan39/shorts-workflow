@@ -299,7 +299,7 @@ describe.skipIf(!testDatabaseUrl || !hasFfmpeg)("영상 합성 (실제 DB·실�
 
   it("장면 4개 + 내레이션 → 1080×1920 영상을 만들어 저장한다", async () => {
     const { query } = await import("@/lib/db");
-    const { createEpisode, getEpisode } = await import("@/pipeline/episodes");
+    const { createEpisode, getEpisode, setComposeSettings } = await import("@/pipeline/episodes");
     const { saveScript } = await import("@/pipeline/scripts");
     const { toDraft } = await import("@/pipeline/script/schema");
     const { listAssets, saveAsset } = await import("@/pipeline/assets");
@@ -360,10 +360,21 @@ describe.skipIf(!testDatabaseUrl || !hasFfmpeg)("영상 합성 (실제 DB·실�
     expect(again.seconds).toBeCloseTo(8 + 0.4, 0);
     const [latest] = await listAssets(episode.id, "final");
     expect(latest.meta.sceneAssetIds).toContain(clipAsset.id);
+    // 채널 기본값(1.0배·72px)으로 합성했고, 쓴 값을 남긴다.
+    expect(latest.meta).toMatchObject({ narrationSpeed: 1, subtitleFont: 72 });
+
+    // 이 편에서 고른 배속·자막 크기로 합성한다: 1.5배면 말하는 시간이 2/3 로 줄어든다(장면 최소 길이는 그대로).
+    await setComposeSettings(episode.id, { narrationSpeed: 1.5, subtitleFont: 60 });
+    const faster = await runComposeStep((await getEpisode(episode.id))!, { deps });
+    expect(faster.seconds).toBeLessThan(again.seconds - 1);
+    expect(faster.seconds).toBeCloseTo(planTimeline(validSubmission().scenes, 8 / 1.5).total, 0);
+    const [fast] = await listAssets(episode.id, "final");
+    expect(fast.meta).toMatchObject({ narrationSpeed: 1.5, subtitleFont: 60 });
+    await setComposeSettings(episode.id, { narrationSpeed: 1, subtitleFont: 72 });
 
     // 내레이션이 길어 영상이 1분을 넘으면 합성하지 않는다(완성 영상도 늘지 않는다).
     await saveAsset({ episodeId: episode.id, kind: "voice", model: "eleven_v3", credits: 80, url: "https://blob.example/n60.mp3", meta: {} });
     await expect(runComposeStep((await getEpisode(episode.id))!, { deps })).rejects.toThrow(/영상이 60\.\d초가 됩니다\(59\.5초까지\)/);
-    expect(await listAssets(episode.id, "final")).toHaveLength(2);
+    expect(await listAssets(episode.id, "final")).toHaveLength(3);
   }, 180_000);
 });
