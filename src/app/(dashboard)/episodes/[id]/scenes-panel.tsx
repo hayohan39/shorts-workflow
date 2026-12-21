@@ -61,6 +61,7 @@ export function ScenesPanel({
                   {asset ? costText(asset) : ""}
                   {isClip && asset.meta.title ? ` · ${String(asset.meta.title)}` : ""}
                   {scene.realistic_person ? " · 실사풍 인물" : ""}
+                  {asset ? characterLabel(asset.meta) : ""}
                 </div>
                 <p className="scene-text">{scene.narration}</p>
                 <details className="scene-more">
@@ -164,4 +165,10 @@ function costText(asset: Asset): string {
     : asset.credits
       ? ` · ${asset.credits}크레딧`
       : " · 무료";
+}
+
+/** 캐릭터 참고 이미지·표현 지침을 넣어 만든 장면이면 표시한다(지침이 실제로 들어갔는지 확인용). */
+export function characterLabel(meta: Record<string, unknown>): string {
+  if (meta.character !== true) return "";
+  return typeof meta.characterNotes === "string" ? " · 캐릭터 참고·표현 지침" : " · 캐릭터 참고";
 }

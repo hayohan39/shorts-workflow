@@ -1,5 +1,5 @@
 import type { Episode } from "@/pipeline/episodes";
-import { activeCharacter, characterPrompt } from "@/pipeline/character";
+import { activeCharacter, characterMeta, characterPrompt } from "@/pipeline/character";
 import { getChannel } from "@/pipeline/channels";
 import { listAssets, saveAsset, type Asset } from "@/pipeline/assets";
 import { createBlobPut, readBlobToken, type BlobPut } from "@/pipeline/providers/blob";
@@ -225,7 +225,7 @@ export async function runRenderStep(
         scriptVersion: script.version,
         prompt: scene.prompt,
         costUsd: made.costUsd,
-        ...(withRef ? { character: true } : {}),
+        ...(withRef ? characterMeta(character) : {}),
         ...(redo ? { redo: true } : {}),
       },
     });

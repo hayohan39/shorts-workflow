@@ -229,7 +229,11 @@ describe.skipIf(!testDatabaseUrl)("장면 생성 (실제 DB, 가짜 Gemini·Blob
     expect(images.find((s) => s.prompt === validSubmission().scenes[3].prompt)).toBeDefined();
     expect((await listAssets(episode.id)).find((a) => a.sceneNo === 2)?.meta.prompt).toBe(validSubmission().scenes[1].prompt);
     expect(images.find((s) => s.prompt === validSubmission().scenes[3].prompt)?.references).toBe(0);
-    expect((await listAssets(episode.id)).find((a) => a.sceneNo === 2)?.meta).toMatchObject({ character: true });
+    expect(withCharacter.prompt).toContain("same art style as the reference image");
+    expect((await listAssets(episode.id)).find((a) => a.sceneNo === 2)?.meta).toMatchObject({
+      character: true,
+      characterNotes: "발톱은 그리지 않는다.",
+    });
 
     // 꺼 두면 캐릭터 장면 표시가 있어도 글로만
     await updateCharacter("raccoon", { name: "라쿤씨", description: "", imageNotes: "", enabled: false });
