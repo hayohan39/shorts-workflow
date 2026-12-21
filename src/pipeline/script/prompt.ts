@@ -66,7 +66,7 @@ export interface PromptInput {
   /** 최근 다른 편의 훅과 장면 구성(겹치지 않게). */
   recentEpisodes: { title: string; hook: string; sceneKinds: string }[];
   /** 채널 대표 캐릭터(참고 이미지가 있고 사용으로 켠 채널만). 없으면 character 는 모두 false. */
-  character?: { name: string; description: string } | null;
+  character?: { name: string; description: string; imageNotes?: string } | null;
   /** 무료 영상 클립을 먼저 고른 편(clips 길)이면 장면 순서대로의 클립. 없으면 AI 로 장면을 만든다. */
   clips?: { title: string; keyword: string; seconds: number | null; media?: "video" | "image" }[];
   /** 사용자가 고른 참고 대본(좋은 예·피할 예) 블록. examples.ts 의 exampleLines. */
@@ -143,11 +143,15 @@ export function lengthLine(rules: LengthRules): string {
 }
 
 /** 채널 대표 캐릭터 안내. 캐릭터가 나오는 이미지 장면만 참고 이미지로 만든다(영상 장면은 기존대로). */
-export function characterLines(character: { name: string; description: string } | null): string[] {
+export function characterLines(character: { name: string; description: string; imageNotes?: string } | null): string[] {
   if (!character) return ["이 채널은 대표 캐릭터를 쓰지 않는다. 모든 장면의 character 는 false 로 한다."];
   const name = character.name.trim() || "채널 대표 캐릭터";
+  const notes = character.imageNotes?.trim();
   return [
     `채널 대표 캐릭터: ${name}${character.description.trim() ? ` — ${character.description.trim()}` : ""}`,
+    ...(notes
+      ? [`캐릭터 표현 지침(이미지에 그대로 붙는다. character 가 true 인 장면 prompt 는 이와 어긋나는 묘사·분위기를 쓰지 않는다): ${notes}`]
+      : []),
     "캐릭터가 나오면 어울리는 AI 이미지 장면(kind image)만 character 를 true 로 한다(보통 1~2개, 억지로 넣지 않는다). 영상 장면은 false.",
     "character 가 true 인 장면의 prompt 에는 캐릭터의 행동·표정·자세·배경만 쓰고 생김새는 쓰지 않는다(참고 이미지로 생김새를 맞춘다). 'the character from the reference image' 로 가리킨다.",
   ];

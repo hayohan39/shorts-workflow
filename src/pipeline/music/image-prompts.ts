@@ -21,7 +21,8 @@ Submit them with the submit_images tool; that submission is the result of this t
 - Never depict a real person, a real singer, a celebrity look-alike, or a real brand or trademark. If the concept names one, describe a generic equivalent instead.
 - Each prompt: 1-3 sentences, concrete subjects and composition, no camera jargon lists.
 - If a channel guide or a direction for this song is given (written in Korean), follow it for style, mood and subjects, while still obeying the rules above.
-- characters: one boolean per scene, in order. If a channel character is given, set true for scenes where the character should appear (usually most scenes, but only where it fits); those images are made from the character's reference image, so describe only the character's action, expression, pose and setting, never its looks, and refer to it as "the character from the reference image". If no channel character is given, set all to false.`;
+- characters: one boolean per scene, in order. If a channel character is given, set true for scenes where the character should appear (usually most scenes, but only where it fits); those images are made from the character's reference image, so describe only the character's action, expression, pose and setting, never its looks, and refer to it as "the character from the reference image". If no channel character is given, set all to false.
+- If character drawing rules are given (in Korean), they describe how the channel wants its images to look. Choose the shared style so it does not contradict them (for example bright and cute if they ask for that, not gritty, dark or realistic), and keep the character in the art style of its reference image.`;
 
 export interface ImagePromptRequest {
   title: string;
@@ -32,7 +33,7 @@ export interface ImagePromptRequest {
   /** 이번 곡 제작 방향(가사 탭) */
   direction?: string;
   /** 채널 대표 캐릭터(참고 이미지가 있고 사용으로 켠 채널만) */
-  character?: { name: string; description: string } | null;
+  character?: { name: string; description: string; imageNotes?: string } | null;
 }
 
 export interface ImagePrompts {
@@ -61,6 +62,7 @@ export function buildImagePromptsMessage(request: ImagePromptRequest): string {
       ? [
           "",
           `Channel character: ${request.character.name.trim() || "the channel mascot"}${request.character.description.trim() ? ` (described in Korean: ${request.character.description.trim()})` : ""}`,
+          ...(request.character.imageNotes?.trim() ? ["Character drawing rules (in Korean, must follow):", request.character.imageNotes.trim()] : []),
         ]
       : ["", "Channel character: none (set all characters to false)"]),
     "",

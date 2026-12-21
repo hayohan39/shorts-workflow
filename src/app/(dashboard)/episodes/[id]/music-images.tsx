@@ -8,7 +8,7 @@ import { sceneCount, type ImagePlan } from "@/pipeline/music/scenes";
 import { sceneUsd, usdLabel } from "@/pipeline/steps/render";
 import { ClearPlanButton, ImagePlanForm, ReopenMusicButton, SceneImageUploader } from "./image-forms";
 import { RunStepButton } from "./run-step-button";
-import { SceneThumb } from "./scenes-panel";
+import { characterLabel, SceneThumb } from "./scenes-panel";
 
 // 하박 이미지 칸: 장면 구성(구간을 가사 줄 경계로 나눔) · 장면별 썸네일과 가사 · 프롬프트 고치기 · 직접 올리기.
 // 이미지 만들기(render)는 Gemini 이미지(장당 약 $0.05)를 쓴다. 버튼에 예상 비용을 적고, 누르는 것이 실행 확인이다.
@@ -74,6 +74,7 @@ export function MusicImagesPanel({
                         ? ` · 약 $${image.meta.costUsd.toFixed(2)}`
                         : ` · ${image.credits}크레딧`
                       : ""}
+                    {image ? characterLabel(image.meta) : ""}
                   </div>
                   <p className="scene-text prewrap">{sung.length ? sung.join("\n") : "(간주)"}</p>
                   {editable ? (

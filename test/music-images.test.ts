@@ -124,6 +124,10 @@ describe("하박 이미지 프롬프트", () => {
     const none = fakeSend([reply({ style: "s", prompts: ["a", "b"], characters: [true, true] })]);
     expect((await writeImagePrompts(base, { model: "m", send: none.send })).characters).toEqual([false, false]);
     expect(buildImagePromptsMessage(base)).toContain("Channel character: none");
+    // 표현 지침을 프롬프트 쓰는 Claude 에게도 보낸다(공통 스타일이 지침과 어긋나지 않게)
+    const withNotes = buildImagePromptsMessage({ ...base, character: { name: "하박", description: "", imageNotes: " 귀엽고 밝게 " } });
+    expect(withNotes).toContain("Character drawing rules (in Korean, must follow):\n귀엽고 밝게");
+    expect(buildImagePromptsMessage({ ...base, character: { name: "하박", description: "" } })).not.toContain("drawing rules");
   });
 
   const request = {

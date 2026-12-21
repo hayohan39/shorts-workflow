@@ -18,7 +18,7 @@ import {
   usdLabel,
   type RenderStepDeps,
 } from "@/pipeline/steps/render";
-import { activeCharacter, characterPrompt } from "@/pipeline/character";
+import { activeCharacter, characterMeta, characterPrompt } from "@/pipeline/character";
 import { getChannel } from "@/pipeline/channels";
 import { meterClaude, recordUsage } from "@/pipeline/usage";
 
@@ -69,7 +69,7 @@ export async function runMusicImagesStep(
         concept: episode.outline,
         scenes: sections,
         ...(await musicGuidance(episode)),
-        character: character ? { name: character.name, description: character.description } : null,
+        character: character ? { name: character.name, description: character.description, imageNotes: character.imageNotes } : null,
       },
       { model, send: meterClaude(deps.send, { kind: "music_prompts", episodeId: episode.id, channel: episode.channel }) },
     );
@@ -117,7 +117,7 @@ export async function runMusicImagesStep(
         planVersion: current.version,
         prompt,
         costUsd: made.costUsd,
-        ...(withRef ? { character: true } : {}),
+        ...(withRef ? characterMeta(character) : {}),
       },
     });
     await recordUsage({

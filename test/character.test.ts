@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   activeCharacter,
+  characterMeta,
   characterPrompt,
+  REFERENCE_STYLE_RULE,
   characterUploadPath,
   isCharacterBlobUrl,
   parseCharacterUploadPath,
@@ -29,11 +31,15 @@ describe("채널 대표 캐릭터", () => {
     expect(characterRefs(null)).toBeNull();
   });
 
-  it("표현 지침이 있으면 캐릭터 장면 이미지 프롬프트 끝에 붙인다", () => {
+  it("캐릭터 장면 이미지 프롬프트: 참고 이미지 그림체를 따르게 하고, 표현 지침이 있으면 끝에 붙인다", () => {
     expect(characterPrompt("raccoon waving", { imageNotes: " 발톱은 그리지 않는다. " })).toBe(
-      "raccoon waving\n\nCharacter drawing rules (must follow): 발톱은 그리지 않는다.",
+      `raccoon waving\n\n${REFERENCE_STYLE_RULE}\n\nCharacter drawing rules (must follow): 발톱은 그리지 않는다.`,
     );
-    expect(characterPrompt("raccoon waving", { imageNotes: "  " })).toBe("raccoon waving");
+    expect(characterPrompt("raccoon waving", { imageNotes: "  " })).toBe(`raccoon waving\n\n${REFERENCE_STYLE_RULE}`);
+    expect(REFERENCE_STYLE_RULE).toContain("same art style as the reference image");
+    // 기록에는 그때 보낸 표현 지침을 남긴다(적용됐는지 나중에 확인)
+    expect(characterMeta({ imageNotes: " 귀엽게 " })).toEqual({ character: true, characterNotes: "귀엽게" });
+    expect(characterMeta({ imageNotes: "" })).toEqual({ character: true });
   });
 
   it("업로드 경로는 채널 폴더, 주소는 우리 Blob 의 그 채널 폴더만", () => {
@@ -57,5 +63,10 @@ describe("채널 대표 캐릭터", () => {
       "채널 대표 캐릭터: 라쿤씨 — 안경 쓴 너구리",
     );
     expect(characterLines(null).join("")).toContain("모든 장면의 character 는 false");
+    // 표현 지침도 대본을 쓰는 Claude 에게 알려, 장면 프롬프트가 지침과 어긋나지 않게 한다
+    expect(characterLines({ name: "라쿤씨", description: "", imageNotes: "귀엽게 그린다." }).join("\n")).toContain(
+      "캐릭터 표현 지침(이미지에 그대로 붙는다. character 가 true 인 장면 prompt 는 이와 어긋나는 묘사·분위기를 쓰지 않는다): 귀엽게 그린다.",
+    );
+    expect(characterLines({ name: "라쿤씨", description: "" }).join("\n")).not.toContain("표현 지침");
   });
 });
