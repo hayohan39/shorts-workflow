@@ -7,7 +7,7 @@ import {
   MUSIC_IDEAS_SYSTEM_PROMPT,
   type IdeaRequest,
 } from "@/pipeline/ideas/generate";
-import { SUNO_LENGTH, sunoPrompt } from "@/pipeline/music/suno";
+import { sunoPrompt } from "@/pipeline/music/suno";
 import { musicEpisodeFromIdea } from "@/pipeline/music/from-idea";
 import { DIRECTION_MAX } from "@/pipeline/script/schema";
 import type { SendMessage } from "@/pipeline/script/generate";
@@ -31,7 +31,7 @@ const song = (category: string) => ({
   style: ` ${STYLE} `,
 });
 
-function fake(music = true) {
+function fake(music = true, seconds = 30) {
   const calls: Params[] = [];
   const send: SendMessage = async (params) => {
     calls.push(structuredClone(params));
@@ -41,7 +41,7 @@ function fake(music = true) {
       role: "assistant",
       model: "claude-haiku-5-5",
       stop_reason: "tool_use",
-      content: [{ type: "tool_use", id: "tu_1", name: "submit_ideas", input: { ideas: CATEGORIES.map((name) => music ? song(name) : { ...song(name), hook: "질문?" }) } }],
+      content: [{ type: "tool_use", id: "tu_1", name: "submit_ideas", input: { ideas: CATEGORIES.map((name) => music ? { ...song(name), target_seconds: seconds } : { ...song(name), hook: "질문?" }) } }],
       usage: { input_tokens: 1_000, output_tokens: 500 },
     } as unknown as Message;
   };
@@ -71,6 +71,25 @@ describe("하박 추천 (Suno 노래 시나리오)", () => {
     expect(buildIdeasPrompt(request)).toContain("기본 길이: 주제에 맞게");
   });
 
+  it.each([
+    { fixed: 20, target: 35, allowed: [20] },
+    { fixed: 55, target: 35, allowed: [55] },
+    { fixed: null, target: 35, allowed: [30, 35, 40] },
+    { fixed: null, target: 55, allowed: [50, 55] },
+  ])("하박 기본 길이 $fixed, 적정 $target 초를 요청과 제출 도구에 맞춘다", async ({ fixed, target, allowed }) => {
+    const { send, calls } = fake(true, fixed ?? target);
+    await generateIdeas(
+      { ...request, defaultSeconds: fixed, lengthRange: { min: 20, target, max: 55 } },
+      { model: "claude-haiku-5-5", send },
+    );
+    const tool = calls[0].tools!.find(t => "name" in t && t.name === "submit_ideas") as Anthropic.Beta.Messages.BetaTool;
+    expect(tool.input_schema.properties).toMatchObject({
+      ideas: { items: { properties: { target_seconds: { enum: allowed } } } },
+    });
+    expect(String(calls[0].messages[0].content)).toContain(`고를 수 있는 길이: ${allowed.join("·")}초`);
+    expect(calls[0].system).not.toMatch(/40초|30~55초/);
+  });
+
   it("다른 채널 기획안에는 style 이 없다", async () => {
     const { send, calls } = fake(false);
     await generateIdeas({ ...request, music: false }, { model: "claude-haiku-5-5", send });
@@ -81,25 +100,25 @@ describe("하박 추천 (Suno 노래 시나리오)", () => {
   });
 
   it("고른 기획안 → 하박 쇼츠: 컨셉에 Suno 프롬프트·느낌, 제작 방향에 기획", () => {
-    const legacy = { hook: "주문이 자꾸 바뀐다", musicStyle: "chill lo-fi hip hop" };
+    const legacy = { targetSeconds: 45, hook: "주문이 자꾸 바뀐다", musicStyle: "chill lo-fi hip hop" };
     const fields = musicEpisodeFromIdea(
       legacy,
       { title: " 맥도날드 주문 랩 ", outline: "키오스크에서 빅맥세트 주문.\n 마지막에 맥플러리 추가.", direction: "느긋하게" },
     );
     expect(fields.topic).toBe(" 맥도날드 주문 랩 ");
     expect(fields.outline).toBe(
-      `Suno 프롬프트: 키오스크에서 빅맥세트 주문. 마지막에 맥플러리 추가. 느낌: chill lo-fi hip hop. 길이: ${SUNO_LENGTH}`,
+      `Suno 프롬프트: 키오스크에서 빅맥세트 주문. 마지막에 맥플러리 추가. 느낌: chill lo-fi hip hop. 길이: 약 45초`,
     );
     expect(fields.scriptDirection).toBe("느긋하게\n기획: 맥도날드 주문 랩");
-    const long = musicEpisodeFromIdea({ musicStyle: null }, { title: "t", outline: "", direction: "가".repeat(600) });
+    const long = musicEpisodeFromIdea({ musicStyle: null, targetSeconds: 20 }, { title: "t", outline: "", direction: "가".repeat(600) });
     expect(long.scriptDirection).toHaveLength(DIRECTION_MAX);
-    expect(long.outline).toBe(`Suno 프롬프트: 길이: ${SUNO_LENGTH}`);
+    expect(long.outline).toBe("Suno 프롬프트: 길이: 약 20초");
   });
 
   it("Suno 프롬프트(목차 + 느낌 + 길이)가 200자를 넘으면 한 번 줄이게 한다(다른 채널은 길이를 보지 않는다)", () => {
     const long = {
       ...song("주문 랩"),
-      outline: ["가".repeat(80), "나".repeat(73)],
+      outline: ["가".repeat(80), "나".repeat(88)],
       hook: "다".repeat(30),
       style: "r".repeat(24),
     };
@@ -111,11 +130,10 @@ describe("하박 추천 (Suno 노래 시나리오)", () => {
   });
 
   it("Suno 프롬프트에 느낌과 길이만 중복 없이 붙인다", () => {
-    expect(SUNO_LENGTH).toBe("약 40초(최소 30초, 최대 1분)");
-    expect(sunoPrompt(" 한 줄\n\n 두 줄 ")).toBe(`한 줄 두 줄. 길이: ${SUNO_LENGTH}`);
-    const prompt = sunoPrompt("주문 랩.", " lo-fi ");
-    expect(prompt).toBe(`주문 랩. 느낌: lo-fi. 길이: ${SUNO_LENGTH}`);
-    expect(sunoPrompt(prompt, "lo-fi")).toBe(prompt);
+    expect(sunoPrompt(" 한 줄\n\n 두 줄 ", null, 25)).toBe("한 줄 두 줄. 길이: 약 25초");
+    const prompt = sunoPrompt("주문 랩.", " lo-fi ", 55);
+    expect(prompt).toBe("주문 랩. 느낌: lo-fi. 길이: 약 55초");
+    expect(sunoPrompt(prompt, "lo-fi", 55)).toBe(prompt);
   });
 });
 
@@ -139,13 +157,22 @@ describe.skipIf(!testDatabaseUrl)("하박 추천 (실제 DB)", () => {
     const { runIdeaRun } = await import("@/pipeline/ideas/run");
     expect((await store.listCategories("music")).map((c) => c.name)).toEqual(CATEGORIES);
 
+    const { getChannel, updateChannel } = await import("@/pipeline/channels");
+    const settings = { ...(await getChannel("music"))!, youtubeChannelId: "" };
+    await updateChannel("music", { ...settings, defaultSeconds: 45 });
     const run = await store.requestIdeaRun("music", "manual");
-    const { send, calls } = fake();
+    const { send, calls } = fake(true, 45);
     const result = await runIdeaRun(run.id, { send });
     expect(calls[0].system).toBe(MUSIC_IDEAS_SYSTEM_PROMPT);
     expect(String(calls[0].messages[0].content)).toContain("말이 많아지는 순간");
     expect(String(calls[0].messages[0].content)).not.toMatch(/재치|반전|재미를 살린다/);
     expect(result.ideas.map((idea) => [idea.categoryId !== null, idea.musicStyle])).toEqual(CATEGORIES.map(() => [true, STYLE]));
-    expect((await store.listIdeas("music", ["new"]))[0].musicStyle).toBe(STYLE);
+    expect(String(calls[0].messages[0].content)).toContain("기본 길이: 45초");
+    await updateChannel("music", { ...settings, defaultSeconds: 25 });
+    const [saved] = await store.listIdeas("music", ["new"]);
+    expect(saved).toMatchObject({ musicStyle: STYLE, targetSeconds: 45 });
+    const prompt = sunoPrompt(saved.outline, saved.musicStyle, saved.targetSeconds);
+    expect(prompt).toMatch(/길이: 약 45초$/);
+    expect(musicEpisodeFromIdea(saved, { ...saved, direction: "" }).outline).toBe(`Suno 프롬프트: ${prompt}`);
   });
 });

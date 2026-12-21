@@ -169,8 +169,9 @@ export default async function ChannelSettingsPage({ params }: PageProps<"/channe
           ) : null}
           <h3>추천 프롬프트</h3>
           <p className="muted small">
-            기획안을 만들 때 Claude 에게 주는 요청입니다. 형식(제목·훅·목차·길이, 50초까지, 최근 주제 피하기)은 앱이 따로 붙이므로
-            여기에는 내용만 적으면 됩니다. 저장할 때마다 새 버전으로 남고 되돌릴 수 있습니다.
+            기획안을 만들 때 Claude에게 주는 요청입니다. 형식과 길이, 최근 주제를 피하라는 지시는 앱이 붙입니다.
+            {channel.route === "music" && " 노래 길이는 위의 기본 영상 길이에서 설정하세요."}
+            {" "}여기에는 내용만 적으면 됩니다. 저장할 때마다 새 버전으로 남고 되돌릴 수 있습니다.
           </p>
           {prompts.map((prompt, index) => (
             <PromptForm

@@ -25,7 +25,7 @@ import { meterClaude } from "@/pipeline/usage";
 
 // 추천 실행(Actions 의 ideas 단계, 매일 실행의 ideas-daily). 모델은 대본과 같은 설정(기본 Haiku)을 쓴다.
 //   생성형 채널: 카테고리마다 기획안 하나(ideas/generate.ts)
-//   음악형 채널(하박): 같은 방식으로 카테고리마다 Suno 노래 시나리오 하나(길이는 음원이 정해 기본 길이를 쓰지 않는다)
+//   음악형 채널(하박): 같은 방식으로 카테고리마다 Suno 노래 시나리오 하나(기본 길이는 Suno 요청에만 반영)
 //   편집형 채널: 소재 풀 채우기(무료) → 풀에서 스토리 후보 3개(ideas/stories.ts)
 
 export interface IdeaRunResult {
@@ -94,7 +94,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
             name: category.name,
             prompt: prompts.get(categoryIdeaPromptKey(category.id))?.body ?? category.name,
           })),
-          defaultSeconds: channel.route === "music" ? null : channel.defaultSeconds,
+          defaultSeconds: channel.defaultSeconds,
           lengthRange: channel.lengthRange,
           recentTopics: topics,
           music: channel.route === "music",
