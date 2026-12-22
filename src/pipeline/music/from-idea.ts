@@ -8,10 +8,10 @@ import { sunoPrompt } from "@/pipeline/music/suno";
 //   direction: 사용자가 적은 제작 방향 + 기획 제목(제목 짓기·이미지 프롬프트가 기획을 알게)
 
 export function musicEpisodeFromIdea(
-  idea: Pick<Idea, "musicStyle">,
+  idea: Pick<Idea, "musicStyle" | "targetSeconds">,
   edited: { title: string; outline: string; direction: string },
 ): { topic: string; outline: string; scriptDirection: string } {
-  const outline = `Suno 프롬프트: ${sunoPrompt(edited.outline, idea.musicStyle)}`;
+  const outline = `Suno 프롬프트: ${sunoPrompt(edited.outline, idea.musicStyle, idea.targetSeconds)}`;
   const plan = `기획: ${edited.title.trim()}`;
   const direction = [edited.direction.trim(), plan].filter(Boolean).join("\n");
   return { topic: edited.title, outline: outline.trim(), scriptDirection: direction.slice(0, DIRECTION_MAX) };

@@ -2,8 +2,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { NewIdea } from "@/pipeline/ideas/store";
 import { roundCost } from "@/pipeline/script/pricing";
 import { modelProfile } from "@/pipeline/script/model";
-import { DEFAULT_LENGTH_RANGE, TARGET_SECONDS, targetOptions, type LengthRange } from "@/pipeline/script/schema";
-import { SUNO_LENGTH, SUNO_PROMPT_MAX, sunoPrompt } from "@/pipeline/music/suno";
+import { DEFAULT_LENGTH_RANGE, guideSeconds, targetOptions, type LengthRange } from "@/pipeline/script/schema";
+import { SUNO_PROMPT_MAX, sunoPrompt } from "@/pipeline/music/suno";
 import type { SendMessage } from "@/pipeline/script/generate";
 
 // 채널 추천: 카테고리마다 쇼츠 거리 하나씩 기획안(${music ? "제목·목차" : "제목·훅·목차"}·길이)을 받는다.
@@ -38,11 +38,11 @@ export const MUSIC_IDEAS_SYSTEM_PROMPT = `당신은 한국어 유튜브 쇼츠 �
 - 웹 검색은 요즘 유행하는 메뉴·밈을 확인할 때만 짧게 쓴다.
 - title: 쇼츠 제목, 40자 이내. 상황이 바로 드러나게 쓴다.
 - outline: Suno 노래 설명 칸에 붙여 넣을 프롬프트 1~2문장. 명확한 상황(누가 어디서 무엇을), 주문이면 정확한 메뉴·개수·옵션, 그 밖에는 정확한 상황(인원·날짜·요청 사항 등), 랩인지 노래인지(예: 한국어 랩, 한국어 노래)만 담는다. 장르·분위기는 style 에 쓰고 outline 에서 되풀이하지 않는다. 줄거리·장면 순서·가사는 쓰지 않는다.
-  outline 뒤에 "느낌: <style>", "길이: ${SUNO_LENGTH}" 이 붙은 글 전체가 공백 포함 ${SUNO_PROMPT_MAX}자 이내여야 한다.
+  길이는 outline에 쓰지 않는다. 앱이 뒤에 "느낌: <style>", "길이: 약 <target_seconds>초"를 붙인 글 전체가 공백 포함 ${SUNO_PROMPT_MAX}자 이내여야 한다.
   예: outline "카페 키오스크 앞에서 아이스 아메리카노 그란데 얼음 반·샷 추가와 초코쿠키 하나를 주문하는 한국어 랩."
       style "fast boom bap rap"
 - style: 이 상황에 어울리는 장르·분위기 2~4단어(영어, 예: "fast boom bap rap", "upbeat trot pop", "smooth R&B", "dramatic rock ballad"). Suno 프롬프트 끝에 "느낌: …" 으로 붙는다. 템포·악기·보컬까지 정하지 않는다. 실존 가수·곡 이름은 넣지 않는다.
-- target_seconds: 쇼츠에 쓸 노래 길이(초). 보통 40초, 30~55초 사이에서 고른다(Suno 프롬프트에 ${SUNO_LENGTH} 로 요청한다). 영상은 절대 1분을 넘지 않는다.
+- target_seconds: Suno에 요청할 노래 길이(초). 사용자 메시지에서 지정한 길이를 지킨다. 선택지가 여러 개면 상황에 맞게 고른다. 해당 길이에 담을 수 있게 상황과 요청 사항의 분량을 조절한다.
 - reason: 이 상황을 추천하는 이유를 한 문장으로 쓴다.
 - "최근 주제"와 같거나 비슷한 상황은 고르지 않는다. 실존 가수·곡을 흉내 내지 않고, 가게나 사람을 비방하지 않는다.
 - 모든 글은 맞춤법·띄어쓰기를 지킨 자연스러운 한국어로 쓴다(style 만 영어). 제출 전에 오탈자를 다시 읽는다.`;
@@ -53,7 +53,7 @@ export interface IdeaRequest {
   categories: { name: string; prompt: string }[];
   /** null = 자동(주제에 맞게) */
   defaultSeconds: number | null;
-  /** 채널 길이 범위(음악형은 쓰지 않는다: 노래 길이는 TARGET_SECONDS 전체) */
+  /** 채널 길이 범위 */
   lengthRange?: LengthRange;
   recentTopics: string[];
   /** 음악형 채널(하박): Suno 노래 시나리오 + 스타일 태그. */
@@ -91,9 +91,14 @@ interface Submission {
   }[];
 }
 
-/** 기획안이 고를 수 있는 길이: 대본 채널은 채널 범위, 하박은 노래 길이 전체. */
-const ideaSeconds = (request: Pick<IdeaRequest, "lengthRange" | "music">) =>
-  request.music ? [...TARGET_SECONDS] : targetOptions(request.lengthRange ?? DEFAULT_LENGTH_RANGE);
+/** 하박은 고정 길이를 그대로 Suno에 요청하고, 자동일 때만 적정 길이 안팎에서 고른다. */
+function ideaSeconds(request: IdeaRequest): number[] {
+  const range = request.lengthRange ?? DEFAULT_LENGTH_RANGE;
+  if (!request.music) return targetOptions(range);
+  if (request.defaultSeconds !== null) return [request.defaultSeconds];
+  const [min, max] = guideSeconds(range);
+  return targetOptions({ ...range, min, max });
+}
 
 export function buildIdeasPrompt(request: IdeaRequest): string {
   const range = request.lengthRange ?? DEFAULT_LENGTH_RANGE;
@@ -112,7 +117,7 @@ export function buildIdeasPrompt(request: IdeaRequest): string {
   ].join("\n");
 }
 
-function submitTool(categories: string[], music = false, seconds: number[] = [...TARGET_SECONDS]): Anthropic.Beta.Messages.BetaTool {
+function submitTool(categories: string[], music: boolean | undefined, seconds: number[]): Anthropic.Beta.Messages.BetaTool {
   const field = music ? "style" : "hook";
   return {
     name: TOOL_NAME,
@@ -156,8 +161,9 @@ export function checkIdeas(submission: Submission, categories: string[], music =
     if (!idea.title.trim() || (!music && !idea.hook?.trim()) || !idea.outline.some((line) => line.trim())) {
       problems.push(`${index + 1}번째 기획안에 ${music ? "제목·목차" : "제목·훅·목차"} 중 빈 것이 있다.`);
     }
-    const prompt = sunoPrompt(idea.outline.join("\n"), idea.style);
-    if (music && prompt.length > SUNO_PROMPT_MAX) {
+    if (!music) return;
+    const prompt = sunoPrompt(idea.outline.join("\n"), idea.style, idea.target_seconds);
+    if (prompt.length > SUNO_PROMPT_MAX) {
       problems.push(
         `${index + 1}번째 Suno 프롬프트(outline + 느낌 style + 길이)가 ${prompt.length}자다. ${SUNO_PROMPT_MAX}자 이내로 줄인다.`,
       );

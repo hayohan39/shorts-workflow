@@ -77,7 +77,7 @@ function IdeaCard({
   example: ChannelExample | null;
   lengthRange: LengthRange;
 }) {
-  const prompt = music ? sunoPrompt(idea.outline, idea.musicStyle) : "";
+  const prompt = music ? sunoPrompt(idea.outline, idea.musicStyle, idea.targetSeconds) : "";
   return (
     <li className="card idea-card">
       <div className="row between">
@@ -212,7 +212,7 @@ export default async function ChannelIdeasPage({ params }: PageProps<"/channels/
           {stories
             ? `후보는 장면 소재·제목·훅·목차까지만 만듭니다. 고른 후보만 소재를 내려받고 사실 확인과 대본으로 넘어갑니다(대본 1편 ${scriptCost}).`
             : music
-              ? "기획안마다 Suno 노래 설명 칸에 바로 붙여 넣을 짧은 프롬프트(상황·메뉴·느낌)가 있습니다. 고르면 하박 쇼츠가 만들어지고, Suno 에서 만든 음원을 올리면 이어집니다(추가 비용 없음)."
+              ? "기획안마다 Suno 노래 설명 칸에 바로 붙여 넣을 짧은 프롬프트(상황·메뉴·느낌·길이)가 있습니다. 고르면 하박 쇼츠가 만들어지고, Suno 에서 만든 음원을 올리면 이어집니다(추가 비용 없음)."
               : `기획안은 제목·훅·목차·길이까지만 만듭니다. 고른 기획안만 근거 조사와 대본으로 넘어갑니다(대본 1편 ${scriptCost}).`}
         </p>
       </section>
