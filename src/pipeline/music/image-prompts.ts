@@ -3,7 +3,8 @@ import { guidanceLines } from "@/pipeline/music/guidance";
 import type { SendMessage } from "@/pipeline/script/generate";
 import { roundCost } from "@/pipeline/script/pricing";
 
-// 하박 이미지 프롬프트: 곡 제목·컨셉과 장면마다 부르는 가사를 보고, 같은 그림체로 이어지는 장면별 이미지 프롬프트를 쓴다.
+// 하박 이미지 프롬프트: 곡 제목·컨셉과 장면마다 부르는 가사를 보고, 장면별 이미지 프롬프트를 쓴다.
+// 장면을 잇는 것은 캐릭터와 색감이고, 장소·행동·표정·구도는 가사를 따라 자유롭게 달라진다(2026-12-22 #39 세 장면이 거의 같았던 문제).
 // 생성은 Gemini(장마다 약 $0.05), 여기서는 프롬프트만(Claude, 1회 $0.01 미만). submit_images(strict)로 받는다.
 
 const TOOL_NAME = "submit_images";
@@ -14,15 +15,18 @@ export const PROMPT_SUFFIX = "vertical 9:16 composition, no text, no letters, no
 export const IMAGE_PROMPTS_SYSTEM = `You write image-generation prompts for a vertical (9:16) music short. The song is in Korean; prompts are in English.
 Submit them with the submit_images tool; that submission is the result of this task.
 
-- One prompt per scene, in order. Each prompt depicts what that scene's lyrics are about, in the mood of the song's concept, so the images tell the song's story in sequence.
-- style: one short phrase used for every scene (art style, palette, lighting) so all images look like one series. Pick it from the concept.
-- Keep the same main character or setting across scenes when the lyrics allow, and describe it the same way in each prompt.
+Each scene is one still image that fills the screen while its lyrics are sung, then cuts to the next. The images are all the viewer has to look at, so when two of them look alike at a glance the short feels frozen and gets thrown away.
+
+- One prompt per scene, in order. Start from that scene's own lyrics and picture a moment that only those lines could produce: something they mention, remember, wish for or exaggerate. Place, action, emotion and framing are yours to choose and can change freely from scene to scene, including remembered or imagined places.
+- The concept gives the song's mood and story. If it describes a setting, pose or props, that is one moment of the song, not the backdrop of every scene.
+- style: one short phrase added to every prompt, so it holds only what all the images share: palette and overall mood. Location, lighting and time of day belong in the scene prompts. If there is no channel character, also name the art technique here, and describe any recurring lead the same way in each prompt.
 - Never ask for text, letters, signs, captions or logos in the image; lyrics are shown as subtitles on top.
 - Never depict a real person, a real singer, a celebrity look-alike, or a real brand or trademark. If the concept names one, describe a generic equivalent instead.
 - Each prompt: 1-3 sentences, concrete subjects and composition, no camera jargon lists.
 - If a channel guide or a direction for this song is given (written in Korean), follow it for style, mood and subjects, while still obeying the rules above.
-- characters: one boolean per scene, in order. If a channel character is given, set true for scenes where the character should appear (usually most scenes, but only where it fits); those images are made from the character's reference image, so describe only the character's action, expression, pose and setting, never its looks, and refer to it as "the character from the reference image". If no channel character is given, set all to false.
-- If character drawing rules are given (in Korean), they describe how the channel wants its images to look. Choose the shared style so it does not contradict them (for example bright and cute if they ask for that, not gritty, dark or realistic), and keep the character in the art style of its reference image.`;
+- characters: one boolean per scene, in order. If a channel character is given, set true for scenes where the character should appear (usually most scenes, but only where it fits). Those images are made from the character's reference image, which supplies its face, body and the art technique. You cannot see that image, so refer to it as "the character from the reference image" and leave those out of the prompt and the style. What it does, feels and wears is yours to write; dressing it for the situation is part of the fun. A scene set to false has no reference, so name an art technique in that prompt. If no channel character is given, set all to false.
+- If character drawing rules are given (in Korean), they describe how the channel wants its images to look. Choose the palette and mood so they do not contradict them (for example bright and cute if they ask for that, not gritty or dark).
+- If prompts from an earlier version are given, that version is being replaced. Find different moments and places for this one.`;
 
 export interface ImagePromptRequest {
   title: string;
@@ -34,6 +38,8 @@ export interface ImagePromptRequest {
   direction?: string;
   /** 채널 대표 캐릭터(참고 이미지가 있고 사용으로 켠 채널만) */
   character?: { name: string; description: string; imageNotes?: string } | null;
+  /** 구성을 다시 짤 때: 바로 앞 구성에서 쓴 프롬프트(비슷한 그림이 다시 나오지 않게) */
+  previousPrompts?: string[];
 }
 
 export interface ImagePrompts {
@@ -71,6 +77,9 @@ export function buildImagePromptsMessage(request: ImagePromptRequest): string {
       (scene) =>
         `${scene.no}. ${scene.start.toFixed(1)}s-${scene.end.toFixed(1)}s lyrics: ${scene.lyrics.length ? scene.lyrics.join(" / ") : "(instrumental)"}`,
     ),
+    ...(request.previousPrompts?.length
+      ? ["", "Prompts from the earlier version being replaced:", ...request.previousPrompts.map((prompt) => `- ${prompt}`)]
+      : []),
   ].join("\n");
 }
 

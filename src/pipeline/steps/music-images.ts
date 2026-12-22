@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { listAssets, saveAsset } from "@/pipeline/assets";
+import { listAssets, saveAsset, type Asset } from "@/pipeline/assets";
 import type { Episode } from "@/pipeline/episodes";
 import { musicGuidance } from "@/pipeline/music/guidance";
-import { fullPrompt, writeImagePrompts } from "@/pipeline/music/image-prompts";
+import { fullPrompt, PROMPT_SUFFIX, writeImagePrompts } from "@/pipeline/music/image-prompts";
 import { musicSegment } from "@/pipeline/music/rules";
 import { planSections, sceneCount, sceneImages, type ImagePlan, type MusicScene } from "@/pipeline/music/scenes";
 import { getMusicTrack, saveImagePlan } from "@/pipeline/music/track";
@@ -69,6 +69,7 @@ export async function runMusicImagesStep(
         concept: episode.outline,
         scenes: sections,
         ...(await musicGuidance(episode)),
+        previousPrompts: previousPrompts(assets),
         character: character ? { name: character.name, description: character.description, imageNotes: character.imageNotes } : null,
       },
       { model, send: meterClaude(deps.send, { kind: "music_prompts", episodeId: episode.id, channel: episode.channel }) },
@@ -145,4 +146,14 @@ export async function runMusicImagesStep(
     );
   }
   return { created: todo.length, costUsd: spent };
+}
+
+/** 가장 최근 구성에서 이미지를 만들 때 쓴 프롬프트(장면 순서). 직접 올린 이미지는 프롬프트가 없어 빠진다. */
+export function previousPrompts(assets: Pick<Asset, "sceneNo" | "meta">[]): string[] {
+  const latest = Math.max(0, ...assets.map((asset) => Number(asset.meta.planVersion)).filter(Number.isFinite));
+  const prompts = assets
+    .filter((asset) => asset.meta.planVersion === latest && typeof asset.meta.prompt === "string")
+    .sort((a, b) => (a.sceneNo ?? 0) - (b.sceneNo ?? 0))
+    .map((asset) => String(asset.meta.prompt).replace(PROMPT_SUFFIX, "").trim());
+  return [...new Set(prompts)];
 }

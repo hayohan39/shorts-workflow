@@ -22,15 +22,18 @@ export interface ChannelCharacter {
   enabled: boolean;
 }
 
-/** 참고 이미지의 그림체를 따르게 하는 문장. 장면 프롬프트의 스타일(그레인·조명 등)이 캐릭터를 더 사실적으로 바꾸지 않게. */
-export const REFERENCE_STYLE_RULE =
-  "Draw the character in the same art style as the reference image (same proportions, line work, flat colors and cute look); " +
-  "do not make it more realistic or detailed than the reference. Apply the scene style to the background only.";
+/**
+ * 참고 이미지에서 가져올 것은 누구인지 알아보게 하는 것(얼굴·몸 비율·몸 색·그림체)뿐이다. 옷·자세·표정·배경은 장면을 따른다.
+ * 고정할 것을 늘리지 않는다(2026-12-22 사용자 결정). 그림체도 이름으로 적지 않는다 — 참고 이미지를 바꾸면 달라진다.
+ */
+export const REFERENCE_RULE =
+  "The reference image shows who the character is: keep its face, body proportions, body colors and rendering style. " +
+  "Everything else, including outfit, pose, expression and background, comes from the scene above.";
 
-/** 캐릭터 장면의 이미지 프롬프트: 참고 이미지 그림체 문장과, 표현 지침이 있으면 그것을 끝에 붙인다(이미지 모델이 꼭 지키게). */
+/** 캐릭터 장면의 이미지 프롬프트: 참고 이미지 사용법과, 표현 지침이 있으면 그것을 끝에 붙인다(이미지 모델이 꼭 지키게). */
 export function characterPrompt(prompt: string, character: Pick<ChannelCharacter, "imageNotes">): string {
   const notes = character.imageNotes.trim();
-  return [prompt, REFERENCE_STYLE_RULE, ...(notes ? [`Character drawing rules (must follow): ${notes}`] : [])].join("\n\n");
+  return [prompt, REFERENCE_RULE, ...(notes ? [`Character drawing rules (must follow): ${notes}`] : [])].join("\n\n");
 }
 
 /** 이미지 기록(meta)에 남길 캐릭터 표현: 참고 이미지를 썼다는 표시와, 그때 보낸 표현 지침(나중에 적용됐는지 확인용). */

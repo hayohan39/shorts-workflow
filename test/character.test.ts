@@ -3,7 +3,7 @@ import {
   activeCharacter,
   characterMeta,
   characterPrompt,
-  REFERENCE_STYLE_RULE,
+  REFERENCE_RULE,
   characterUploadPath,
   isCharacterBlobUrl,
   parseCharacterUploadPath,
@@ -31,12 +31,14 @@ describe("채널 대표 캐릭터", () => {
     expect(characterRefs(null)).toBeNull();
   });
 
-  it("캐릭터 장면 이미지 프롬프트: 참고 이미지 그림체를 따르게 하고, 표현 지침이 있으면 끝에 붙인다", () => {
+  it("캐릭터 장면 이미지 프롬프트: 생김새만 참고 이미지를 따르게 하고, 표현 지침이 있으면 끝에 붙인다", () => {
     expect(characterPrompt("raccoon waving", { imageNotes: " 발톱은 그리지 않는다. " })).toBe(
-      `raccoon waving\n\n${REFERENCE_STYLE_RULE}\n\nCharacter drawing rules (must follow): 발톱은 그리지 않는다.`,
+      `raccoon waving\n\n${REFERENCE_RULE}\n\nCharacter drawing rules (must follow): 발톱은 그리지 않는다.`,
     );
-    expect(characterPrompt("raccoon waving", { imageNotes: "  " })).toBe(`raccoon waving\n\n${REFERENCE_STYLE_RULE}`);
-    expect(REFERENCE_STYLE_RULE).toContain("same art style as the reference image");
+    expect(characterPrompt("raccoon waving", { imageNotes: "  " })).toBe(`raccoon waving\n\n${REFERENCE_RULE}`);
+    // 옷·자세·표정·배경은 참고 이미지를 베끼지 않고 장면을 따른다. 특정 그림체(납작한 색 등)를 못 박지 않는다
+    expect(REFERENCE_RULE).toContain("including outfit, pose, expression and background, comes from the scene above");
+    expect(REFERENCE_RULE).not.toMatch(/flat|line work/);
     // 기록에는 그때 보낸 표현 지침을 남긴다(적용됐는지 나중에 확인)
     expect(characterMeta({ imageNotes: " 귀엽게 " })).toEqual({ character: true, characterNotes: "귀엽게" });
     expect(characterMeta({ imageNotes: "" })).toEqual({ character: true });
