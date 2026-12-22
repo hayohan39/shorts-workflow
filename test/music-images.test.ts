@@ -130,6 +130,19 @@ describe("하박 이미지 프롬프트", () => {
     expect(buildImagePromptsMessage({ ...base, character: { name: "하박", description: "" } })).not.toContain("drawing rules");
   });
 
+  it("구성을 다시 짜면 바로 앞 구성의 프롬프트를 함께 보내 다른 그림을 찾게 한다", async () => {
+    const { previousPrompts } = await import("@/pipeline/steps/music-images");
+    const asset = (sceneNo: number, planVersion: number, prompt?: string) => ({ sceneNo, meta: { planVersion, prompt } });
+    const assets = [asset(2, 2, `gym desk. ${PROMPT_SUFFIX}`), asset(1, 2, "gym chair"), asset(1, 2, "gym chair"), asset(3, 2), asset(1, 1, "old")];
+    expect(previousPrompts(assets)).toEqual(["gym chair", "gym desk."]);
+    expect(previousPrompts([])).toEqual([]);
+    const base = { title: "헬스장", concept: "", scenes: planSections(lines, { start: 10, end: 30 }) };
+    expect(buildImagePromptsMessage({ ...base, previousPrompts: ["gym chair"] })).toContain(
+      "Prompts from the earlier version being replaced:\n- gym chair",
+    );
+    expect(buildImagePromptsMessage({ ...base, previousPrompts: [] })).not.toContain("earlier version");
+  });
+
   const request = {
     title: "떡볶이 랩",
     concept: "분식집 광고 랩",
@@ -286,7 +299,10 @@ describe.skipIf(!testDatabaseUrl)("하박 이미지 (실제 DB, 가짜 Claude·G
     expect((await getMusicTrack(episode.id))!.imagePlan).toBeNull();
     await saveLyricLines(episode.id, lines);
     await confirmLyrics(episode.id);
-    await runMusicImagesStep((await getEpisode(episode.id))!, { deps: fakeImageDeps([["c", "d", "e"]]).deps });
+    const second = fakeImageDeps([["c", "d", "e"]]);
+    const sent = vi.fn(second.deps.send);
+    await runMusicImagesStep((await getEpisode(episode.id))!, { deps: { ...second.deps, send: sent } });
+    expect(JSON.stringify(sent.mock.calls[0][0].messages[0])).toContain("earlier version being replaced");
     expect((await getMusicTrack(episode.id))!.imagePlan!.version).toBe(2);
 
     await clearImagePlan(episode.id);
