@@ -31,13 +31,13 @@ describe("채널 대표 캐릭터", () => {
     expect(characterRefs(null)).toBeNull();
   });
 
-  it("캐릭터 장면 이미지 프롬프트: 생김새·그림체만 참고 이미지를 따르게 하고, 표현 지침이 있으면 끝에 붙인다", () => {
+  it("캐릭터 장면 이미지 프롬프트: 생김새만 참고 이미지를 따르게 하고, 표현 지침이 있으면 끝에 붙인다", () => {
     expect(characterPrompt("raccoon waving", { imageNotes: " 발톱은 그리지 않는다. " })).toBe(
       `raccoon waving\n\n${REFERENCE_RULE}\n\nCharacter drawing rules (must follow): 발톱은 그리지 않는다.`,
     );
     expect(characterPrompt("raccoon waving", { imageNotes: "  " })).toBe(`raccoon waving\n\n${REFERENCE_RULE}`);
-    // 자세·표정·배경은 참고 이미지를 베끼지 않고 장면을 따른다. 특정 그림체(납작한 색 등)를 못 박지 않는다
-    expect(REFERENCE_RULE).toContain("take those from the scene described above");
+    // 옷·자세·표정·배경은 참고 이미지를 베끼지 않고 장면을 따른다. 특정 그림체(납작한 색 등)를 못 박지 않는다
+    expect(REFERENCE_RULE).toContain("including outfit, pose, expression and background, comes from the scene above");
     expect(REFERENCE_RULE).not.toMatch(/flat|line work/);
     // 기록에는 그때 보낸 표현 지침을 남긴다(적용됐는지 나중에 확인)
     expect(characterMeta({ imageNotes: " 귀엽게 " })).toEqual({ character: true, characterNotes: "귀엽게" });

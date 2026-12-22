@@ -23,14 +23,12 @@ export interface ChannelCharacter {
 }
 
 /**
- * 참고 이미지에서 무엇을 가져올지: 캐릭터의 정체성(생김새·비율·색·옷·그림체)은 그대로, 자세·표정·배경은 장면을 따른다.
- * 그림체는 이름으로 적지 않는다 — 채널마다, 참고 이미지를 바꿀 때마다 다르다(납작한 스티커풍, 3D 인형풍 등).
+ * 참고 이미지에서 가져올 것은 누구인지 알아보게 하는 것(얼굴·몸 비율·몸 색·그림체)뿐이다. 옷·자세·표정·배경은 장면을 따른다.
+ * 고정할 것을 늘리지 않는다(2026-12-22 사용자 결정). 그림체도 이름으로 적지 않는다 — 참고 이미지를 바꾸면 달라진다.
  */
 export const REFERENCE_RULE =
-  "The reference image shows who the character is. Keep that identity exactly: face, body shape and proportions, colors, outfit, " +
-  "and the art technique and texture it is drawn with. Draw the whole picture in that same technique. " +
-  "The pose, expression, held objects, camera angle and background in the reference are only one example of the character; " +
-  "take those from the scene described above.";
+  "The reference image shows who the character is: keep its face, body proportions, body colors and rendering style. " +
+  "Everything else, including outfit, pose, expression and background, comes from the scene above.";
 
 /** 캐릭터 장면의 이미지 프롬프트: 참고 이미지 사용법과, 표현 지침이 있으면 그것을 끝에 붙인다(이미지 모델이 꼭 지키게). */
 export function characterPrompt(prompt: string, character: Pick<ChannelCharacter, "imageNotes">): string {
