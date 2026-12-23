@@ -5,7 +5,7 @@ import { probeMedia, runFfmpeg } from "@/pipeline/compose/ffmpeg";
 import { fetchSource, USER_AGENT } from "@/pipeline/clips/http";
 import { isCommercialUse } from "@/pipeline/clips/license";
 import { readVideo, VIDEO_MAX_BYTES } from "./sources/video-file";
-import { clipSegment } from "@/pipeline/clips/select";
+import { clipSegment, isSharpEnough } from "@/pipeline/clips/select";
 import { listPicks } from "@/pipeline/clips/picks";
 import { getCollection, listClips, saveAdoptedClip, type StoredClip } from "@/pipeline/clips/store";
 import type { BlobPut } from "@/pipeline/providers/blob";
@@ -18,7 +18,10 @@ import type { BlobPut } from "@/pipeline/providers/blob";
 // 그래서 Wikimedia 소재는 파일을 한 번에 받아(429 면 Retry-After 만큼 기다려 다시) 로컬에서 자른다. 크기는 MAX_DOWNLOAD_BYTES 까지.
 // 원격 Ogg(.ogv) 처럼 입력 쪽에서 건너뛰기(-i 앞 -ss)가 실패하면 ffmpeg 가 오류 없이 빈 영상을 낸다(2026-12-12 Wikimedia
 // 클립). 그때만 처음부터 읽어 내려가는 출력 쪽 건너뛰기(-i 뒤 -ss)로 한 번 더 만든다.
-// 원본 소리는 쓰지 않는다(합성 때 내레이션만 쓴다). 클립 하나가 실패하면 거기서 멈추고, 다시 채택하면 남은 것부터 한다.
+// Openverse(Flickr) 사진은 원본 주소가 사진 대신 "Rate limited - CIDR range blocked" 같은 글자를 줄 때가 있어(IP 대역 차단, 2026-12-22 #40·#41),
+// 받아서 사진인지 보고 아니면 Openverse 가 전해 주는 같은 사진을 받는다.
+// 원본 소리는 쓰지 않는다(합성 때 내레이션만 쓴다). 클립 하나가 실패해도 나머지는 저장하고, 끝에 실패한 것을 모아 알린다.
+// 다시 채택하면 남은 것만 한다.
 // 에피소드(clips 길)에서 찾은 수집은 그 에피소드가 장면에 고른 클립만 채택한다(나머지는 받지 않는다).
 
 export interface ConvertSource {
@@ -37,6 +40,8 @@ export interface AdoptDeps {
   progress?: (text: string) => Promise<void>;
   /** 원본을 파일로 한 번에 받는다(Wikimedia). 테스트에서 바꿔 끼운다. */
   download?: (url: string, file: string) => Promise<void>;
+  /** Openverse 사진 받기. 테스트에서 바꿔 끼운다. */
+  downloadOpenverse?: (clip: StoredClip, url: string, file: string) => Promise<void>;
   /** 내려받기 직전에 새 주소가 필요한 소재(Pixabay 사진)면 새 주소, 아니면 null(저장된 주소를 쓴다). */
   freshUrl?: (clip: StoredClip) => Promise<string | null>;
 }
@@ -121,6 +126,32 @@ async function imageWithFfmpeg(url: string, output: string): Promise<void> {
   await runFfmpeg(buildImageArgs(url, output), path.dirname(output));
   const info = await probeMedia(output);
   if (!info.width) throw new Error("변환한 사진이 비어 있습니다.");
+  // 소스가 알려 준 크기와 실제 파일이 다를 수 있다. 작은 파일은 영상에서 뿌옇게 보이므로 쓰지 않는다.
+  if (!isSharpEnough(info)) throw new Error(`받은 사진이 너무 작습니다(${info.width}×${info.height}). 다른 소재를 고르세요.`);
+}
+
+const isPhoto = (bytes: Buffer) => bytes.subarray(0, 3).toString("hex") === "ffd8ff" || bytes.subarray(1, 4).toString() === "PNG";
+
+/** Openverse 사진을 받는다: Flickr 원본 주소 → 사진이 아니면 Openverse 가 전해 주는 원본 크기. */
+export async function downloadOpenverse(
+  clip: Pick<StoredClip, "sourceId">,
+  url: string,
+  file: string,
+  options: { fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<void> {
+  const proxied = `https://api.openverse.org/v1/images/${encodeURIComponent(clip.sourceId)}/thumb/?full_size=true&compressed=false`;
+  const failures: string[] = [];
+  for (const [label, address] of [["Flickr", url], ["Openverse", proxied]]) {
+    try {
+      const response = await fetchSource(address, { source: "openverse", headers: { accept: "image/*" }, ...options });
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (response.ok && isPhoto(bytes)) return await writeFile(file, bytes);
+      failures.push(`${label} HTTP ${response.status} ${response.headers.get("content-type") ?? ""}`.trim());
+    } catch (error) {
+      failures.push(`${label} ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  throw new Error(`사진을 받지 못했습니다(${failures.join(" / ")}).`);
 }
 
 export async function convertWithFfmpeg(source: ConvertSource, output: string): Promise<void> {
@@ -147,9 +178,10 @@ export async function adoptClips(collectionId: number, deps: AdoptDeps): Promise
   const convertImage = deps.convertImage ?? imageWithFfmpeg;
   const download = deps.download ?? ((url: string, file: string) => downloadSource(url, file));
   const collection = await getCollection(collectionId);
-  const pending = collection?.episodeId
+  const pending = collection?.episodeId && collection.sceneNo === null
     ? (await listPicks(collection.episodeId)).filter((clip) => clip.collectionId === collectionId && needsAdopt(clip))
     : clipsToAdopt(await listClips(collectionId));
+  const failures: string[] = [];
   const dir = await mkdtemp(path.join(os.tmpdir(), `clips-${collectionId}-`));
   try {
     for (const [index, clip] of pending.entries()) {
@@ -163,6 +195,9 @@ export async function adoptClips(collectionId: number, deps: AdoptDeps): Promise
         if (clip.source === "wikimedia") {
           source = path.join(dir, `${clip.id}-source${path.extname(new URL(remote).pathname)}`);
           await download(remote, source);
+        } else if (clip.source === "openverse") {
+          source = path.join(dir, `${clip.id}-source.jpg`);
+          await (deps.downloadOpenverse ?? downloadOpenverse)(clip, remote, source);
         } else if (clip.source === "gbif" || clip.source === "europeana" || clip.source === "nps") {
           const bytes = await readVideo(remote, clip.source, undefined);
           if (!bytes || bytes.toString("ascii", 4, 8) !== "ftyp") throw new Error("원본 MP4를 확인할 수 없습니다.");
@@ -179,9 +214,10 @@ export async function adoptClips(collectionId: number, deps: AdoptDeps): Promise
         await saveAdoptedClip(clip.id, url, focus);
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        throw new Error(`${clip.rank ? `#${clip.rank} ` : ""}"${clip.title}" (${clip.pageUrl}) 채택 실패: ${reason}`);
+        failures.push(`${clip.rank ? `#${clip.rank} ` : ""}"${clip.title}" (${clip.pageUrl}) 채택 실패: ${reason}`);
       }
     }
+    if (failures.length) throw new Error(failures.join("\n"));
     return pending.length;
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -41,7 +41,7 @@ describe("출처 표기", () => {
     ]));
     expect(text).toBe(
       [
-        "영상 출처",
+        "영상 출처 (자르고 길이·크기를 바꿔 사용)",
         '- "ocean waves" / kim / Pixabay / Pixabay Content License / https://pixabay.com/videos/id-1/',
         '- "Sea.webm" / Wikimedia Commons / CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/) / https://w/2',
       ].join("\n"),

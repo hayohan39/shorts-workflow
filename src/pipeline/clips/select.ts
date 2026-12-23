@@ -2,7 +2,7 @@ import { orientationOf, type ClipCandidate, type Orientation } from "@/pipeline/
 
 // 후보에서 쇼츠 한 편 분량을 고른다.
 //   - 클립 하나는 3초 이상. 30초를 넘는 클립은 15초 구간만 쓴다(clipSegment). 합계는 60~120초(90초 근처에서 멈춘다)
-//   - 사진은 짧은 변 600px 이상만, 한 장을 5초로 센다(합성 때 천천히 확대·이동해 영상처럼 쓴다)
+//   - 사진은 짧은 변 600px 이상이고 화면에 맞출 때 1.3배 넘게 늘리지 않아도 되는 것만(isSharpEnough), 한 장을 5초로 센다(합성 때 천천히 확대·이동해 영상처럼 쓴다)
 //   - 세로 > 정사각 > 가로, 같으면 해상도가 높은 것
 //   - 같은 클립(소스·ID 또는 제목·길이가 같은 것)은 하나만
 //   - 소스를 번갈아 골라 한 소스에 몰리지 않게
@@ -13,6 +13,8 @@ const SELECT_RULES = { minClipSec: 3, maxClipSec: 30, trimSec: 15, minTotalSec: 
 export const IMAGE_SECONDS = 5;
 /** 사진의 짧은 변 최소 픽셀(세로 영상에서 너무 흐려지지 않게) */
 const MIN_IMAGE_SIDE = 600;
+/** 사진 전체를 1080×1920 화면에 맞출 때 늘려도 되는 배율. 이보다 더 늘려야 하는 작은 사진은 뿌옇게 보인다. */
+const MAX_IMAGE_UPSCALE = 1.3;
 
 const ORIENTATION_SCORE: Record<Orientation, number> = { vertical: 3, square: 2, horizontal: 1 };
 
@@ -54,9 +56,16 @@ export function totalSeconds(clips: Pick<ClipCandidate, "durationSec" | "media">
   return clips.reduce((sum, clip) => sum + usedSeconds(clip), 0);
 }
 
+/** 화면에 넣어도 뿌옇지 않을 만큼 큰 사진인가. 소스가 알려 준 크기와, 실제로 받은 파일(채택할 때) 둘 다 이걸로 본다. */
+export function isSharpEnough(size: { width: number | null; height: number | null }): boolean {
+  const { width, height } = size;
+  if (!width || !height || Math.min(width, height) < MIN_IMAGE_SIDE) return false;
+  return Math.min(1080 / width, 1920 / height) <= MAX_IMAGE_UPSCALE;
+}
+
 export function isSelectable(clip: ClipCandidate): boolean {
   if (clip.downloadUrl === null) return false;
-  if (clip.media === "image") return Math.min(clip.width ?? 0, clip.height ?? 0) >= MIN_IMAGE_SIDE;
+  if (clip.media === "image") return isSharpEnough(clip);
   return clip.durationSec !== null && clip.durationSec >= SELECT_RULES.minClipSec;
 }
 

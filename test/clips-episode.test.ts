@@ -115,7 +115,7 @@ describe.skipIf(!testDatabaseUrl)("에피소드 연동: 채택한 클립으로 �
     const clips = await sceneClips(scenesDone(await listAssets(episode.id), 1));
     expect(clips.map((c) => c.title)).toEqual(["storm", "waves"]);
     const description = descriptionWithCredits("설명입니다.\n", clips);
-    expect(description).toMatch(/^설명입니다\.\n\n영상 출처\n- "storm" \/ Pixabay \/ CC BY-SA 4\.0 \/ /);
+    expect(description).toMatch(/^설명입니다\.\n\n영상 출처 \(자르고 길이·크기를 바꿔 사용\)\n- "storm" \/ Pixabay \/ CC BY-SA 4\.0 \/ /);
     expect(description).toContain('- "waves" / kim / Pixabay');
     expect(descriptionWithCredits("설명", [])).toBe("설명");
   });

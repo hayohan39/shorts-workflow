@@ -41,6 +41,16 @@ export function trackBirds(samples: number[][][]): Focus | null {
   return isFocus(focus) ? focus : null;
 }
 
+/** 자동 구도로 확대할 때 원본을 늘려도 되는 배율. */
+const MAX_ZOOM_UPSCALE = 1.5;
+
+/** 작은 원본은 새를 크게 자를수록 뿌예진다. 1.5배 넘게 늘려야 하면 그만큼 넓게(원본이 더 보이게) 잡는다. */
+export function capZoom(focus: Focus, size: { width: number | null; height: number | null }): Focus {
+  if (!size.width || !size.height) return focus;
+  if (focus.height * size.height * MAX_ZOOM_UPSCALE >= 1920) return focus;
+  return { ...focus, width: Math.max(focus.width, Math.min(1, 1080 / MAX_ZOOM_UPSCALE / size.width)) };
+}
+
 export function origin(focus: Focus, point: Point): Point {
   return {
     x: clamp(point.x - focus.width / 2, 0, 1 - focus.width),

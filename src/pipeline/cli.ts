@@ -23,7 +23,7 @@ import { redact } from "@/lib/health";
 import { failStep, getEpisode } from "@/pipeline/episodes";
 import { detectBirds } from "@/pipeline/clips/detect";
 import { adoptClips } from "@/pipeline/clips/adopt";
-import { fillScenesFromPicks } from "@/pipeline/clips/picks";
+import { placeAdopted } from "@/pipeline/clips/swap";
 import { collectClips } from "@/pipeline/clips/collect";
 import { createAdapters } from "@/pipeline/clips/sources";
 import { collectPool } from "@/pipeline/clips/pool";
@@ -140,6 +140,12 @@ async function clips(command: string | undefined, step: "clips" | "clips-adopt",
     if (adopt) {
       const pixabayKey = process.env.PIXABAY_API_KEY || null;
       const target = started.episodeId ? await getEpisode(started.episodeId) : null;
+      // 채우기가 실패해도 채택은 끝났다. 대본을 승인할 때 다시 채운다.
+      const place = () =>
+        placeAdopted(started).catch((error: unknown) => {
+          console.warn(`장면 채우기 실패: ${error instanceof Error ? error.message : String(error)}`);
+          return 0;
+        });
       const count = await adoptClips(id, {
         detect: target?.channel === "saesae" ? detectBirds : undefined,
         put: createBlobPut(readBlobToken()),
@@ -149,18 +155,16 @@ async function clips(command: string | undefined, step: "clips" | "clips-adopt",
           clip.source === "pixabay" && clip.media === "image" && pixabayKey
             ? freshPixabayPhotoUrl(clip.sourceId, pixabayKey)
             : null,
+      }).catch(async (error: unknown) => {
+        // 일부만 실패했으면 저장한 소재는 장면에 넣고, 실패는 화면에 알린다.
+        await place();
+        throw error;
       });
-      await finishAdopt(id);
       // 에피소드에서 고른 클립이면, 대본이 이미 승인됐을 때 바로 장면을 채운다(아니면 승인할 때 채운다).
-      const episode = started.episodeId ? await getEpisode(started.episodeId) : null;
-      // 채우기가 실패해도 채택은 끝났다. 대본을 승인할 때 다시 채운다.
-      const filled = episode
-        ? await fillScenesFromPicks(episode).catch((error: unknown) => {
-            console.warn(`장면 채우기 실패: ${error instanceof Error ? error.message : String(error)}`);
-            return 0;
-          })
-        : 0;
-      await summary([title, "", `✅ ${count}개 채택${filled ? ` · 쇼츠 #${episode!.id} 장면 ${filled}개 채움` : ""}`]);
+      // 저장이 끝났다고 적기 전에 넣어야, 그 사이에 합성이 예전 소재로 시작하지 않는다.
+      const filled = await place();
+      await finishAdopt(id);
+      await summary([title, "", `✅ ${count}개 채택${filled ? ` · 쇼츠 #${started.episodeId} 장면 ${filled}개 채움` : ""}`]);
     } else {
       const done = await collectClips(started, {
         adapters: createAdapters(),

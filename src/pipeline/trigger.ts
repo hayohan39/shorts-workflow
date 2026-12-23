@@ -2,6 +2,7 @@ import type { Dispatcher } from "@/lib/github";
 import { hasMissingScenes } from "@/pipeline/steps/render";
 import { failStep, getEpisode, requestStep, type Episode } from "@/pipeline/episodes";
 import { listPicks, pickCountOk, pickRangeLabel } from "@/pipeline/clips/picks";
+import { pendingSwaps } from "@/pipeline/clips/swap";
 import { parseLyrics } from "@/pipeline/music/lyrics";
 import { getMusicTrack } from "@/pipeline/music/track";
 import { isBusy, STEP_LABELS, TransitionError, type Status, type Step } from "@/pipeline/status";
@@ -70,6 +71,10 @@ export async function triggerStep(id: number, step: Step, dispatch: Dispatcher, 
   }
   if (current.route === "clips") {
     if (step === "render") throw new TransitionError("이 쇼츠는 고른 클립으로 장면을 채웁니다(장면 생성 없음).");
+    if (step === "compose") {
+      const saving = await pendingSwaps(id);
+      if (saving.length) throw new TransitionError(`장면 ${saving.join("·")}의 새 소재를 저장하는 중입니다. 끝난 뒤에 합성하세요.`);
+    }
     if (step === "script" && !pickCountOk(current, (await listPicks(id)).length)) {
       throw new TransitionError(`장면에 쓸 클립 ${pickRangeLabel(current)}를 먼저 고르세요.`);
     }

@@ -11,7 +11,9 @@ import type { Scene } from "@/pipeline/script/schema";
 import { ClipMedia } from "../../clips/clip-card";
 import { FillSceneButton, RemoveSceneClipButton } from "../../clips/clip-forms";
 import { SCENE_PROMPT_MAX } from "@/pipeline/scene-redo";
+import type { SceneSwap } from "@/pipeline/clips/swap";
 import { SceneRedoForm } from "./scene-redo-form";
+import { SceneSwapPanel } from "./scene-swap";
 
 /**
  * 대본의 장면 목록 하나로 대본(내레이션)과 결과(AI 영상·이미지 또는 무료 클립)를 함께 본다.
@@ -28,6 +30,7 @@ export function ScenesPanel({
   rendering = false,
   timeline = null,
   redo = null,
+  swaps = null,
 }: {
   episodeId: number;
   birdFraming?: boolean;
@@ -41,7 +44,10 @@ export function ScenesPanel({
   timeline?: TimelineScene[] | null;
   /** 장면 하나 다시 만들기(생성형, 장면을 만든 뒤). afterCompose: 합성한 영상이 있어 다시 합성해야 한다. cost: 종류별 예상 비용. */
   redo?: { afterCompose: boolean; cost: { video: string; image: string } } | null;
+  /** 장면 소재 바꾸기(편집형). 주면 채택한 클립 목록 대신 이걸 보여 준다. */
+  swaps?: { scenes: Map<number, SceneSwap>; disabledReason: string | null } | null;
 }) {
+  const fillFromLibrary = canFill && !swaps;
   return (
     <>
       <ol className="scene-list">
@@ -64,9 +70,20 @@ export function ScenesPanel({
                   {asset ? characterLabel(asset.meta) : ""}
                 </div>
                 <p className="scene-text">{scene.narration}</p>
+                {birdFraming && isClip && asset.kind === "image" && !isFocus(asset.meta.birdFocus) && !asset.meta.framing ? (
+                  <p className="warn small">사진에서 새를 찾지 못했습니다. 새가 잘 보이는 사진인지 확인하세요.</p>
+                ) : null}
+                {swaps?.scenes.has(scene.no) ? (
+                  <SceneSwapPanel
+                    episodeId={episodeId}
+                    sceneNo={scene.no}
+                    swap={swaps.scenes.get(scene.no)!}
+                    disabledReason={swaps.disabledReason}
+                  />
+                ) : null}
                 <details className="scene-more">
                   <summary>
-                    {redo && asset && !isClip ? "프롬프트 · 다시 만들기" : canFill ? "프롬프트 · 클립으로 채우기" : "프롬프트"}
+                    {redo && asset && !isClip ? "프롬프트 · 다시 만들기" : fillFromLibrary ? "프롬프트 · 클립으로 채우기" : "프롬프트"}
                   </summary>
                   {redo && asset && !isClip ? (
                     <SceneRedoForm
@@ -80,8 +97,8 @@ export function ScenesPanel({
                   ) : (
                     <p className="small prewrap muted">{prompt}</p>
                   )}
-                  {canFill && isClip ? <RemoveSceneClipButton id={episodeId} asset={asset.id} /> : null}
-                  {canFill && adopted.length > 0 ? (
+                  {fillFromLibrary && isClip ? <RemoveSceneClipButton id={episodeId} asset={asset.id} /> : null}
+                  {fillFromLibrary && adopted.length > 0 ? (
                     <div className="stack">
                       <strong className="small">채택한 무료 클립으로 {asset ? "바꾸기" : "채우기"}</strong>
                       <ul className="scenes">
@@ -128,7 +145,7 @@ export function ScenesPanel({
           );
         })}
       </ol>
-      {canFill && adopted.length === 0 ? (
+      {fillFromLibrary && adopted.length === 0 ? (
         <p className="muted small">
           장면을 무료 클립으로 채우려면 <Link href="/clips">클립 보관함</Link>에서 먼저 채택하세요(그 장면은 비용 없이 건너뜁니다).
         </p>

@@ -1,7 +1,7 @@
 import { RateLimitError } from "@/pipeline/clips/http";
 import { expandKeywords, type CreateMessage } from "@/pipeline/clips/keywords";
-import { isCommercialUse } from "@/pipeline/clips/license";
-import { selectClips } from "@/pipeline/clips/select";
+import { isCollectable } from "@/pipeline/clips/license";
+import { clipScore, dedupeClips, isSelectable, selectClips, type Selection } from "@/pipeline/clips/select";
 import {
   finishCollection,
   getCachedSearch,
@@ -43,10 +43,11 @@ export function recordingFetch(source: ClipSourceId, fetchImpl: typeof fetch): t
 
 export async function collectClips(collection: ClipCollection, deps: CollectDeps): Promise<ClipCollection> {
   const now = deps.now ?? Date.now;
-  const { keywords, costUsd } = await expandKeywords(
-    collection.topic,
-    meterClaude(deps.send, { kind: "clip_keywords", episodeId: collection.episodeId }),
-  );
+  // 장면 소재 바꾸기는 적은 영어 검색어를 그대로 쓴다(Claude 없음). 한국어면 다른 수집처럼 영어로 바꾼다.
+  const { keywords, costUsd } =
+    collection.sceneNo !== null && !/[^\x20-\x7e]/.test(collection.topic)
+      ? { keywords: [collection.topic.toLowerCase()], costUsd: 0 }
+      : await expandKeywords(collection.topic, meterClaude(deps.send, { kind: "clip_keywords", episodeId: collection.episodeId }));
   const retryAt = new Map((await listSourceStates()).map((state) => [state.source, state.retryAt]));
 
   const candidates: ClipCandidate[] = [];
@@ -76,8 +77,8 @@ export async function collectClips(collection: ClipCollection, deps: CollectDeps
           const clips = await adapter.search(keyword, { limit: PER_KEYWORD, fetchImpl });
           found = { clips, fetchedAt: await saveCachedSearch(adapter.id, keyword, clips) };
         }
-        // 상업적 이용이 되는 라이선스만 남긴다(어댑터가 이미 거르지만 캐시·소스 변경에 대비해 한 번 더).
-        const allowed = found.clips.filter(isCommercialUse);
+        // 쓸 수 있는 라이선스만 남긴다(어댑터가 이미 거르지만 캐시·소스 변경에 대비해 한 번 더). CC BY-SA 도 여기서 뺀다.
+        const allowed = found.clips.filter(isCollectable);
         for (const clip of allowed) fetchedAt.set(clip, found.fetchedAt);
         candidates.push(...allowed);
         result.found += allowed.length;
@@ -99,7 +100,14 @@ export async function collectClips(collection: ClipCollection, deps: CollectDeps
     throw new Error(failures.map(([id, result]) => `${SOURCE_LABELS[id as ClipSourceId]}: ${result.error}`).join("\n"));
   }
 
-  const selection = selectClips(candidates);
+  const selection = collection.sceneNo === null ? selectClips(candidates) : sceneCandidates(candidates);
   for (const clip of selection.selected) sourceResults[clip.source]!.kept += 1;
   return finishCollection(collection.id, { keywords, keywordCostUsd: costUsd, sourceResults, selection, fetchedAt });
+}
+
+/** 장면 하나에 쓸 후보: 미리 고르지 않고(사람이 하나를 고른다) 쓸 수 있는 것만 점수 순으로 남긴다. */
+function sceneCandidates(candidates: ClipCandidate[]): Selection {
+  const usable = dedupeClips(candidates.filter(isSelectable)).sort((a, b) => clipScore(b) - clipScore(a));
+  const shortfall = usable.length ? null : "쓸 수 있는 소재를 찾지 못했습니다. 다른 검색어로 찾아 보세요.";
+  return { selected: [], alternates: usable, totalSec: 0, shortfall };
 }

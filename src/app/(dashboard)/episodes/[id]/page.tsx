@@ -14,6 +14,8 @@ import { CLIP_MODEL, canFillScenes, descriptionWithCredits, sceneClips } from "@
 import { channelLabel, getChannel } from "@/pipeline/channels";
 import { canPick, listPicks, pickCountOk } from "@/pipeline/clips/picks";
 import { isSelectable } from "@/pipeline/clips/select";
+import { canSwapScenes, sceneSwaps } from "@/pipeline/clips/swap";
+import { scenesChanged } from "@/pipeline/composed";
 import { episodeCollection, isJobBusy, listAdoptedClips, listClips } from "@/pipeline/clips/store";
 import {
   canEditCompose,
@@ -113,6 +115,8 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
   const searching = collection ? isJobBusy(collection.status, collection.updatedAt) : false;
   const adopting = collection ? isJobBusy(collection.adoptStatus, collection.updatedAt) : false;
   const compose = composeSettings(episode, channel);
+  const swaps = script && canSwapScenes(episode) ? await sceneSwaps(episode, script.scenes.map((scene) => scene.no)) : null;
+  const swapping = [...(swaps?.values() ?? [])].some((swap) => swap.searching || swap.saving);
   const rules = lengthRules(episode.targetSeconds, { speed: compose.narrationSpeed, range: channel.lengthRange });
   const picked = picks.length > 0 && pickCountOk(episode, picks.length);
 
@@ -175,7 +179,7 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
       })
     : [];
   const narrationUrl = narrationAssets.find((asset) => asset.url)?.url ?? null;
-  const adopted = canFill ? await listAdoptedClips() : [];
+  const adopted = canFill && !byClips ? await listAdoptedClips() : [];
   const showClips = byClips && (flow.current === "clips" || picks.length > 0 || searching);
 
   // 최종 검수: 완성 영상이 있으면 업로드에 쓰는 값으로 쇼츠 화면·설명·댓글과 확인 목록을 보여 준다.
@@ -241,7 +245,7 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
 
   return (
     <div className="wide">
-      <AutoRefresh active={(busy && !stale) || searching || adopting} />
+      <AutoRefresh active={(busy && !stale) || searching || adopting || swapping} />
       <div className="ws-head">
         <Link href={`/channels/${episode.channel}`} className="back">
           ← {channelLabel(channel)}
@@ -338,7 +342,7 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
                   {collection.shortfall ? <p className="warn small">{collection.shortfall}</p> : null}
                   <PickForm
                     episodeId={episode.id}
-                    clips={found.filter(isSelectable)}
+                    clips={[...found.filter(isSelectable), ...picks.filter((pick) => !found.some((clip) => clip.id === pick.id))]}
                     picked={picks.map((clip) => clip.id)}
                     minScenes={rules.minScenes}
                     maxScenes={rules.maxScenes}
@@ -400,6 +404,7 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
                         }
                       : null
                   }
+                  swaps={swaps ? { scenes: swaps, disabledReason: availability.ok ? null : availability.reason } : null}
                 />
               </div>
             </ScriptReview>
@@ -423,8 +428,8 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
               </div>
               {hasShareAlike(clips) ? (
                 <p className="callout warn-box small">
-                  CC BY-SA(동일조건) 클립이 있습니다. 이 영상도 같은 조건으로 공개해야 한다는 해석이 있으니, 원치 않으면 장면을
-                  바꾸세요.
+                  CC BY-SA(동일조건) 소재가 있습니다. 상업적 이용은 되지만, 이 영상도 같은 조건으로 공개해야 한다고 볼 수 있습니다. 장면의
+                  “다른 소재로 바꾸기”로 바꾸는 편이 안전합니다.
                 </p>
               ) : null}
               <pre className="raw prewrap">{attributionText(clips)}</pre>
@@ -492,7 +497,12 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
               <p className="small">
                 고른 클립을 저장하는 중입니다. 저장이 끝나면 장면에 들어가고 합성할 수 있습니다(남은 장면 {missingScenes.length}개).
               </p>
-              {collection?.adoptError && !adopting ? <p className="error prewrap small">{collection.adoptError}</p> : null}
+              {collection?.adoptError && !adopting ? (
+                <>
+                  <p className="error prewrap small">{collection.adoptError}</p>
+                  <p className="small">계속 실패하면 그 장면의 “다른 소재로 바꾸기”로 바꾸세요.</p>
+                </>
+              ) : null}
               {collection && !adopting ? <AdoptButton id={collection.id} label="클립 저장 다시 시도" disabled={!canDispatch} /> : null}
             </section>
           ) : null}
@@ -502,7 +512,15 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
               episodeId={episode.id}
               hint={`${review.seconds.toFixed(1)}초 · 목소리 ${review.voiceName} · ${review.composedAt} 합성`}
               checks={review.checks}
-              approval={episode.status !== "video_review" ? "done" : busy ? "busy" : "open"}
+              approval={
+                episode.status !== "video_review"
+                  ? "done"
+                  : busy
+                    ? "busy"
+                    : scenesChanged(finalVideo, script?.scenes ?? [], scenes)
+                      ? "stale"
+                      : "open"
+              }
               reopen={
                 canReopenVideo(episode) ? (
                   <ReopenVideoButton

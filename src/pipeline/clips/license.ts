@@ -67,6 +67,15 @@ export function isPublicDomainCredit(value: unknown): value is string {
     /^(?:(?:nps|national park service)\s*[-/:,]\s*)?public domain\.?$/i.test(value.trim());
 }
 
+/**
+ * 새로 모으고 고를 수 있는 소재인가. CC BY-SA 는 상업적 이용은 되지만 뺀다(2026-12-23): 잘라서 자막·움직임을 넣은 영상은
+ * 같은 조건(BY-SA)으로 공개해야 한다고 볼 수 있는데, 유튜브에서 고를 수 있는 라이선스는 표준과 CC BY 뿐이다.
+ * 이미 장면에 넣은 BY-SA 소재는 막지 않고 화면에서 알린다(isCommercialUse).
+ */
+export function isCollectable(clip: Pick<ClipCandidate, "source" | "license">): boolean {
+  return clip.license.code !== "cc-by-sa" && isCommercialUse(clip);
+}
+
 /** 원본 응답에 라이선스 표기가 따로 있는 소스는 그 값도 다시 본다(iNaturalist 사진의 license_code). */
 const RAW_LICENSE_CODES = new Set(["cc0", "cc-by", "cc-by-sa"]);
 

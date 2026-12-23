@@ -89,7 +89,8 @@ export function toCandidate(observation: Observation, keyword: string): ClipCand
       : taxon.name
     : `observation ${observation.id}`;
   // 사진 주소는 square(75px) 로 온다. 크기 이름만 바꿔 쓴다.
-  const sized = (size: string) => photo.url.replace(/\/square\.(\w+)(\?.*)?$/, `/${size}.$1`);
+  // 확장자가 비어 "…/square." 로 오는 사진도 있다. 놓치면 원본 대신 75px 썸네일을 받는다(2026-12-23 #33).
+  const sized = (size: string) => photo.url.replace(/\/square\.(\w*)(\?.*)?$/, `/${size}.$1`);
   const dims = photo.original_dimensions;
   const scale = dims ? Math.min(1, 2048 / Math.max(dims.width, dims.height, 1)) : 1;
   return {

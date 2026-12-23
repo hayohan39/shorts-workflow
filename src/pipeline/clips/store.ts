@@ -24,6 +24,8 @@ export interface ClipCollection {
   topic: string;
   /** 에피소드(clips 길)에서 찾은 것이면 그 에피소드. 채택은 그 에피소드가 고른 클립만 한다. */
   episodeId: number | null;
+  /** 장면 하나의 소재 바꾸기에서 찾은(고른) 것이면 그 장면 번호(clips/swap.ts). 고른 소재는 rank = 1. */
+  sceneNo: number | null;
   status: JobStatus;
   keywords: string[];
   sourceResults: Partial<Record<ClipSourceId, SourceResult>>;
@@ -57,6 +59,7 @@ interface CollectionRow {
   kind: ClipCollection["kind"];
   topic: string;
   episode_id: number | null;
+  scene_no: number | null;
   status: JobStatus;
   keywords: string[];
   source_results: ClipCollection["sourceResults"];
@@ -102,7 +105,7 @@ interface ClipRow {
   bird_focus: StoredClip["birdFocus"];
 }
 
-const COLLECTION_COLUMNS = `id, kind, topic, episode_id, status, keywords, source_results, total_seconds, shortfall, keyword_cost_usd,
+const COLLECTION_COLUMNS = `id, kind, topic, episode_id, scene_no, status, keywords, source_results, total_seconds, shortfall, keyword_cost_usd,
   run_url, error, adopt_status, adopt_error, adopt_run_url, created_at, updated_at, finished_at`;
 
 const CLIP_COLUMNS = `id, collection_id, source, media, source_id, keyword, title, page_url, thumbnail_url, preview_url, download_url,
@@ -117,6 +120,7 @@ function toCollection(row: CollectionRow): ClipCollection {
     kind: row.kind,
     topic: row.topic,
     episodeId: row.episode_id,
+    sceneNo: row.scene_no,
     status: row.status,
     keywords: row.keywords,
     sourceResults: row.source_results,
@@ -178,7 +182,7 @@ const cleanError = (message: string) => redact(message).slice(0, 2000);
  */
 export async function createSearchCollection(
   topicInput: string,
-  options: { related?: string; episodeId?: number } = {},
+  options: { related?: string; episodeId?: number; sceneNo?: number } = {},
 ): Promise<ClipCollection> {
   const topic = topicInput.replace(/\s+/g, " ").trim();
   const related = (options.related ?? "").replace(/\s+/g, " ").trim();
@@ -186,19 +190,29 @@ export async function createSearchCollection(
   if (topic.length > TOPIC_MAX) throw new RangeError(`주제는 ${TOPIC_MAX}자 이내로 입력하세요.`);
   if (related.length > TOPIC_MAX) throw new RangeError(`연관 단어는 ${TOPIC_MAX}자 이내로 입력하세요.`);
   const [row] = await query<CollectionRow>(
-    `insert into clip_collections (kind, topic, episode_id) values ('search', $1, $2) returning ${COLLECTION_COLUMNS}`,
-    [related ? `${topic} (연관 단어: ${related})` : topic, options.episodeId ?? null],
+    `insert into clip_collections (kind, topic, episode_id, scene_no) values ('search', $1, $2, $3) returning ${COLLECTION_COLUMNS}`,
+    [related ? `${topic} (연관 단어: ${related})` : topic, options.episodeId ?? null, options.sceneNo ?? null],
   );
   return toCollection(row);
 }
 
-/** 에피소드에서 찾은 가장 최근 수집. */
+/** 에피소드에서 찾은 가장 최근 수집(장면 하나의 소재 바꾸기는 빼고). */
 export async function episodeCollection(episodeId: number): Promise<ClipCollection | null> {
   const [row] = await query<CollectionRow>(
-    `select ${COLLECTION_COLUMNS} from clip_collections where episode_id = $1 order by id desc limit 1`,
+    `select ${COLLECTION_COLUMNS} from clip_collections where episode_id = $1 and scene_no is null order by id desc limit 1`,
     [episodeId],
   );
   return row ? toCollection(row) : null;
+}
+
+/** 장면마다 소재 바꾸기의 가장 최근 수집(장면 번호 → 수집). */
+export async function sceneCollections(episodeId: number): Promise<Map<number, ClipCollection>> {
+  const rows = await query<CollectionRow>(
+    `select distinct on (scene_no) ${COLLECTION_COLUMNS} from clip_collections
+      where episode_id = $1 and scene_no is not null order by scene_no, id desc`,
+    [episodeId],
+  );
+  return new Map(rows.map((row) => [row.scene_no!, toCollection(row)]));
 }
 
 export async function getCollection(id: number): Promise<ClipCollection | null> {

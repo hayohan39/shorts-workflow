@@ -118,8 +118,8 @@ export function ReviewCard({
   /** 길이·합성 시각 등 */
   hint: string;
   checks: ReviewCheck[];
-  /** open: 승인할 차례 · busy: 작업이 도는 중 · done: 이미 승인함 */
-  approval: "open" | "busy" | "done";
+  /** open: 승인할 차례 · stale: 합성한 뒤 장면이 바뀜 · busy: 작업이 도는 중 · done: 이미 승인함 */
+  approval: "open" | "stale" | "busy" | "done";
   /** 승인한 뒤 되돌리기(영상 다시 고치기). */
   reopen?: ReactNode;
 }) {
@@ -146,6 +146,8 @@ export function ReviewCard({
       </ul>
       {approval === "open" ? (
         <ApproveVideoForm episodeId={episodeId} />
+      ) : approval === "stale" ? (
+        <p className="warn small">합성한 뒤 장면을 바꿨습니다. 위의 “다시 합성 (무료)”을 누른 뒤 새 영상을 보고 승인하세요.</p>
       ) : approval === "done" ? (
         <>
           <p className="ok small">✓ 승인한 영상입니다.</p>

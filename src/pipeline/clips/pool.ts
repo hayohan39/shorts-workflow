@@ -1,7 +1,7 @@
 import { query, transaction } from "@/lib/db";
 import { CACHE_MAX_AGE_MS, recordingFetch } from "@/pipeline/clips/collect";
 import { RateLimitError } from "@/pipeline/clips/http";
-import { isCommercialUse } from "@/pipeline/clips/license";
+import { isCollectable } from "@/pipeline/clips/license";
 import { isSelectable, totalSeconds } from "@/pipeline/clips/select";
 import { getCachedSearch, getClips, insertClip, listSourceStates, saveCachedSearch, setSourceRetryAt, type StoredClip } from "@/pipeline/clips/store";
 import type { ClipCandidate, ClipSourceId, SourceAdapter } from "@/pipeline/clips/types";
@@ -14,7 +14,7 @@ import type { ClipCandidate, ClipSourceId, SourceAdapter } from "@/pipeline/clip
 //     안 쓴 소재가 POOL_MAX 를 넘으면 여러 번 보여 줬고 오래된 것부터 뺀다(스토리·에피소드에 들어간 것은 빼지 않는다).
 //   - 스토리 추천에는 검색어(새 종류)별로 묶어 덜 보여 준 것부터 보여 준다(availablePoolItems).
 //   - 새 채널이라 새 소재만: iNaturalist 는 조류(Aves) 관찰만, 다른 소스는 제목·태그에 검색어나 "bird" 가 들어간 것만.
-//   - 상업적 이용이 되는 라이선스만(isCommercialUse), 쓸 수 있는 크기·길이만(isSelectable).
+//   - 상업적 이용이 되는 라이선스만, CC BY-SA 는 빼고(isCollectable), 쓸 수 있는 크기·길이만(isSelectable).
 
 /** 정기 추천에서 안 쓴 소재가 이만큼 있으면 수집하지 않는다. */
 export const POOL_TARGET = 60;
@@ -75,7 +75,7 @@ export async function setPoolKeywords(channel: string, text: string): Promise<st
 export async function poolStock(channel: string): Promise<number> {
   const [row] = await query<{ count: number }>(
     `select count(*)::int as count from clip_candidates c join clip_collections k on k.id = c.collection_id
-      where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null`,
+      where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null and c.license_code <> 'cc-by-sa'`,
     [channel],
   );
   return row.count;
@@ -92,7 +92,7 @@ export async function availablePoolItems(channel: string, limit = STORY_KEYWORDS
         select c.id, c.keyword, c.pool_shown_count as shown,
                row_number() over (partition by c.keyword, c.source, c.media order by c.pool_shown_count, c.id desc) as within_source
           from clip_candidates c join clip_collections k on k.id = c.collection_id
-         where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null
+         where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null and c.license_code <> 'cc-by-sa'
            and not exists (
              select 1 from ideas i where i.channel = $1 and i.status in ('new', 'saved') and c.id = any(i.clip_ids))
       ), groups as (
@@ -115,6 +115,25 @@ export async function availablePoolItems(channel: string, limit = STORY_KEYWORDS
     [channel, STORY_KEYWORDS, STORY_ITEMS_PER_KEYWORD, limit],
   );
   return getClips(rows.map((row) => row.id));
+}
+
+/** 장면 소재를 바꿀 때 보여 줄 풀 소재: 아직 쓰지 않았고 제목·검색어에 words(subjectWords) 중 하나가 들어간 것. */
+export async function matchingPoolItems(channel: string, words: string[], limit: number): Promise<StoredClip[]> {
+  if (!words.length) return [];
+  const rows = await query<{ id: number }>(
+    `select c.id from clip_candidates c join clip_collections k on k.id = c.collection_id
+      where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null
+        and lower(c.title || ' ' || c.keyword) like any($2)
+      order by c.score desc, c.id desc limit $3`,
+    [channel, words.map((word) => `%${word}%`), limit],
+  );
+  return getClips(rows.map((row) => row.id));
+}
+
+/** 검색어·제목에서 종류를 가리는 낱말(행동 단어와 짧은 말은 뺀다). */
+export function subjectWords(text: string): string[] {
+  const words = text.toLowerCase().match(/[a-z][a-z'-]{2,}/g) ?? [];
+  return [...new Set(words)].filter((word) => !ACTION_WORDS.has(word));
 }
 
 /** 스토리 요청에 보여 준 소재: 보여 준 횟수를 센다(다음엔 덜 보여 준 것부터). */
@@ -230,7 +249,7 @@ export async function collectPool(
         if (clips.length) found = true;
         for (const clip of clips) {
           const key = `${clip.source}:${clip.sourceId}`;
-          if (known.has(key) || !isCommercialUse(clip) || !isSelectable(clip) || !isBirdItem(clip, keyword)) continue;
+          if (known.has(key) || !isCollectable(clip) || !isSelectable(clip) || !isBirdItem(clip, keyword)) continue;
           known.add(key);
           added.push(clip);
         }
