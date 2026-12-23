@@ -6,8 +6,10 @@ import {
   fillSceneAction,
   removeSceneClipAction,
   retryCollectAction,
+  searchSceneAction,
   setDailyAction,
   swapClipAction,
+  swapSceneAction,
   type ClipActionState,
 } from "./actions";
 
@@ -67,6 +69,29 @@ export function DailyToggle({ enabled }: { enabled: boolean }) {
 
 export function FillSceneButton({ id, scene, clip }: { id: number; scene: number; clip: number }) {
   return <ActionButton action={fillSceneAction} fields={{ id, scene, clip }} label="이 장면에 넣기" className="secondary" />;
+}
+
+export function SwapSceneButton({ id, scene, clip, disabled }: { id: number; scene: number; clip: number; disabled: boolean }) {
+  return (
+    <ActionButton action={swapSceneAction} fields={{ id, scene, clip }} label="바꾸기" className="secondary" disabled={disabled} />
+  );
+}
+
+export function SceneSearchForm({ id, scene, keyword, disabled }: { id: number; scene: number; keyword: string; disabled: boolean }) {
+  const [state, formAction, pending] = useActionState<ClipActionState, FormData>(searchSceneAction, {});
+  return (
+    <form action={formAction} className="stack">
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="scene" value={scene} />
+      <div className="row">
+        <input name="keyword" required maxLength={100} defaultValue={state.topic ?? keyword} aria-label={`장면 ${scene} 소재 검색어`} />
+        <button type="submit" disabled={disabled || pending}>
+          {pending ? "요청 중…" : "찾기"}
+        </button>
+      </div>
+      {state.error ? <p className="error small">{state.error}</p> : null}
+    </form>
+  );
 }
 
 export function RemoveSceneClipButton({ id, asset }: { id: number; asset: number }) {

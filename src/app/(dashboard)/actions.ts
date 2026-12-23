@@ -10,6 +10,7 @@ import { SESSION_COOKIE } from "@/lib/session";
 import { deleteBlobFolder } from "@/pipeline/providers/blob";
 import { getChannel } from "@/pipeline/channels";
 import { fillScenesFromPicks } from "@/pipeline/clips/picks";
+import { needsRecompose } from "@/pipeline/composed";
 import {
   createEpisode,
   decide,
@@ -426,7 +427,12 @@ export async function narrationAction(_prev: RunStepState, formData: FormData): 
 export async function approveVideoAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {
   await requireSession();
   const id = episodeId(formData);
-  if (!id) return { error: "잘못된 요청입니다." };
+  const episode = id ? await getEpisode(id) : null;
+  if (!id || !episode) return { error: "잘못된 요청입니다." };
+  if (await needsRecompose(episode)) {
+    refresh();
+    return { error: "합성한 뒤 장면을 바꿨습니다. 다시 합성(무료)한 영상을 확인하고 승인하세요." };
+  }
   try {
     await decide(id, "approve-video");
   } catch (error) {

@@ -3,7 +3,7 @@ import { listAssets } from "@/pipeline/assets";
 import { CLIP_MODEL, canFillScenes, fillSceneWithClip } from "@/pipeline/clips/episode";
 import { isCommercialUse } from "@/pipeline/clips/license";
 import { isSelectable } from "@/pipeline/clips/select";
-import { episodeCollection, getClips, type StoredClip } from "@/pipeline/clips/store";
+import { getClips, type StoredClip } from "@/pipeline/clips/store";
 import type { Episode } from "@/pipeline/episodes";
 import { lengthRules } from "@/pipeline/script/schema";
 import { latestScript } from "@/pipeline/scripts";
@@ -54,11 +54,13 @@ export async function savePicks(episode: Episode, clipIds: number[]): Promise<St
   if (!pickCountOk(episode, clipIds.length))
     throw new RangeError(`장면 1번부터 차례로 클립 ${pickRangeLabel(episode)}를 고르세요.`);
   if (new Set(clipIds).size !== clipIds.length) throw new RangeError("같은 클립을 두 장면에 넣을 수 없습니다.");
-  const collection = await episodeCollection(episode.id);
+  const own = new Set(
+    (await query<{ id: number }>("select id from clip_collections where episode_id = $1", [episode.id])).map((row) => row.id),
+  );
   const clips = new Map((await getClips(clipIds)).map((clip) => [clip.id, clip]));
   for (const id of clipIds) {
     const clip = clips.get(id);
-    if (!clip || clip.collectionId !== collection?.id) throw new RangeError("이 쇼츠에서 찾은 클립만 고를 수 있습니다.");
+    if (!clip || !own.has(clip.collectionId)) throw new RangeError("이 쇼츠에서 찾은 클립만 고를 수 있습니다.");
     if (!isSelectable(clip)) throw new RangeError(`"${clip.title}" 은(는) 내려받을 수 없는 소재입니다.`);
     if (!isCommercialUse(clip)) throw new RangeError(`"${clip.title}" 은(는) 상업적 이용이 허용되지 않는 라이선스입니다.`);
   }

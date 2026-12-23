@@ -6,6 +6,7 @@ import { requireSession } from "@/lib/auth";
 import { createDispatcher, createWorkflowDispatcher, dispatchAvailability } from "@/lib/github";
 import { fillSceneWithClip, removeSceneClip, saveFraming } from "@/pipeline/clips/episode";
 import { pickRange, savePicks } from "@/pipeline/clips/picks";
+import { applySwap, canSwapScenes, chooseSwap } from "@/pipeline/clips/swap";
 import { parseTargetSeconds } from "@/pipeline/script/schema";
 import { getChannel } from "@/pipeline/channels";
 import { createEpisode, getEpisode, setOutline, setScriptDirection } from "@/pipeline/episodes";
@@ -134,6 +135,56 @@ export async function removeSceneClipAction(_prev: ClipActionState, formData: Fo
   return {};
 }
 
+/** 장면 하나의 소재를 새로 찾는다(무료 소스. 한국어 검색어만 Claude 로 영어로 바꾼다). */
+export async function searchSceneAction(_prev: ClipActionState, formData: FormData): Promise<ClipActionState> {
+  await requireSession();
+  const id = positiveId(formData.get("id"));
+  const sceneNo = positiveId(formData.get("scene"));
+  const topic = String(formData.get("keyword") ?? "");
+  const episode = id ? await getEpisode(id) : null;
+  if (!episode || !sceneNo) return { error: "잘못된 요청입니다." };
+  if (!canSwapScenes(episode)) return { error: "대본이 나온 뒤, 영상을 승인하기 전, 진행 중인 단계가 없을 때 바꿀 수 있습니다.", topic };
+  const availability = dispatchAvailability();
+  if (!availability.ok) return { error: availability.reason, topic };
+  let collection;
+  try {
+    collection = await createSearchCollection(topic, { episodeId: episode.id, sceneNo });
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message, topic };
+    throw error;
+  }
+  const failure = await dispatchClips("clips", collection.id);
+  if (failure) await failCollection(collection.id, failure);
+  refresh();
+  return { topic };
+}
+
+/** 고른 소재로 장면을 바꾼다(무료). 아직 저장하지 않은 소재면 내려받아 저장한 뒤 바꾼다(Actions). */
+export async function swapSceneAction(_prev: ClipActionState, formData: FormData): Promise<ClipActionState> {
+  await requireSession();
+  const id = positiveId(formData.get("id"));
+  const sceneNo = positiveId(formData.get("scene"));
+  const clipId = positiveId(formData.get("clip"));
+  const episode = id ? await getEpisode(id) : null;
+  if (!episode || !sceneNo || !clipId) return { error: "잘못된 요청입니다." };
+  const availability = dispatchAvailability();
+  if (!availability.ok) return { error: availability.reason };
+  try {
+    const { collectionId, adopt } = await chooseSwap(episode, sceneNo, clipId);
+    if (!adopt) await applySwap(collectionId);
+    else if (await requestAdopt(collectionId)) {
+      const failure = await dispatchClips("clips-adopt", collectionId);
+      if (failure) await failAdopt(collectionId, failure);
+    }
+  } catch (error) {
+    refresh();
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return {};
+}
+
 // ── 편집형(clips 길) ─────────────────────────────────────────
 
 export type ClipsEpisodeState = { error?: string; topic?: string; related?: string; targetSeconds?: number | null };
@@ -221,10 +272,11 @@ export async function pickClipsAction(_prev: PickState, formData: FormData): Pro
     throw error;
   }
 
-  // 고른 클립 중 아직 저장하지 않은 것만 채택한다(채택 중이면 그 실행이 이어서 받는다).
-  if (picks.some((clip) => !clip.blobUrl) && (await requestAdopt(picks[0].collectionId))) {
-    const failure = await dispatchClips("clips-adopt", picks[0].collectionId);
-    if (failure) await failAdopt(picks[0].collectionId, failure);
+  // 고른 클립 중 아직 저장하지 않은 것만 채택한다(채택 중이면 그 실행이 이어서 받는다). 장면에서 바꾼 소재는 수집이 다르다.
+  for (const collectionId of new Set(picks.filter((clip) => !clip.blobUrl).map((clip) => clip.collectionId))) {
+    if (!(await requestAdopt(collectionId))) continue;
+    const failure = await dispatchClips("clips-adopt", collectionId);
+    if (failure) await failAdopt(collectionId, failure);
   }
   try {
     await triggerStep(episode.id, "script", createDispatcher());

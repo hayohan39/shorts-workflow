@@ -37,6 +37,7 @@ import { PhonePreview } from "./phone-preview";
 import { RunStepButton } from "./run-step-button";
 import { UploadKit } from "./upload-kit";
 import { ReviewCard, YoutubeSheets } from "./youtube-sheets";
+import { scenesChanged } from "@/pipeline/composed";
 import { ReopenVideoButton } from "./reopen-buttons";
 
 // 음악형(하박) 쇼츠 작업실: 생성형과 같은 한 페이지 3단.
@@ -370,7 +371,15 @@ export async function MusicEpisode({ episode, channel }: { episode: Episode; cha
               episodeId={episode.id}
               hint={`${finalSeconds.toFixed(1)}초 · ${review.composedAt} 합성`}
               checks={review.checks}
-              approval={episode.status !== "video_review" ? "done" : busy ? "busy" : "open"}
+              approval={
+                episode.status !== "video_review"
+                  ? "done"
+                  : busy
+                    ? "busy"
+                    : plan && scenesChanged(finalVideo ?? undefined, plan.scenes, images)
+                      ? "stale"
+                      : "open"
+              }
               reopen={
                 canReopenVideo(episode) ? (
                   <ReopenVideoButton
