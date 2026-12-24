@@ -21,7 +21,7 @@ export type UsageProvider = "anthropic" | "gemini" | "google_tts";
 export const KIND_LABELS: Record<UsageKind, string> = {
   script: "대본 생성",
   ideas: "추천(기획안)",
-  clip_keywords: "클립 검색어",
+  clip_keywords: "소재 검색·고르기",
   music_title: "곡 제목 짓기",
   music_prompts: "하박 이미지 프롬프트",
   scene_video: "장면 영상",

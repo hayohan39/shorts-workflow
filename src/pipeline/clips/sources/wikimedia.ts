@@ -15,6 +15,8 @@ const API = "https://commons.wikimedia.org/w/api.php";
 const MAX_ORIGINAL_BYTES = 100 * 1024 * 1024;
 /** 사진을 받을 폭(px). 원본이 더 크면 서버 축소본을 받는다. */
 const IMAGE_WIDTH = 1440;
+/** 검색 서버가 바쁘다고 할 때 다시 하기까지 기다리는 시간 */
+const BUSY_WAITS_MS = [3_000, 8_000];
 
 interface Derivative {
   src: string;
@@ -89,10 +91,14 @@ const offset = (options: SearchOptions): Record<string, string> =>
   options.page && options.page > 1 ? { gsroffset: String((options.page - 1) * Math.min(options.limit, 50)) } : {};
 
 async function requestPages(params: URLSearchParams, options: SearchOptions) {
-  const body = await fetchSourceJson<WikimediaResponse>(`${API}?${params}`, {
-    source: "wikimedia",
-    fetchImpl: options.fetchImpl,
-  });
+  const sleep = options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  let body: WikimediaResponse;
+  for (let attempt = 0; ; attempt++) {
+    body = await fetchSourceJson<WikimediaResponse>(`${API}?${params}`, { source: "wikimedia", fetchImpl: options.fetchImpl });
+    // 검색 서버가 바쁘면 HTTP 200 에 오류로 온다(cirrussearch-too-busy-error, maxlag). 잠깐 뒤에 다시 하면 된다.
+    if (!body.error || !/too-busy|maxlag/.test(body.error.code) || attempt >= BUSY_WAITS_MS.length) break;
+    await sleep(BUSY_WAITS_MS[attempt]);
+  }
   if (body.error) throw new Error(`Wikimedia 오류 (${body.error.code}): ${body.error.info}`);
   return [...(body.query?.pages ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
 }

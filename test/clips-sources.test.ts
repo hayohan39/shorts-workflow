@@ -117,7 +117,9 @@ describe("Wikimedia Commons 어댑터", () => {
 
   it("API 오류(maxlag 등)는 에러로", async () => {
     const fetchImpl = routeFetch(() => ({ error: { code: "maxlag", info: "Waiting for a database server" } }));
-    await expect(createWikimediaAdapter().search("x", { limit: 5, fetchImpl })).rejects.toThrow("maxlag");
+    const sleep = vi.fn(async () => {});
+    await expect(createWikimediaAdapter().search("x", { limit: 5, fetchImpl, sleep })).rejects.toThrow("maxlag");
+    expect(sleep).toHaveBeenCalledTimes(2); // 바쁘다는 오류는 두 번 더 해 본다
   });
 });
 

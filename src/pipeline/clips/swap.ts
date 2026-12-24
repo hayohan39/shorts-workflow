@@ -3,7 +3,8 @@ import { listAssets } from "@/pipeline/assets";
 import { CLIP_MODEL, canFillScenes, fillSceneWithClip } from "@/pipeline/clips/episode";
 import { isCollectable } from "@/pipeline/clips/license";
 import { fillScenesFromPicks, listPicks } from "@/pipeline/clips/picks";
-import { matchingPoolItems, subjectWords } from "@/pipeline/clips/pool";
+import { matchingPoolItems } from "@/pipeline/clips/pool";
+import { groupWords, isBirdRecord, rankClips } from "@/pipeline/clips/relevance";
 import { isSelectable } from "@/pipeline/clips/select";
 import {
   episodeCollection,
@@ -23,7 +24,8 @@ import { isBusy } from "@/pipeline/status";
 import { scenesDone } from "@/pipeline/steps/render";
 
 // 편집형 쇼츠: 장면 하나의 소재 바꾸기(무료).
-//   1) 후보: 그 장면에서 새로 찾은 것(clip_collections.scene_no) → 쇼츠를 만들 때 찾고 안 쓴 것 → 채널 소재 풀에서 같은 종류.
+//   1) 후보: 그 장면에서 새로 찾은 것(clip_collections.scene_no) → 쇼츠를 만들 때 찾고 안 쓴 것·채널 소재 풀.
+//      검색어의 새와 관계없는 것은 빼고, 이름이 정확히 맞는 것부터 보여 준다(relevance.ts).
 //   2) 고르면(chooseSwap) 그 장면의 수집에 rank = 1 로 적고, 아직 저장하지 않은 소재면 채택(Actions)한다.
 //   3) 저장이 끝나면(applySwap) 고른 소재(episode_clips)를 바꾸고, 대본을 승인한 뒤면 장면에 바로 넣는다.
 //      대본 검토 중이면 승인할 때 들어간다(fillScenesFromPicks).
@@ -45,14 +47,20 @@ export function canSwapScenes(episode: SwapState): boolean {
   return (state.status === "script_review" && !isBusy(state)) || canFillScenes(state);
 }
 
-const keyOf = (clip: Pick<ClipCandidate, "source" | "sourceId">) => `${clip.source}:${clip.sourceId}`;
+export const clipKey = (clip: Pick<ClipCandidate, "source" | "sourceId">) => `${clip.source}:${clip.sourceId}`;
+
+/** 지금 소재와 같은 새를 찾을 검색어. 관찰 자료는 제목이 확인된 종 이름이라 풀 검색어("penguin")보다 정확하다. */
+function searchKeyword(pick: StoredClip | undefined): string {
+  if (!pick) return "";
+  return isBirdRecord(pick) ? pick.title.replace(/\s*\(.*\)\s*$/, "") : pick.keyword;
+}
 
 export interface SceneSwap {
   /** 이 장면의 최근 수집(찾는 중·저장하는 중·실패 이유) */
   collection: ClipCollection | null;
   searching: boolean;
   saving: boolean;
-  /** 검색 칸에 미리 넣을 검색어(지금 소재를 찾은 검색어) */
+  /** 검색 칸에 미리 넣을 검색어(이 장면에서 마지막으로 찾은 것, 없으면 지금 소재의 이름) */
   keyword: string;
   /** 고른 소재를 내려받지 못한(아직 저장 전인) 장면인가 */
   unsaved: boolean;
@@ -71,21 +79,22 @@ export async function sceneSwaps(episode: Episode, sceneNos: number[]): Promise<
     listAssets(episode.id),
   ]);
   const done = script ? scenesDone(assets, script.version) : new Map();
-  const used = new Set(picks.map(keyOf));
+  const used = new Set(picks.map(clipKey));
   const unused = first ? await listClips(first.id) : [];
   return new Map(
     await Promise.all(
       sceneNos.map(async (no) => {
         const collection = collections.get(no) ?? null;
         const pick = picks[no - 1];
-        const keyword = pick?.keyword ?? "";
-        const pool = await matchingPoolItems(episode.channel, subjectWords(`${keyword} ${pick?.title ?? ""}`), SWAP_CANDIDATES);
+        const queries = collection?.status === "done" && collection.keywords.length ? collection.keywords : [searchKeyword(pick)];
+        const pool = await matchingPoolItems(episode.channel, groupWords(queries), SWAP_CANDIDATES * 2);
         const found = collection ? await listClips(collection.id) : [];
         const seen = new Set(used);
-        const candidates = [...found, ...unused, ...pool]
+        const candidates = [found, [...unused, ...pool]]
+          .flatMap((clips) => rankClips(clips, queries))
           .filter((clip) => {
-            if (seen.has(keyOf(clip)) || !isCollectable(clip) || !isSelectable(clip)) return false;
-            seen.add(keyOf(clip));
+            if (seen.has(clipKey(clip)) || !isCollectable(clip) || !isSelectable(clip)) return false;
+            seen.add(clipKey(clip));
             return true;
           })
           .slice(0, SWAP_CANDIDATES);
@@ -97,7 +106,7 @@ export async function sceneSwaps(episode: Episode, sceneNos: number[]): Promise<
             collection,
             searching: collection ? isJobBusy(collection.status, collection.updatedAt) : false,
             saving: collection ? isJobBusy(collection.adoptStatus, collection.updatedAt) : false,
-            keyword,
+            keyword: queries[0],
             unsaved: Boolean(pick && !pick.blobUrl) && !(first && isJobBusy(first.adoptStatus, first.updatedAt)),
             waiting: pick?.blobUrl && !placed ? pick : null,
             candidates,
@@ -120,7 +129,7 @@ export async function chooseSwap(episode: Episode, sceneNo: number, clipId: numb
   if (!clip) throw new RangeError("없는 소재입니다. 화면을 새로 고쳐 다시 고르세요.");
   if (!isCollectable(clip)) throw new RangeError("쓰지 않는 라이선스의 소재입니다.");
   if (!isSelectable(clip)) throw new RangeError("너무 작거나 내려받을 수 없는 소재입니다.");
-  if ((await listPicks(episode.id)).some((pick) => keyOf(pick) === keyOf(clip)))
+  if ((await listPicks(episode.id)).some((pick) => clipKey(pick) === clipKey(clip)))
     throw new RangeError("이 쇼츠에서 이미 쓰는 소재입니다.");
 
   return transaction(async (client) => {

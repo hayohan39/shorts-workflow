@@ -2,6 +2,7 @@ import { query, transaction } from "@/lib/db";
 import { CACHE_MAX_AGE_MS, recordingFetch } from "@/pipeline/clips/collect";
 import { RateLimitError } from "@/pipeline/clips/http";
 import { isCollectable } from "@/pipeline/clips/license";
+import { ACTION_WORDS, isBirdRecord } from "@/pipeline/clips/relevance";
 import { isSelectable, totalSeconds } from "@/pipeline/clips/select";
 import { getCachedSearch, getClips, insertClip, listSourceStates, saveCachedSearch, setSourceRetryAt, type StoredClip } from "@/pipeline/clips/store";
 import type { ClipCandidate, ClipSourceId, SourceAdapter } from "@/pipeline/clips/types";
@@ -117,7 +118,7 @@ export async function availablePoolItems(channel: string, limit = STORY_KEYWORDS
   return getClips(rows.map((row) => row.id));
 }
 
-/** 장면 소재를 바꿀 때 보여 줄 풀 소재: 아직 쓰지 않았고 제목·검색어에 words(subjectWords) 중 하나가 들어간 것. */
+/** 장면 소재를 바꿀 때 보여 줄 풀 소재: 아직 쓰지 않았고 제목·검색어에 words(무리 이름) 중 하나가 들어간 것. */
 export async function matchingPoolItems(channel: string, words: string[], limit: number): Promise<StoredClip[]> {
   if (!words.length) return [];
   const rows = await query<{ id: number }>(
@@ -128,12 +129,6 @@ export async function matchingPoolItems(channel: string, words: string[], limit:
     [channel, words.map((word) => `%${word}%`), limit],
   );
   return getClips(rows.map((row) => row.id));
-}
-
-/** 검색어·제목에서 종류를 가리는 낱말(행동 단어와 짧은 말은 뺀다). */
-export function subjectWords(text: string): string[] {
-  const words = text.toLowerCase().match(/[a-z][a-z'-]{2,}/g) ?? [];
-  return [...new Set(words)].filter((word) => !ACTION_WORDS.has(word));
 }
 
 /** 스토리 요청에 보여 준 소재: 보여 준 횟수를 센다(다음엔 덜 보여 준 것부터). */
@@ -165,16 +160,9 @@ export async function markPoolUsed(ids: number[]): Promise<void> {
   await query("update clip_candidates set pool_used_at = now() where id = any($1::int[]) and pool_used_at is null", [ids]);
 }
 
-const ACTION_WORDS = new Set([
-  "bird", "diving", "building", "nest", "murmuration", "hunting", "camouflage", "using", "tools", "sliding",
-  "hovering", "dust", "bath", "carrying", "fish", "drilling", "baby", "first", "flight", "catching", "migration",
-  "fishing", "dancing", "preening", "takeoff", "swimming", "bathing", "feeding", "courtship", "display", "flock",
-]);
-
 /** 새 채널용: iNaturalist 는 조류 관찰만, 다른 소스는 제목·태그에 검색어의 낱말이나 "bird" 가 있어야 한다. */
 export function isBirdItem(clip: Pick<ClipCandidate, "source" | "title" | "license">, keyword: string): boolean {
-  if (clip.source === "inaturalist") return clip.license.raw.iconic_taxon_name === "Aves";
-  if (clip.source === "gbif") return clip.license.raw.class === "Aves";
+  if (clip.source === "inaturalist" || clip.source === "gbif") return isBirdRecord(clip);
   const title = clip.title.toLowerCase();
   // 새 이름과 함께 넣은 행동 단어만 일치하는 다른 동물·사람은 제외한다.
   const words = keyword
