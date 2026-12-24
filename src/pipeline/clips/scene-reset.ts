@@ -3,7 +3,7 @@ import { redact } from "@/lib/health";
 import { adoptClips, type AdoptDeps } from "@/pipeline/clips/adopt";
 import { sceneCandidates, searchSources } from "@/pipeline/clips/collect";
 import type { CreateMessage } from "@/pipeline/clips/keywords";
-import { listPicks } from "@/pipeline/clips/picks";
+import { channelClips } from "@/pipeline/clips/picks";
 import { rankClips, shortlist } from "@/pipeline/clips/relevance";
 import { LOOK_LIMIT, pickByLooking, planSceneQueries } from "@/pipeline/clips/scene-search";
 import { finishAdopt, finishCollection, isJobBusy, listClips, type JobStatus, type StoredClip } from "@/pipeline/clips/store";
@@ -18,7 +18,7 @@ import { meterClaude } from "@/pipeline/usage";
 //   1) requestSceneReset: 장면마다 수집(clip_collections.scene_no)을 만든다. 찾기와 저장을 한 번에 하므로 둘 다 대기로 적는다
 //      → 그동안 합성을 막고(pendingSwaps) 화면은 장면마다 진행·실패를 보인다. 새 표는 없다.
 //   2) runSceneReset: 내레이션으로 검색어를 만들고(Claude) → 장면마다 찾아서 → 사진을 보고 고르고(Claude) → 저장 → 장면 교체(applySwap).
-//      지금 쓰는 소재와 앞 장면에 고른 소재는 빼고 찾는다. 저장하지 못하면 다음 것을 쓴다.
+//      지금 쓰는 소재, 앞 장면에 고른 소재, 채널의 다른 쇼츠에서 쓴 소재는 빼고 찾는다. 저장하지 못하면 다음 것을 쓴다.
 // 한 장면이 실패해도 나머지는 계속하고, 실패한 장면은 쓰던 소재를 그대로 둔다.
 
 /** 모든 장면의 소재 새로 찾기를 대기열에 넣는다. 넣은 장면 번호를 돌려준다. 할 수 없으면 RangeError. */
@@ -88,12 +88,13 @@ export async function runSceneReset(episodeId: number, runUrl: string | null, de
   const send = meterClaude(deps.send, { kind: "clip_keywords", episodeId });
   const ids = new Map(waiting.map((row) => [row.scene_no, row.id]));
   const scenes = script.scenes.filter((scene) => ids.has(scene.no));
-  const plan = await planSceneQueries(episode.topic, scenes, send);
-  // 지금 쓰는 소재는 다시 고르지 않는다. 고른 것도 더해 가며 장면끼리 겹치지 않게 한다.
-  const used = new Set((await listPicks(episodeId)).map(clipKey));
+  const plan = await planSceneQueries(episode.topic, scenes, script.research, send);
+  // 지금 쓰는 소재와 채널의 다른 쇼츠에서 쓴 소재는 고르지 않는다. 다른 쇼츠도 함께 찾는 중일 수 있어 장면마다 다시 본다.
+  const used = new Set<string>();
   const results: ResetResult[] = [];
   for (const scene of scenes) {
     try {
+      for (const clip of await channelClips(episode.channel)) used.add(clipKey(clip));
       const chosen = await refindScene(episode, ids.get(scene.no)!, scene, plan.get(scene.no)!, used, { ...deps, send });
       used.add(clipKey(chosen));
       results.push({ sceneNo: scene.no, title: chosen.title });
@@ -127,7 +128,7 @@ async function refindScene(
   });
   await query("update clip_collections set topic = $2 where id = $1", [collectionId, queries[0]]);
   const candidates = (await listClips(collectionId)).filter((clip) => !used.has(clipKey(clip)));
-  if (!candidates.length) throw new Error(selection.shortfall ?? `"${queries[0]}" 로 찾은 소재가 지금 쓰는 것뿐입니다.`);
+  if (!candidates.length) throw new Error(selection.shortfall ?? `"${queries[0]}" 로 찾은 소재가 이미 쓴 것뿐입니다. 다른 검색어로 찾아 보세요.`);
 
   const shown = shortlist(rankClips(candidates, queries), queries, LOOK_LIMIT);
   const order = await pickByLooking(scene, queries, shown, deps);

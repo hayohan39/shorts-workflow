@@ -96,6 +96,10 @@ export async function availablePoolItems(channel: string, limit = STORY_KEYWORDS
          where k.kind = 'pool' and k.channel = $1 and c.pool_used_at is null and c.license_code <> 'cc-by-sa'
            and not exists (
              select 1 from ideas i where i.channel = $1 and i.status in ('new', 'saved') and c.id = any(i.clip_ids))
+           -- 장면에서 직접 찾아 쓴 것은 풀에 사용 표시가 없다. 같은 원본이면 뺀다.
+           and not exists (
+             select 1 from episode_clips p join episodes e on e.id = p.episode_id join clip_candidates u on u.id = p.clip_id
+              where e.channel = $1 and u.source = c.source and u.source_id = c.source_id)
       ), groups as (
         select keyword, row_number() over (order by avg(shown), max(id) desc) as g
           from items group by keyword having count(*) >= 2

@@ -15,14 +15,14 @@ export function SceneResetPanel({
 }) {
   const busy = [...swaps].filter(([, swap]) => swap.searching || swap.saving).map(([no]) => no);
   if (busy.length === swaps.size && [...swaps.values()].every((swap) => swap.saving))
-    return <p className="callout small">모든 장면의 소재를 새로 찾는 중입니다(보통 3~6분). 찾는 대로 장면마다 바뀝니다.</p>;
+    return <p className="callout small">모든 장면의 소재를 새로 찾는 중입니다(보통 5~15분). 찾는 대로 장면마다 바뀝니다.</p>;
   return (
     <details className="ws-fold">
       <summary>모든 장면 소재 새로 찾기</summary>
       <div className="stack">
         <p className="muted small">
           주제와 대본은 그대로 두고, 장면마다 내레이션에 나오는 새를 다시 찾습니다. Claude 가 사진을 직접 보고 맞는 것을 골라 넣습니다. 지금 쓰는
-          소재는 빼고 찾으며, 맞는 것을 못 찾은 장면은 지금 소재를 그대로 둡니다. 쇼츠 한 편에 약 $0.01 안쪽입니다.
+          소재와 다른 쇼츠에서 쓴 소재는 빼고 찾으며, 맞는 것을 못 찾은 장면은 지금 소재를 그대로 둡니다. 쇼츠 한 편에 약 $0.01 안쪽입니다.
         </p>
         {busy.length ? <p className="muted small">장면 {busy.join("·")}의 소재를 찾거나 저장하는 중입니다. 끝난 뒤에 누르세요.</p> : null}
         {disabledReason ? <p className="muted small">{disabledReason}</p> : null}

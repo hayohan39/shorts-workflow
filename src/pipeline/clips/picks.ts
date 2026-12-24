@@ -40,6 +40,16 @@ export async function listPicks(episodeId: number): Promise<StoredClip[]> {
   return rows.flatMap((row) => clips.get(row.clip_id) ?? []);
 }
 
+/** 채널의 모든 쇼츠가 장면에 고른 소재(같은 영상을 여러 쇼츠에 쓰지 않게). */
+export async function channelClips(channel: string): Promise<Pick<StoredClip, "source" | "sourceId">[]> {
+  return query(
+    `select distinct c.source, c.source_id as "sourceId" from episode_clips p
+       join episodes e on e.id = p.episode_id join clip_candidates c on c.id = p.clip_id
+      where e.channel = $1`,
+    [channel],
+  );
+}
+
 /** 대본을 만들기 전(대본 대기, 진행 중인 단계 없음)에만 고를 수 있다. */
 export function canPick(episode: Pick<Episode, "route" | "status" | "step" | "stepState">): boolean {
   return episode.route === "clips" && episode.status === "queued" && !isBusy(episode);

@@ -340,11 +340,12 @@ describe.skipIf(!testDatabaseUrl)("장면 소재 바꾸기 (실제 DB)", () => {
     const { runSceneReset } = await import("@/pipeline/clips/scene-reset");
     const jpeg = Buffer.from("ffd8ffe000104a46", "hex");
     const looks: string[] = [];
+    const plans: string[] = [];
     const send = vi.fn(async (params: { messages: { content: unknown }[] }) => {
       const blocks = params.messages[0].content as { type: string; text?: string }[];
       const text = blocks.map((block) => block.text ?? "[사진]").join("\n");
       const planning = text.startsWith("Topic:");
-      if (!planning) looks.push(text);
+      (planning ? plans : looks).push(text);
       const answer = planning
         ? { scenes: Object.keys(found).map((name, index) => ({ no: index + 1, queries: [name] })) }
         : { best: best[looks.length - 1] };
@@ -369,7 +370,7 @@ describe.skipIf(!testDatabaseUrl)("장면 소재 바꾸기 (실제 DB)", () => {
         },
       },
     });
-    return { results, looks, send };
+    return { results, looks, plans };
   }
   const ccBy = {
     code: "cc-by" as const,
@@ -444,6 +445,34 @@ describe.skipIf(!testDatabaseUrl)("장면 소재 바꾸기 (실제 DB)", () => {
     expect(looks[1]).not.toContain("Penguin B");
     expect(new Set((await listPicks(id)).map((c) => c.title)).size).toBe(4);
     expect(await sceneClip(id, 1)).toBe("Penguin B"); // 승인한 뒤면 장면에 바로 들어간다
+  });
+
+  it("모든 장면 새로 찾기: 조사 기록의 종 이름을 넘기고, 채널의 다른 쇼츠에서 쓴 소재는 고르지도 보여 주지도 않는다", async () => {
+    const { requestSceneReset } = await import("@/pipeline/clips/scene-reset");
+    const { sceneSwaps } = await import("@/pipeline/clips/swap");
+    const { listPicks } = await import("@/pipeline/clips/picks");
+    const { availablePoolItems } = await import("@/pipeline/clips/pool");
+    const { latestScript } = await import("@/pipeline/scripts");
+    const shared = flickr("Shared Heron");
+    const others = ["A", "B", "C", "D"].map((name) => flickr(`Heron ${name}`));
+    const first = await setup();
+    await requestSceneReset(await first.episode());
+    const { plans } = await reset(first.id, { heron: [shared], "b heron": others.slice(0, 1), "c heron": others.slice(1, 2), "d heron": others.slice(2, 3) }, [[1], [1], [1], [1]]);
+    const [note] = (await latestScript(first.id))!.research;
+    expect(plans[0]).toContain(`- ${note.claim} (${note.sources[0].title}`);
+
+    const second = await setup();
+    await requestSceneReset(await second.episode());
+    const { looks, results } = await reset(second.id, { "e heron": [shared, others[3]], "f heron": [shared], "g heron": [], "h heron": [] }, [[1]]);
+    expect(looks[0]).not.toContain("Shared Heron");
+    expect((await listPicks(second.id))[0].title).toBe("Heron D");
+    expect(results[1].error).toContain("이미 쓴 것뿐입니다");
+    expect((await sceneSwaps(await second.episode(), [2])).get(2)!.candidates.map((c) => c.title)).not.toContain("Shared Heron");
+    // 풀에 같은 원본이 있어도 새 스토리에 추천하지 않는다
+    await addPool([shared, flickr("Unused Heron")]);
+    const pool = (await availablePoolItems("saesae")).map((c) => c.title);
+    expect(pool).toContain("Unused Heron");
+    expect(pool).not.toContain("Shared Heron");
   });
 
   it("모든 장면 새로 찾기: 중간에 멈추면 모두 실패로 적고, 대본을 다시 만들면 바꾸지 않는다", async () => {

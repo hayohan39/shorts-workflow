@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { USER_AGENT } from "@/pipeline/clips/http";
 import { KEYWORD_MODEL, normalizeKeywords, type CreateMessage } from "@/pipeline/clips/keywords";
 import { SOURCE_LABELS, type ClipCandidate } from "@/pipeline/clips/types";
-import type { Scene } from "@/pipeline/script/schema";
+import type { ResearchItem, Scene } from "@/pipeline/script/schema";
 
 // 장면 모두 새로 찾기(scene-reset.ts)에서 Claude 가 하는 두 가지. 대본 기본 모델(Haiku 5.5)로 부른다.
 //   1) 장면마다 내레이션에 나오는 새로 영어 검색어를 만든다(쇼츠 한 편에 한 번).
@@ -20,7 +20,8 @@ For each scene, write 1-3 English search queries for free photo and video librar
 - The narration decides what must be on screen. The visual note is only a hint; ignore species it names that the narration does not.
 - If the narration names a species, the first query is its common English name and the second its scientific name. Do not add broader queries.
 - If it only names a group (hummingbirds, sunbirds, penguins), use the group name, and add the action when it matters: "hummingbird hovering flower".
-- If it describes a species without naming it, use the visual note to work out which one it is.
+- If it describes a species without naming it ("this hummingbird"), find the research note or visual note with the same features and use the species named there.
+- Never guess a species: if neither the narration nor the notes name it, use the group name.
 - If a scene compares two birds, pick the one the scene is mainly about.
 - Start every query with the bird's name, 1-4 words, no style or camera words.`;
 
@@ -59,10 +60,19 @@ async function ask<T>(send: CreateMessage, system: string, schema: Record<string
   }
 }
 
-/** 장면 번호 → 영어 검색어(첫 번째가 가장 정확한 이름). 빠진 장면이 있으면 오류. */
-export async function planSceneQueries(topic: string, scenes: SceneText[], send: CreateMessage): Promise<Map<number, string[]>> {
+/**
+ * 장면 번호 → 영어 검색어(첫 번째가 가장 정확한 이름). 빠진 장면이 있으면 오류.
+ * 내레이션이 "이 벌새" 처럼 이름을 빼고 말할 때가 있어 종 이름이 적힌 대본의 조사 기록도 넘긴다(2026-12-24 #41).
+ */
+export async function planSceneQueries(
+  topic: string,
+  scenes: SceneText[],
+  research: Pick<ResearchItem, "claim" | "sources">[],
+  send: CreateMessage,
+): Promise<Map<number, string[]>> {
   const text = [
     `Topic: ${topic}`,
+    `Research notes:\n${research.map((item) => `- ${item.claim} (${item.sources.map((source) => source.title).join("; ")})`).join("\n") || "none"}`,
     ...scenes.map((scene) => `Scene ${scene.no}\nNarration: ${scene.narration}\nVisual note: ${scene.prompt}`),
   ].join("\n\n");
   const plan = await ask<{ scenes?: { no?: unknown; queries?: unknown }[] }>(send, PLAN_SYSTEM, PLAN_SCHEMA, [{ type: "text", text }]);
@@ -76,9 +86,10 @@ const LOOK_SYSTEM = `You choose footage for one scene of a Korean YouTube Short 
 Return the numbers of the candidates that fit, best first, at most ${PICK_LIMIT}.
 Reject a candidate if:
 - the bird in the narration is not in the picture, or the picture shows a different species than the one the narration names
+- the bird clearly contradicts the colors or features the narration describes
 - the bird is tiny, mostly hidden, badly blurred, or facing fully away
 - it is a drawing, toy, statue, dead or captive-in-hand bird, or has large text or a watermark
-Prefer a large clear bird doing what the narration describes. Return an empty list if none fit.`;
+Prefer a large clear bird doing what the narration describes. If the narration points at a feature (eyes, chin strap, crest), prefer pictures where that feature is easy to see. Return an empty list if none fit.`;
 
 const LOOK_SCHEMA = {
   type: "object",

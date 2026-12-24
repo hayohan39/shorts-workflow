@@ -2,7 +2,7 @@ import { transaction } from "@/lib/db";
 import { listAssets } from "@/pipeline/assets";
 import { CLIP_MODEL, canFillScenes, fillSceneWithClip } from "@/pipeline/clips/episode";
 import { isCollectable } from "@/pipeline/clips/license";
-import { fillScenesFromPicks, listPicks } from "@/pipeline/clips/picks";
+import { channelClips, fillScenesFromPicks, listPicks } from "@/pipeline/clips/picks";
 import { matchingPoolItems } from "@/pipeline/clips/pool";
 import { groupWords, isBirdRecord, rankClips } from "@/pipeline/clips/relevance";
 import { isSelectable } from "@/pipeline/clips/select";
@@ -25,7 +25,7 @@ import { scenesDone } from "@/pipeline/steps/render";
 
 // 편집형 쇼츠: 장면 하나의 소재 바꾸기(무료).
 //   1) 후보: 그 장면에서 새로 찾은 것(clip_collections.scene_no) → 쇼츠를 만들 때 찾고 안 쓴 것·채널 소재 풀.
-//      검색어의 새와 관계없는 것은 빼고, 이름이 정확히 맞는 것부터 보여 준다(relevance.ts).
+//      검색어의 새와 관계없는 것과 채널의 쇼츠에서 이미 쓴 것은 빼고, 이름이 정확히 맞는 것부터 보여 준다(relevance.ts).
 //   2) 고르면(chooseSwap) 그 장면의 수집에 rank = 1 로 적고, 아직 저장하지 않은 소재면 채택(Actions)한다.
 //   3) 저장이 끝나면(applySwap) 고른 소재(episode_clips)를 바꾸고, 대본을 승인한 뒤면 장면에 바로 넣는다.
 //      대본 검토 중이면 승인할 때 들어간다(fillScenesFromPicks).
@@ -72,14 +72,15 @@ export interface SceneSwap {
 /** 장면마다 지금 상황과 후보(화면용). */
 export async function sceneSwaps(episode: Episode, sceneNos: number[]): Promise<Map<number, SceneSwap>> {
   const script = await latestScript(episode.id);
-  const [picks, collections, first, assets] = await Promise.all([
+  const [picks, inChannel, collections, first, assets] = await Promise.all([
     listPicks(episode.id),
+    channelClips(episode.channel),
     sceneCollections(episode.id),
     episodeCollection(episode.id),
     listAssets(episode.id),
   ]);
   const done = script ? scenesDone(assets, script.version) : new Map();
-  const used = new Set(picks.map(clipKey));
+  const used = new Set(inChannel.map(clipKey));
   const unused = first ? await listClips(first.id) : [];
   return new Map(
     await Promise.all(
