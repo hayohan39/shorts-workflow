@@ -1,7 +1,8 @@
 import { RateLimitError } from "@/pipeline/clips/http";
 import { expandKeywords, type CreateMessage } from "@/pipeline/clips/keywords";
 import { isCollectable } from "@/pipeline/clips/license";
-import { clipScore, dedupeClips, isSelectable, selectClips, type Selection } from "@/pipeline/clips/select";
+import { rankClips, subjectOf } from "@/pipeline/clips/relevance";
+import { dedupeClips, isSelectable, selectClips, type Selection } from "@/pipeline/clips/select";
 import {
   finishCollection,
   getCachedSearch,
@@ -28,6 +29,15 @@ export interface CollectDeps {
   send: CreateMessage;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** 새 채널의 장면 소재: 관찰 자료는 조류만, 영상은 짧은 것만 찾는다(소재 풀과 같은 조건). */
+  birds?: boolean;
+}
+
+export interface SearchedSources {
+  candidates: ClipCandidate[];
+  /** 후보마다 소스에서 받은 시각(캐시에서 꺼냈으면 캐시 시각) */
+  fetchedAt: Map<ClipCandidate, Date>;
+  sourceResults: Partial<Record<ClipSourceId, SourceResult>>;
 }
 
 /** 요청마다 상태 코드를 기록하는 fetch. 기록이 실패해도 검색은 계속한다. */
@@ -42,12 +52,23 @@ export function recordingFetch(source: ClipSourceId, fetchImpl: typeof fetch): t
 }
 
 export async function collectClips(collection: ClipCollection, deps: CollectDeps): Promise<ClipCollection> {
-  const now = deps.now ?? Date.now;
   // 장면 소재 바꾸기는 적은 영어 검색어를 그대로 쓴다(Claude 없음). 한국어면 다른 수집처럼 영어로 바꾼다.
   const { keywords, costUsd } =
     collection.sceneNo !== null && !/[^\x20-\x7e]/.test(collection.topic)
       ? { keywords: [collection.topic.toLowerCase()], costUsd: 0 }
       : await expandKeywords(collection.topic, meterClaude(deps.send, { kind: "clip_keywords", episodeId: collection.episodeId }));
+  const { candidates, fetchedAt, sourceResults } = await searchSources(keywords, {
+    ...deps,
+    birds: deps.birds && collection.sceneNo !== null,
+  });
+  const selection = collection.sceneNo === null ? selectClips(candidates) : sceneCandidates(candidates, keywords);
+  for (const clip of selection.selected) sourceResults[clip.source]!.kept += 1;
+  return finishCollection(collection.id, { keywords, keywordCostUsd: costUsd, sourceResults, selection, fetchedAt });
+}
+
+/** 켜진 소스마다 검색어별로 찾는다(24시간 캐시). 모든 소스가 실패하면 이유를 모아 던진다. */
+export async function searchSources(keywords: string[], deps: Omit<CollectDeps, "send">): Promise<SearchedSources> {
+  const now = deps.now ?? Date.now;
   const retryAt = new Map((await listSourceStates()).map((state) => [state.source, state.retryAt]));
 
   const candidates: ClipCandidate[] = [];
@@ -70,12 +91,15 @@ export async function collectClips(collection: ClipCollection, deps: CollectDeps
 
     const errors: string[] = [];
     const fetchImpl = recordingFetch(adapter.id, deps.fetchImpl ?? fetch);
-    for (const keyword of keywords) {
+    // 관찰 자료는 종 이름으로 찾는다. 행동·배경 낱말이 섞이면 결과가 없다.
+    const queries = deps.birds && adapter.id === "inaturalist" ? [...new Set(keywords.map((k) => subjectOf(k) || k))] : keywords;
+    for (const keyword of queries) {
       try {
-        let found = await getCachedSearch(adapter.id, keyword, CACHE_MAX_AGE_MS);
+        const cacheKey = deps.birds ? `${keyword}#aves` : keyword;
+        let found = await getCachedSearch(adapter.id, cacheKey, CACHE_MAX_AGE_MS);
         if (!found) {
-          const clips = await adapter.search(keyword, { limit: PER_KEYWORD, fetchImpl });
-          found = { clips, fetchedAt: await saveCachedSearch(adapter.id, keyword, clips) };
+          const clips = await adapter.search(keyword, { limit: PER_KEYWORD, fetchImpl, ...(deps.birds && { iconicTaxa: "Aves" }) });
+          found = { clips, fetchedAt: await saveCachedSearch(adapter.id, cacheKey, clips) };
         }
         // 쓸 수 있는 라이선스만 남긴다(어댑터가 이미 거르지만 캐시·소스 변경에 대비해 한 번 더). CC BY-SA 도 여기서 뺀다.
         const allowed = found.clips.filter(isCollectable);
@@ -100,14 +124,12 @@ export async function collectClips(collection: ClipCollection, deps: CollectDeps
     throw new Error(failures.map(([id, result]) => `${SOURCE_LABELS[id as ClipSourceId]}: ${result.error}`).join("\n"));
   }
 
-  const selection = collection.sceneNo === null ? selectClips(candidates) : sceneCandidates(candidates);
-  for (const clip of selection.selected) sourceResults[clip.source]!.kept += 1;
-  return finishCollection(collection.id, { keywords, keywordCostUsd: costUsd, sourceResults, selection, fetchedAt });
+  return { candidates, fetchedAt, sourceResults };
 }
 
-/** 장면 하나에 쓸 후보: 미리 고르지 않고(사람이 하나를 고른다) 쓸 수 있는 것만 점수 순으로 남긴다. */
-function sceneCandidates(candidates: ClipCandidate[]): Selection {
-  const usable = dedupeClips(candidates.filter(isSelectable)).sort((a, b) => clipScore(b) - clipScore(a));
-  const shortfall = usable.length ? null : "쓸 수 있는 소재를 찾지 못했습니다. 다른 검색어로 찾아 보세요.";
+/** 장면 하나에 쓸 후보: 미리 고르지 않고 쓸 수 있고 검색어와 맞는 것만 남긴다. */
+export function sceneCandidates(candidates: ClipCandidate[], queries: string[]): Selection {
+  const usable = rankClips(dedupeClips(candidates.filter(isSelectable)), queries);
+  const shortfall = usable.length ? null : `"${queries[0]}" 에 맞는 쓸 만한 소재를 찾지 못했습니다. 다른 검색어로 찾아 보세요.`;
   return { selected: [], alternates: usable, totalSec: 0, shortfall };
 }

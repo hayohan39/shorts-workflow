@@ -70,6 +70,7 @@ export interface SearchOptions {
   /** 생물 관찰 자료: 이 분류군 관찰만(예: "Aves" = 조류). */
   iconicTaxa?: string;
   fetchImpl?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface SourceAdapter {

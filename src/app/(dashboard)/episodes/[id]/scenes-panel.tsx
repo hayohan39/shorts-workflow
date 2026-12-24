@@ -13,7 +13,7 @@ import { FillSceneButton, RemoveSceneClipButton } from "../../clips/clip-forms";
 import { SCENE_PROMPT_MAX } from "@/pipeline/scene-redo";
 import type { SceneSwap } from "@/pipeline/clips/swap";
 import { SceneRedoForm } from "./scene-redo-form";
-import { SceneSwapPanel } from "./scene-swap";
+import { SceneResetPanel, SceneSwapPanel } from "./scene-swap";
 
 /**
  * 대본의 장면 목록 하나로 대본(내레이션)과 결과(AI 영상·이미지 또는 무료 클립)를 함께 본다.
@@ -50,6 +50,7 @@ export function ScenesPanel({
   const fillFromLibrary = canFill && !swaps;
   return (
     <>
+      {swaps ? <SceneResetPanel episodeId={episodeId} swaps={swaps.scenes} disabledReason={swaps.disabledReason} /> : null}
       <ol className="scene-list">
         {scenes.map((scene) => {
           const asset = done.get(scene.no);
@@ -71,7 +72,7 @@ export function ScenesPanel({
                 </div>
                 <p className="scene-text">{scene.narration}</p>
                 {birdFraming && isClip && asset.kind === "image" && !isFocus(asset.meta.birdFocus) && !asset.meta.framing ? (
-                  <p className="warn small">사진에서 새를 찾지 못했습니다. 새가 잘 보이는 사진인지 확인하세요.</p>
+                  <p className="warn small">새 위치를 자동으로 잡지 못해 사진 전체를 씁니다. 새가 작으면 구도 조정에서 맞추세요.</p>
                 ) : null}
                 {swaps?.scenes.has(scene.no) ? (
                   <SceneSwapPanel

@@ -42,7 +42,8 @@ export interface ArchiveMetadata {
 /** 길이·해상도를 아는 mp4 중 화면이 가장 큰 것. */
 export function pickVideoFile(files: ArchiveFile[]): ArchiveFile | null {
   const videos = files.filter(
-    (file) => file.format && VIDEO_FORMATS.has(file.format) && Number(file.length) > 0 && Number(file.height) > 0,
+    // 표지 그림이 든 소리 파일(.m4a 팟캐스트)도 형식이 영상으로 적혀 온다.
+    (file) => file.format && VIDEO_FORMATS.has(file.format) && !/\.(m4a|m4b|mp3|aac)$/i.test(file.name) && Number(file.length) > 0 && Number(file.height) > 0,
   );
   videos.sort((a, b) => Number(b.height) - Number(a.height));
   return videos[0] ?? null;

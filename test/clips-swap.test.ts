@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { downloadOpenverse } from "@/pipeline/clips/adopt";
 import { capZoom } from "@/pipeline/clips/focus";
 import { isCollectable, isCommercialUse } from "@/pipeline/clips/license";
-import { subjectWords } from "@/pipeline/clips/pool";
+import { pickVideoFile } from "@/pipeline/clips/sources/archive";
+import { groupWords, rankClips, relevance, shortlist, subjectOf } from "@/pipeline/clips/relevance";
 import { isSelectable, isSharpEnough, selectClips } from "@/pipeline/clips/select";
 import { toCandidate } from "@/pipeline/clips/sources/inaturalist";
 import { canSwapScenes } from "@/pipeline/clips/swap";
@@ -68,10 +69,6 @@ describe("새로 모으는 소재", () => {
     expect(isCollectable(photo())).toBe(true);
   });
 
-  it("같은 종류를 찾을 낱말만 남긴다", () => {
-    expect(subjectWords("Yellow-eyed Penguin (feeding) bird 새")).toEqual(["yellow-eyed", "penguin"]);
-  });
-
   it("Openverse: Flickr 응답이 사진이 아니면 Openverse 가 전해 주는 사진을 받는다", async () => {
     const jpeg = Buffer.from("ffd8ffe000104a46", "hex");
     const file = path.join(os.tmpdir(), `openverse-${process.pid}.jpg`);
@@ -81,10 +78,67 @@ describe("새로 모으는 소재", () => {
     await downloadOpenverse({ sourceId: "abc" }, "https://live.staticflickr.com/1/2_b.jpg", file, { fetchImpl });
     expect(await readFile(file)).toEqual(jpeg);
     expect(String(fetchImpl.mock.calls[1][0])).toContain("/v1/images/abc/thumb/?full_size=true");
+    expect(fetchImpl.mock.calls[1][1]?.headers).toMatchObject({ accept: "*/*" }); // image/* 는 406
     const broken = vi.fn<typeof fetch>(async () => new Response("no", { status: 404 }));
     await expect(downloadOpenverse({ sourceId: "abc" }, "https://live.staticflickr.com/1/2_b.jpg", file, { fetchImpl: broken })).rejects.toThrow(
       /Flickr HTTP 404.*Openverse HTTP 404/,
     );
+  });
+});
+
+describe("검색어와 맞는 소재만", () => {
+  const titles = (items: ClipCandidate[]) => items.map((item) => item.title);
+  const aves = { code: "cc0" as const, name: "CC0", url: null, raw: { iconic_taxon_name: "Aves" } };
+
+  it("검색어에서 새 이름만 떼어 낸다", () => {
+    expect(subjectOf("king penguin face")).toBe("king penguin");
+    expect(subjectOf("hummingbird hovering flower")).toBe("hummingbird");
+    expect(subjectOf("Feeding hummingbird in front of pink flower")).toBe("hummingbird");
+    expect(subjectOf("snow goose flying")).toBe("snow goose");
+    expect(groupWords(["yellow-eyed penguin", "Anna's hummingbirds hovering", "bird"])).toEqual(["penguin", "hummingbird"]);
+  });
+
+  it("이름이 모두 맞는 것 → 같은 무리 순이고, 관계없는 것은 크고 세로여도 뺀다(#33 네 번째 장면의 실제 결과)", () => {
+    const found = [
+      photo({ title: "Gentoo Penguin", width: 2000, height: 3000 }),
+      photo({ title: "Yellow-eyed cat", width: 2000, height: 3000 }),
+      photo({ title: "Bee on black-eyed Susan", width: 2000, height: 3000 }),
+      photo({ title: "Yellow-eyed Penguin (Megadyptes antipodes)" }),
+      photo({ title: "Yellow eyed penguins" }),
+    ];
+    expect(titles(rankClips(found, ["yellow eyed penguin"]))).toEqual([
+      "Yellow-eyed Penguin (Megadyptes antipodes)",
+      "Yellow eyed penguins",
+      "Gentoo Penguin",
+    ]);
+    // 학명으로 찾은 결과도 이름이 맞은 것으로 본다
+    expect(relevance(photo({ title: "Megadyptes antipodes" }), ["yellow-eyed penguin", "megadyptes antipodes"])).toBe(2);
+  });
+
+  it("벌새를 닮은 나방·인형·그림은 빼고, 조류로 확인된 관찰은 이름이 달라도 남긴다(#40)", () => {
+    const query = ["hummingbird hovering"];
+    expect(relevance(photo({ title: "Hummingbird hawk-moth" }), query)).toBe(0);
+    expect(relevance(photo({ title: "Hummingbird Hawkmoths feeding" }), query)).toBe(0);
+    expect(relevance(photo({ title: "Hummingbird painting" }), query)).toBe(0);
+    expect(relevance(photo({ source: "inaturalist", title: "Shining Sunbeam (Aglaeactis cupripennis)", license: aves }), query)).toBe(1);
+    expect(relevance(photo({ source: "wikimedia", title: "Shining Sunbeam" }), query)).toBe(0);
+    // 행동까지 맞는 것이 먼저
+    expect(titles(rankClips([photo({ title: "Hummingbird", height: 3000 }), photo({ title: "hummingbird, hovering, wings" })], query))).toEqual([
+      "hummingbird, hovering, wings",
+      "Hummingbird",
+    ]);
+  });
+
+  it("보여 줄 후보는 한 소스에 몰리지 않게 고른다", () => {
+    const many = Array.from({ length: 5 }, () => photo({ source: "inaturalist", title: "King Penguin", height: 3000 }));
+    const other = photo({ source: "openverse", title: "King penguin" });
+    expect(shortlist([...many, other], ["king penguin"], 3)).toEqual([many[0], other, many[1]]);
+  });
+
+  it("Archive: 표지 그림이 든 소리 파일은 영상으로 보지 않는다", () => {
+    const file = { format: "h.264", length: "60", height: "720" };
+    expect(pickVideoFile([{ ...file, name: "podcast.m4a" }])).toBeNull();
+    expect(pickVideoFile([{ ...file, name: "bird.mp4" }])?.name).toBe("bird.mp4");
   });
 });
 
@@ -239,9 +293,9 @@ describe.skipIf(!testDatabaseUrl)("장면 소재 바꾸기 (실제 DB)", () => {
           label: "Wikimedia",
           availability: () => ({ ok: true }),
           search: async () => [
-            photo({ source: "wikimedia", sourceId: "g1", title: "Gentoo" }),
-            photo({ source: "wikimedia", sourceId: "g2", title: "Gentoo SA", license: shareAlike }),
-            photo({ source: "wikimedia", sourceId: "g3", title: "Gentoo tiny", width: 320, height: 240 }),
+            photo({ source: "wikimedia", sourceId: "g1", title: "Gentoo Penguin" }),
+            photo({ source: "wikimedia", sourceId: "g2", title: "Gentoo Penguin SA", license: shareAlike }),
+            photo({ source: "wikimedia", sourceId: "g3", title: "Gentoo Penguin tiny", width: 320, height: 240 }),
           ],
         },
       ],
@@ -249,7 +303,7 @@ describe.skipIf(!testDatabaseUrl)("장면 소재 바꾸기 (실제 DB)", () => {
     expect(send).not.toHaveBeenCalled(); // 영어 검색어는 Claude 를 부르지 않는다
     expect(found.keywords).toEqual(["gentoo penguin"]);
     const [gentoo, ...rest] = await store.listClips(search.id);
-    expect([gentoo.title, rest.length]).toEqual(["Gentoo", 0]);
+    expect([gentoo.title, rest.length]).toEqual(["Gentoo Penguin", 0]);
 
     const { collectionId, adopt } = await swap.chooseSwap(await episode(), 2, gentoo.id);
     expect([collectionId, adopt]).toEqual([search.id, true]);
@@ -274,11 +328,142 @@ describe.skipIf(!testDatabaseUrl)("장면 소재 바꾸기 (실제 DB)", () => {
     await adoptClips(collectionId, { put, convertImage, download: async () => {} });
     expect(await swap.placeAdopted((await store.getCollection(collectionId))!)).toBe(1);
     await store.finishAdopt(collectionId);
-    expect(await sceneClip(id, 2)).toBe("Gentoo");
+    expect(await sceneClip(id, 2)).toBe("Gentoo Penguin");
     expect(await needsRecompose(await episode())).toBe(true);
     // 대본을 다시 승인해도 바꾼 소재가 남는다
     expect(await fillScenesFromPicks(await episode())).toBe(0);
     await expect(triggerStep(id, "compose", async () => {})).resolves.toMatchObject({ step: "compose" });
+  });
+
+  /** 검색 결과·Claude 응답을 정해 두고 모든 장면 새로 찾기를 돌린다. */
+  async function reset(id: number, found: Record<string, ClipCandidate[]>, best: number[][], noFile: string[] = []) {
+    const { runSceneReset } = await import("@/pipeline/clips/scene-reset");
+    const jpeg = Buffer.from("ffd8ffe000104a46", "hex");
+    const looks: string[] = [];
+    const send = vi.fn(async (params: { messages: { content: unknown }[] }) => {
+      const blocks = params.messages[0].content as { type: string; text?: string }[];
+      const text = blocks.map((block) => block.text ?? "[사진]").join("\n");
+      const planning = text.startsWith("Topic:");
+      if (!planning) looks.push(text);
+      const answer = planning
+        ? { scenes: Object.keys(found).map((name, index) => ({ no: index + 1, queries: [name] })) }
+        : { best: best[looks.length - 1] };
+      return { model: "claude-haiku-5-5", stop_reason: "end_turn", usage: { input_tokens: 1000, output_tokens: 50 }, content: [{ type: "text", text: JSON.stringify(answer) }] };
+    });
+    const results = await runSceneReset(id, null, {
+      send: send as never,
+      fetchImpl: async () => new Response(jpeg),
+      adapters: [
+        {
+          id: "openverse",
+          label: "Openverse",
+          availability: () => ({ ok: true }),
+          search: async (query) => found[query] ?? [],
+        },
+      ],
+      adopt: {
+        put,
+        convertImage: async (_url, output) => writeFile(output, "jpg"),
+        downloadOpenverse: async (item) => {
+          if (noFile.includes(item.title)) throw new Error("사진을 받지 못했습니다");
+        },
+      },
+    });
+    return { results, looks, send };
+  }
+  const ccBy = {
+    code: "cc-by" as const,
+    name: "CC BY 4.0",
+    url: "https://creativecommons.org/licenses/by/4.0/",
+    raw: { provider: "flickr", license: "by" },
+  };
+  const flickr = (title: string) => photo({ source: "openverse", title, previewUrl: "https://example.com/p.jpg", license: ccBy });
+
+  it("모든 장면 새로 찾기: 대본은 두고, 사진을 보고 고른 것으로 바꾼다", async () => {
+    const { requestSceneReset } = await import("@/pipeline/clips/scene-reset");
+    const { pendingSwaps, sceneSwaps } = await import("@/pipeline/clips/swap");
+    const { listPicks } = await import("@/pipeline/clips/picks");
+    const { latestScript } = await import("@/pipeline/scripts");
+    const { query } = await import("@/lib/db");
+    const { id, episode } = await setup();
+    const version = (await latestScript(id))!.version;
+
+    expect(await requestSceneReset(await episode())).toEqual([1, 2, 3, 4]);
+    expect(await pendingSwaps(id)).toEqual([1, 2, 3, 4]); // 찾는 동안에도 합성을 막는다
+    await expect(requestSceneReset(await episode())).rejects.toThrow("장면 1·2·3·4의 소재를 찾거나 저장하는 중");
+
+    const { results, looks } = await reset(
+      id,
+      {
+        "rockhopper penguin": [flickr("Rockhopper Penguin one"), flickr("Tabby cat")],
+        "chinstrap penguin": [flickr("Chinstrap Penguin orca"), flickr("Chinstrap Penguin real")],
+        "erect-crested penguin": [flickr("Erect-crested Penguin")],
+        "yellow-eyed penguin": [flickr("Old cat")],
+      },
+      // 2: 제목은 맞지만 첫 번째 사진은 범고래라 두 번째만 · 3: 맞는 것이 없다
+      [[1], [2], []],
+    );
+    expect(looks[0]).toContain("Rockhopper Penguin one");
+    expect(looks[0]).not.toContain("Tabby cat");
+    expect(results.map((result) => result.title ?? result.error)).toEqual([
+      "Rockhopper Penguin one",
+      "Chinstrap Penguin real",
+      expect.stringContaining("내레이션에 맞는 것이 없습니다"),
+      expect.stringContaining('"yellow-eyed penguin" 에 맞는 쓸 만한 소재를 찾지 못했습니다'),
+    ]);
+    // 못 찾은 장면은 쓰던 소재 그대로
+    expect((await listPicks(id)).map((c) => c.title)).toEqual(["Rockhopper Penguin one", "Chinstrap Penguin real", "King Penguin", "King Penguin"]);
+    expect((await latestScript(id))!.version).toBe(version);
+    expect(await pendingSwaps(id)).toEqual([]);
+
+    const swaps = await sceneSwaps(await episode(), [2, 3]);
+    expect(swaps.get(2)).toMatchObject({ keyword: "chinstrap penguin", searching: false, saving: false, waiting: { title: "Chinstrap Penguin real" } });
+    expect(swaps.get(3)!.collection?.adoptError).toContain("내레이션에 맞는 것이 없습니다");
+    expect(swaps.get(3)!.candidates[0].title).toBe("Erect-crested Penguin");
+    // Claude 는 검색어 1번 + 사진을 본 장면 3개 = 4번
+    const [usage] = await query<{ count: number }>("select count(*)::int as count from usage_events where episode_id = $1", [id]);
+    expect(usage.count).toBe(4);
+  });
+
+  it("모든 장면 새로 찾기: 지금 쓰는 소재와 앞 장면에 고른 소재는 다시 고르지 않고, 저장 실패는 다음 것으로 넘어간다", async () => {
+    const { requestSceneReset } = await import("@/pipeline/clips/scene-reset");
+    const { decide } = await import("@/pipeline/episodes");
+    const { fillScenesFromPicks, listPicks } = await import("@/pipeline/clips/picks");
+    const { id, episode, clips } = await setup();
+    await fillScenesFromPicks(await decide(id, "approve-script"));
+    await requestSceneReset(await episode());
+    const same = [flickr("Penguin A"), flickr("Penguin B"), flickr("Penguin C"), flickr("Penguin D"), flickr("Penguin E")];
+    const current = photo({ source: clips[0].source, sourceId: clips[0].sourceId, title: "Penguin now", previewUrl: "https://example.com/p.jpg", license: ccBy });
+    const { looks } = await reset(
+      id,
+      { penguin: [current, ...same], "penguin standing": same, "penguin flock": same, "penguin colony": same },
+      [[1, 2], [1, 2], [1, 2], [1, 2]], // 1번(A)은 저장되지 않는다
+      ["Penguin A"],
+    );
+    expect(looks[0]).not.toContain("Penguin now");
+    expect(looks[1]).not.toContain("Penguin B");
+    expect(new Set((await listPicks(id)).map((c) => c.title)).size).toBe(4);
+    expect(await sceneClip(id, 1)).toBe("Penguin B"); // 승인한 뒤면 장면에 바로 들어간다
+  });
+
+  it("모든 장면 새로 찾기: 중간에 멈추면 모두 실패로 적고, 대본을 다시 만들면 바꾸지 않는다", async () => {
+    const { failSceneReset, requestSceneReset } = await import("@/pipeline/clips/scene-reset");
+    const { pendingSwaps, sceneSwaps } = await import("@/pipeline/clips/swap");
+    const { listPicks } = await import("@/pipeline/clips/picks");
+    const { query } = await import("@/lib/db");
+    const { id, episode } = await setup();
+    await requestSceneReset(await episode());
+    await failSceneReset(id, "실행이 중단되었습니다.");
+    expect(await pendingSwaps(id)).toEqual([]);
+    expect((await sceneSwaps(await episode(), [1])).get(1)!.collection).toMatchObject({ status: "failed", adoptError: "실행이 중단되었습니다." });
+
+    await requestSceneReset(await episode());
+    await query("update episodes set status = 'queued' where id = $1", [id]);
+    const found = { "a penguin": [flickr("Penguin")], "b penguin": [], "c penguin": [], "d penguin": [] };
+    const { results } = await reset(id, found, []);
+    expect(results.every((result) => result.error?.includes("새로 찾기를 멈췄습니다"))).toBe(true);
+    expect((await listPicks(id)).every((c) => c.title === "King Penguin")).toBe(true);
+    await expect(requestSceneReset(await episode())).rejects.toThrow("대본이 나온 뒤");
   });
 
   it("다른 쇼츠의 소재, 이미 쓰는 소재, 없는 장면은 거절한다", async () => {

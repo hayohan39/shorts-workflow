@@ -6,6 +6,8 @@
 //   npm run pipeline -- fail probe "" <message>
 //   npm run pipeline -- run  clips|clips-adopt <collectionId>   영상 클립 수집 / 채택(다운로드·변환·Blob)
 //   npm run pipeline -- fail clips|clips-adopt <collectionId> <message>
+//   npm run pipeline -- run  clips-reset <episodeId>          편집형 쇼츠의 모든 장면 소재를 새로 찾아 바꾸기
+//   npm run pipeline -- fail clips-reset <episodeId> <message>
 //   npm run pipeline -- run  clips-daily                       편집형 소재 풀 매일 채우기(켜져 있을 때만)
 //   npm run pipeline -- run  ideas <ideaRunId>                 채널 추천(기획안) 만들기
 //   npm run pipeline -- fail ideas <ideaRunId> <message>
@@ -22,7 +24,8 @@ import { getPool, hasDatabase } from "@/lib/db";
 import { redact } from "@/lib/health";
 import { failStep, getEpisode } from "@/pipeline/episodes";
 import { detectBirds } from "@/pipeline/clips/detect";
-import { adoptClips } from "@/pipeline/clips/adopt";
+import { adoptClips, type AdoptDeps } from "@/pipeline/clips/adopt";
+import { failSceneReset, runSceneReset } from "@/pipeline/clips/scene-reset";
 import { placeAdopted } from "@/pipeline/clips/swap";
 import { collectClips } from "@/pipeline/clips/collect";
 import { createAdapters } from "@/pipeline/clips/sources";
@@ -112,6 +115,21 @@ async function voiceSamples(command: string | undefined): Promise<number> {
   }
 }
 
+const sendClaude = (params: Anthropic.MessageCreateParamsNonStreaming) =>
+  new Anthropic({ apiKey: readAnthropicKey() }).messages.create(params);
+
+function adoptDeps(channel: string | undefined): AdoptDeps {
+  const pixabayKey = process.env.PIXABAY_API_KEY || null;
+  return {
+    detect: channel === "saesae" ? detectBirds : undefined,
+    put: createBlobPut(readBlobToken()),
+    progress: async (text) => console.log(`채택 ${text}`),
+    // Pixabay 사진 주소는 잠시만 쓸 수 있어 사진 ID 로 새 주소를 받는다(키가 없으면 저장된 주소로 시도).
+    freshUrl: async (clip) =>
+      clip.source === "pixabay" && clip.media === "image" && pixabayKey ? freshPixabayPhotoUrl(clip.sourceId, pixabayKey) : null,
+  };
+}
+
 /** 영상 클립 수집(clips)·채택(clips-adopt). 대상은 clip_collections 의 ID. */
 async function clips(command: string | undefined, step: "clips" | "clips-adopt", idArg: string | undefined, message: string) {
   const id = Number(idArg);
@@ -137,25 +155,15 @@ async function clips(command: string | undefined, step: "clips" | "clips-adopt",
     return 1;
   }
   try {
+    const target = started.episodeId ? await getEpisode(started.episodeId) : null;
     if (adopt) {
-      const pixabayKey = process.env.PIXABAY_API_KEY || null;
-      const target = started.episodeId ? await getEpisode(started.episodeId) : null;
       // 채우기가 실패해도 채택은 끝났다. 대본을 승인할 때 다시 채운다.
       const place = () =>
         placeAdopted(started).catch((error: unknown) => {
           console.warn(`장면 채우기 실패: ${error instanceof Error ? error.message : String(error)}`);
           return 0;
         });
-      const count = await adoptClips(id, {
-        detect: target?.channel === "saesae" ? detectBirds : undefined,
-        put: createBlobPut(readBlobToken()),
-        progress: async (text) => console.log(`채택 ${text}`),
-        // Pixabay 사진 주소는 잠시만 쓸 수 있어 사진 ID 로 새 주소를 받는다(키가 없으면 저장된 주소로 시도).
-        freshUrl: async (clip) =>
-          clip.source === "pixabay" && clip.media === "image" && pixabayKey
-            ? freshPixabayPhotoUrl(clip.sourceId, pixabayKey)
-            : null,
-      }).catch(async (error: unknown) => {
+      const count = await adoptClips(id, adoptDeps(target?.channel)).catch(async (error: unknown) => {
         // 일부만 실패했으면 저장한 소재는 장면에 넣고, 실패는 화면에 알린다.
         await place();
         throw error;
@@ -168,7 +176,8 @@ async function clips(command: string | undefined, step: "clips" | "clips-adopt",
     } else {
       const done = await collectClips(started, {
         adapters: createAdapters(),
-        send: (params) => new Anthropic({ apiKey: readAnthropicKey() }).messages.create(params),
+        send: sendClaude,
+        birds: target?.channel === "saesae",
       });
       const sources = Object.entries(done.sourceResults).map(
         ([source, result]) =>
@@ -186,6 +195,41 @@ async function clips(command: string | undefined, step: "clips" | "clips-adopt",
   } catch (error) {
     const text = error instanceof Error ? error.message : String(error);
     await (adopt ? failAdopt(id, text) : failCollection(id, text));
+    await summary([title, "", `❌ 실패: ${text}`]);
+    return 1;
+  }
+}
+
+/** 편집형 쇼츠의 모든 장면 소재를 새로 찾아 바꾼다(대본은 그대로, 무료 소스 + Claude 검색어·고르기). */
+async function clipsReset(command: string | undefined, idArg: string | undefined, message: string): Promise<number> {
+  const id = Number(idArg);
+  if (!Number.isInteger(id) || id <= 0) throw new Error(`쇼츠 ID 가 올바르지 않습니다: ${idArg ?? "(없음)"}`);
+  const title = `### 쇼츠 #${id} · 장면 소재 새로 찾기`;
+  if (command === "fail") {
+    await failSceneReset(id, message || "Actions 실행이 중간에 중단되었습니다.");
+    await summary([title, "", "중단 기록"]);
+    return 0;
+  }
+  if (command !== "run") throw new Error(USAGE);
+  try {
+    const episode = await getEpisode(id);
+    const results = await runSceneReset(id, process.env.RUN_URL || null, {
+      adapters: createAdapters(),
+      send: sendClaude,
+      adopt: adoptDeps(episode?.channel),
+    });
+    await summary([
+      title,
+      "",
+      ...(results.length
+        ? results.map((result) => `- 장면 ${result.sceneNo}: ${result.error ? `❌ ${result.error}` : `✅ ${result.title}`}`)
+        : ["⏭️ 시작하지 않음: 대기 중인 장면이 없습니다."]),
+    ]);
+    // 실패한 장면은 화면에 이유가 남는다. 하나라도 바꿨으면 실행은 성공으로 본다.
+    return results.some((result) => !result.error) ? 0 : 1;
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    await failSceneReset(id, text);
     await summary([title, "", `❌ 실패: ${text}`]);
     return 1;
   }
@@ -276,6 +320,7 @@ async function main(argv: string[]): Promise<number> {
   if (stepArg === "probe") return probe(command, rest.join(" "));
   if (stepArg === "voice-samples") return voiceSamples(command);
   if (stepArg === "clips" || stepArg === "clips-adopt") return clips(command, stepArg, idArg, rest.join(" "));
+  if (stepArg === "clips-reset") return clipsReset(command, idArg, rest.join(" "));
   if (stepArg === "clips-daily") return clipsDaily(command);
   if (stepArg === "ideas") return ideas(command, idArg, rest.join(" "));
   if (stepArg === "ideas-daily") return ideasDailyCommand(command);

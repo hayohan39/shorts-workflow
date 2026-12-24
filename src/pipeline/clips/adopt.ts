@@ -143,7 +143,8 @@ export async function downloadOpenverse(
   const failures: string[] = [];
   for (const [label, address] of [["Flickr", url], ["Openverse", proxied]]) {
     try {
-      const response = await fetchSource(address, { source: "openverse", headers: { accept: "image/*" }, ...options });
+      // Openverse 는 accept: image/* 를 406 으로 거절한다.
+      const response = await fetchSource(address, { source: "openverse", headers: { accept: "*/*" }, ...options });
       const bytes = Buffer.from(await response.arrayBuffer());
       if (response.ok && isPhoto(bytes)) return await writeFile(file, bytes);
       failures.push(`${label} HTTP ${response.status} ${response.headers.get("content-type") ?? ""}`.trim());

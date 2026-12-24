@@ -6,6 +6,7 @@ import { requireSession } from "@/lib/auth";
 import { createDispatcher, createWorkflowDispatcher, dispatchAvailability } from "@/lib/github";
 import { fillSceneWithClip, removeSceneClip, saveFraming } from "@/pipeline/clips/episode";
 import { pickRange, savePicks } from "@/pipeline/clips/picks";
+import { failSceneReset, requestSceneReset } from "@/pipeline/clips/scene-reset";
 import { applySwap, canSwapScenes, chooseSwap } from "@/pipeline/clips/swap";
 import { parseTargetSeconds } from "@/pipeline/script/schema";
 import { getChannel } from "@/pipeline/channels";
@@ -157,6 +158,30 @@ export async function searchSceneAction(_prev: ClipActionState, formData: FormDa
   if (failure) await failCollection(collection.id, failure);
   refresh();
   return { topic };
+}
+
+/** 대본은 두고 모든 장면의 소재를 새로 찾아 바꾼다(Claude 검색어·고르기 비용, 누르는 것이 확인). */
+export async function resetScenesAction(_prev: ClipActionState, formData: FormData): Promise<ClipActionState> {
+  await requireSession();
+  const id = positiveId(formData.get("id"));
+  const episode = id ? await getEpisode(id) : null;
+  if (!episode) return { error: "잘못된 요청입니다." };
+  const availability = dispatchAvailability();
+  if (!availability.ok) return { error: availability.reason };
+  try {
+    await requestSceneReset(episode);
+  } catch (error) {
+    refresh();
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  try {
+    await createWorkflowDispatcher()({ step: "clips-reset", episode_id: String(episode.id) });
+  } catch (error) {
+    await failSceneReset(episode.id, error instanceof Error ? error.message : String(error));
+  }
+  refresh();
+  return {};
 }
 
 /** 고른 소재로 장면을 바꾼다(무료). 아직 저장하지 않은 소재면 내려받아 저장한 뒤 바꾼다(Actions). */

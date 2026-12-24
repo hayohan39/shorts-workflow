@@ -6,6 +6,7 @@ name: Pipeline
 # 같은 매일 실행에서 편집형 소재 풀 채우기(clips-daily)도 한다. 클립 보관함에서 켜 둔 경우에만 모은다(무료 소스, Claude 없음).
 # 따로 schedule 을 두지 않는 것은 꺼져 있을 때 Actions 사용 시간이 늘지 않게 하기 위해서다.
 # clips 는 무료 라이선스 영상 클립 수집, clips-adopt 는 선택된 클립의 다운로드·mp4 변환·Blob 저장(대상: collection_id).
+# clips-reset 은 편집형 쇼츠의 모든 장면 소재를 새로 찾아 바꾼다: 검색 → Claude 가 사진을 보고 고르기 → 저장(대상: episode_id).
 # align 은 하박(음악형) 가사 맞추기: Demucs 보컬 분리 + faster-whisper 받아쓰기(CPU, 무료)로 붙여 넣은 가사의 줄별 시각을 찾는다.
 # ideas 는 채널 추천 만들기(생성형: 카테고리별 기획안, 편집형: 소재 풀 채우기 + 스토리 후보, 대상: idea_run_id). 매일 실행에서는 자동 추천이 켜진 채널만 주기마다(ideas-daily, 기본 꺼짐).
 # 보통은 대시보드 버튼이 GitHub API 로 이 워크플로를 실행한다(사용자가 이 화면을 볼 일은 없다).
@@ -19,7 +20,7 @@ on:
         description: 실행할 단계
         type: choice
         required: true
-        options: [script, voice, render, compose, upload, reschedule, align, probe, clips, clips-adopt, ideas, voice-samples]
+        options: [script, voice, render, compose, upload, reschedule, align, probe, clips, clips-adopt, clips-reset, ideas, voice-samples]
       episode_id:
         description: 에피소드 번호 (probe·clips·voice-samples 는 비워 둠)
         type: string
@@ -76,9 +77,9 @@ jobs:
         run: npm ci
 
       # 영상 합성(compose, 그리고 장면 생성 뒤 이어지는 합성)에는 ffmpeg 와 한글 폰트(Noto Sans CJK, OFL)가 필요하다.
-      # 클립 채택(clips-adopt)은 mp4 변환에, 가사 맞추기(align)는 음원 읽기에 ffmpeg 를 쓴다.
+      # 클립 채택(clips-adopt·clips-reset)은 mp4 변환에, 가사 맞추기(align)는 음원 읽기에 ffmpeg 를 쓴다.
       - name: Install ffmpeg and Korean font
-        if: ${{ env.STEP == 'render' || env.STEP == 'compose' || env.STEP == 'clips-adopt' || env.STEP == 'align' }}
+        if: ${{ env.STEP == 'render' || env.STEP == 'compose' || env.STEP == 'clips-adopt' || env.STEP == 'clips-reset' || env.STEP == 'align' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
@@ -106,7 +107,7 @@ jobs:
         run: pip install -r scripts/align/requirements.txt
 
       - name: Install local bird detector
-        if: ${{ env.STEP == 'clips-adopt' }}
+        if: ${{ env.STEP == 'clips-adopt' || env.STEP == 'clips-reset' }}
         continue-on-error: true
         run: npm ci --prefix scripts/birds --ignore-scripts --no-audit
 
@@ -124,10 +125,10 @@ jobs:
           # 내레이션(voice)·목소리 샘플(voice-samples)에만 넘긴다. Google Cloud Text-to-Speech 키(Chirp 3 HD, 발급: docs/apis.md).
           GOOGLE_TTS_API_KEY: ${{ (inputs.step == 'voice' || inputs.step == 'voice-samples') && secrets.GOOGLE_TTS_API_KEY || '' }}
           # 소재 검색에만 넘긴다. 키가 없으면 해당 소스만 꺼진다. Pixabay는 채택할 때 사진 주소 갱신에도 쓴다.
-          PEXELS_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas') && secrets.PEXELS_API_KEY || '' }}
-          NPS_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas') && secrets.NPS_API_KEY || '' }}
-          EUROPEANA_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas') && secrets.EUROPEANA_API_KEY || '' }}
-          PIXABAY_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'ideas' || inputs.step == 'clips-adopt') && secrets.PIXABAY_API_KEY || '' }}
+          PEXELS_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'clips-reset' || inputs.step == 'ideas') && secrets.PEXELS_API_KEY || '' }}
+          NPS_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'clips-reset' || inputs.step == 'ideas') && secrets.NPS_API_KEY || '' }}
+          EUROPEANA_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'clips-reset' || inputs.step == 'ideas') && secrets.EUROPEANA_API_KEY || '' }}
+          PIXABAY_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'clips-reset' || inputs.step == 'ideas' || inputs.step == 'clips-adopt') && secrets.PIXABAY_API_KEY || '' }}
           # 장면 영상·이미지와 하박 이미지 생성(render)에만 넘긴다(Google AI Studio 키, 선불). 장면 생성은 Gemini 만 쓴다.
           GEMINI_API_KEY: ${{ inputs.step == 'render' && secrets.GEMINI_API_KEY || '' }}
           # 유튜브 업로드(upload)와 예약 시각 변경(reschedule)에만 넘긴다. 발급 방법: docs/youtube-setup.md

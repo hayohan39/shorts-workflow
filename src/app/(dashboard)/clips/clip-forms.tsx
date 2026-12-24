@@ -5,6 +5,7 @@ import {
   adoptClipsAction,
   fillSceneAction,
   removeSceneClipAction,
+  resetScenesAction,
   retryCollectAction,
   searchSceneAction,
   setDailyAction,
@@ -75,6 +76,10 @@ export function SwapSceneButton({ id, scene, clip, disabled }: { id: number; sce
   return (
     <ActionButton action={swapSceneAction} fields={{ id, scene, clip }} label="바꾸기" className="secondary" disabled={disabled} />
   );
+}
+
+export function ResetScenesButton({ id, disabled }: { id: number; disabled: boolean }) {
+  return <ActionButton action={resetScenesAction} fields={{ id }} label="모든 장면 새로 찾기" disabled={disabled} />;
 }
 
 export function SceneSearchForm({ id, scene, keyword, disabled }: { id: number; scene: number; keyword: string; disabled: boolean }) {
