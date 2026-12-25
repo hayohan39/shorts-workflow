@@ -191,12 +191,15 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     const { query } = await import("@/lib/db");
     const plan = async (at: string) => (await planAutopilot(null, kst(at).getTime()))[0];
     expect(await planAutopilot(null)).toEqual([]); // 기본은 꺼짐
-    const settings = { enabled: true, everyDays: 2, hour: 21, monthlyUsd: 10, voiceId: "ko-KR-Chirp3-HD-Gacrux" };
-    await updateAutopilot("raccoon", settings);
+    const settings = { enabled: true, everyDays: 2, hour: 21, monthlyUsd: 10, voiceId: "ko-KR-Chirp3-HD-Gacrux", subtitleFont: 80, narrationSpeed: 1.2 };
+    // 자막 크기·배속은 채널 설정과 같은 값이다.
+    expect(await updateAutopilot("raccoon", settings)).toMatchObject({ subtitleFont: 80, narrationSpeed: 1.2 });
     expect((await plan("2026-12-26T12:00:00")).make).toBe(false);
     expect((await plan("2026-12-27T06:07:00")).make).toBe(true);
     await expect(updateAutopilot("music", settings)).rejects.toThrow("음악형");
     await expect(updateAutopilot("raccoon", { ...settings, everyDays: 0 })).rejects.toThrow("주기");
+    await expect(updateAutopilot("raccoon", { ...settings, subtitleFont: 10 })).rejects.toThrow("자막 크기");
+    await expect(updateAutopilot("raccoon", { ...settings, narrationSpeed: 3 })).rejects.toThrow("배속");
 
     for (let i = 0; i < 3; i++) await updateRun((await startRun("raccoon", new Date(), null))!.id, { status: "failed", error: "x" });
     expect(await plan("2026-12-27T06:07:00")).toMatchObject({ make: false, reason: expect.stringContaining("3번 연달아 실패") });

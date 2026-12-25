@@ -101,7 +101,15 @@ export default async function AutopilotPage({ params }: PageProps<"/channels/[sl
         <h2>설정</h2>
         <AutopilotForm
           slug={channel.slug}
-          values={{ enabled, everyDays, hour, monthlyUsd, voiceId: pickVoice(DEFAULT_VOICE_MODEL, channel.voiceId, settings.voice).id }}
+          values={{
+            enabled,
+            everyDays,
+            hour,
+            monthlyUsd,
+            voiceId: pickVoice(DEFAULT_VOICE_MODEL, channel.voiceId, settings.voice).id,
+            subtitleFont: channel.subtitleFont,
+            narrationSpeed: channel.narrationSpeed,
+          }}
           voices={VOICES.map((voice) => ({ id: voice.id, label: voiceLabel(voice) }))}
           costPerShort={cost}
         />

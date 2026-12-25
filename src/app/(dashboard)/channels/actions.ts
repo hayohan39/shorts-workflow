@@ -217,6 +217,8 @@ export async function saveAutopilotAction(_prev: IdeaActionState, formData: Form
       hour: Number(formData.get("hour")),
       monthlyUsd: Number(formData.get("monthlyUsd")),
       voiceId: String(formData.get("voiceId") ?? ""),
+      subtitleFont: Number(formData.get("subtitleFont")),
+      narrationSpeed: Number(formData.get("narrationSpeed")),
     });
   } catch (error) {
     if (error instanceof RangeError) return { error: error.message };
