@@ -40,7 +40,7 @@ export type WorkflowDispatcher = (inputs: Record<string, string>) => Promise<voi
 export function createWorkflowDispatcher(
   env: Env = process.env,
   fetchImpl: typeof fetch = fetch,
-  workflow: typeof WORKFLOW | "autopilot.yml" = WORKFLOW,
+  workflow: typeof WORKFLOW | "autopilot.yml" | "trends.yml" = WORKFLOW,
 ): WorkflowDispatcher {
   return async (inputs) => {
     const availability = dispatchAvailability(env);

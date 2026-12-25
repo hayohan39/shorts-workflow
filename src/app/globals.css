@@ -2982,6 +2982,11 @@ main .ws-card section {
   outline-offset: 2px;
 }
 
+/* 목록 바로 뒤에 채널 칸이 올 때 붙지 않게 */
+.usage-rows + section {
+  margin-top: 1.25rem;
+}
+
 /* 성과: 주간 보고서 */
 .report-weeks {
   display: flex;

@@ -12,6 +12,7 @@
 //   npm run pipeline -- run  autopilot-make|autopilot-publish <channel>   한 편 만들기 / 예약 공개로 올리기
 //   npm run pipeline -- fail autopilot <channel> <message>
 //   npm run pipeline -- run  stats                             올린 쇼츠의 유튜브 성과 수집(무료)
+//   npm run pipeline -- run  trends [force]                    트렌드·인기 검색어 수집(무료, trends.yml)
 //   npm run pipeline -- run  weekly-report                     지난주 보고서(만들 차례일 때만)
 //   npm run pipeline -- run  clips-daily                       편집형 소재 풀 매일 채우기(켜져 있을 때만)
 //   npm run pipeline -- run  ideas <ideaRunId>                 채널 추천(기획안) 만들기
@@ -35,6 +36,8 @@ import { abortShort, makeShort, publishShort } from "@/pipeline/autopilot/run";
 import { listRuns } from "@/pipeline/autopilot/store";
 import { collectStats } from "@/pipeline/stats/collect";
 import { makeWeeklyReport } from "@/pipeline/stats/report";
+import { collectTrends } from "@/pipeline/trends/collect";
+import { SOURCE_NAMES } from "@/pipeline/trends/store";
 import { failSceneReset, runSceneReset } from "@/pipeline/clips/scene-reset";
 import { placeAdopted } from "@/pipeline/clips/swap";
 import { collectClips } from "@/pipeline/clips/collect";
@@ -299,6 +302,18 @@ async function stats(command: string | undefined): Promise<number> {
   return !results.length || results.some((result) => result.videos) ? 0 : 1;
 }
 
+/** 트렌드 수집. 키가 없는 소스는 건너뛰므로, 모두 실패했을 때만 실패로 끝난다. */
+async function trends(command: string | undefined, force: boolean): Promise<number> {
+  if (command !== "run") throw new Error(USAGE);
+  const results = await collectTrends({ force });
+  await summary([
+    "### 트렌드 수집",
+    "",
+    ...results.map((result) => `- ${SOURCE_NAMES[result.source]}: ${result.note ? `⚠️ ${result.note}` : `✅ ${result.count}개`}`),
+  ]);
+  return results.some((result) => !result.note) ? 0 : 1;
+}
+
 /** 지난주 보고서(매일 실행에서 부르고, 만들 차례가 아니면 바로 끝난다). */
 async function weeklyReport(command: string | undefined): Promise<number> {
   if (command !== "run") throw new Error(USAGE);
@@ -401,6 +416,7 @@ async function main(argv: string[]): Promise<number> {
   if (stepArg === "clips-reset") return clipsReset(command, idArg, rest.join(" "));
   if (stepArg?.startsWith("autopilot")) return autopilot(command, stepArg, idArg ?? "", rest.join(" "));
   if (stepArg === "stats") return stats(command);
+  if (stepArg === "trends") return trends(command, idArg === "force");
   if (stepArg === "weekly-report") return weeklyReport(command);
   if (stepArg === "clips-daily") return clipsDaily(command);
   if (stepArg === "ideas") return ideas(command, idArg, rest.join(" "));

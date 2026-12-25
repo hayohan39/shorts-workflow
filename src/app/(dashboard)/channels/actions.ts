@@ -7,7 +7,7 @@ import { requireSession } from "@/lib/auth";
 import { createDispatcher, createWorkflowDispatcher, dispatchAvailability } from "@/lib/github";
 import { planAutopilot } from "@/pipeline/autopilot/plan";
 import { isRunActive, listRuns } from "@/pipeline/autopilot/store";
-import { changeCharacterImages, getChannel, updateAutopilot, updateChannel, updateCharacter, updateIdeaSettings } from "@/pipeline/channels";
+import { changeCharacterImages, getChannel, updateAutopilot, updateChannel, updateCharacter, updateIdeaSettings, updateTrendKeywords } from "@/pipeline/channels";
 import { setPoolKeywords } from "@/pipeline/clips/pool";
 import { failAdopt, requestAdopt } from "@/pipeline/clips/store";
 import { createEpisode } from "@/pipeline/episodes";
@@ -303,5 +303,29 @@ export async function deleteExampleAction(_prev: IdeaActionState, formData: Form
   if (!id) return { error: "잘못된 요청입니다." };
   await deleteExample(id);
   refresh();
+  return { saved: true };
+}
+
+/** 트렌드에서 지켜볼 검색어(줄바꿈이나 쉼표로 나눔). */
+export async function saveTrendKeywordsAction(_prev: IdeaActionState, formData: FormData): Promise<IdeaActionState> {
+  await requireSession();
+  try {
+    await updateTrendKeywords(String(formData.get("slug") ?? ""), String(formData.get("keywords") ?? "").split(/[\n,]/));
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+/** 트렌드를 지금 다시 모은다(무료). 보통은 저절로 한다. */
+export async function collectTrendsAction(): Promise<IdeaActionState> {
+  await requireSession();
+  try {
+    await createWorkflowDispatcher(process.env, fetch, "trends.yml")({ force: "true" });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
   return { saved: true };
 }

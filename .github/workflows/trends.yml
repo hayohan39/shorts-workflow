@@ -1,0 +1,56 @@
+name: Trends
+
+# 트렌드·인기 검색어 수집(src/pipeline/trends/collect.ts). 모두 무료이고 AI 를 쓰지 않는다.
+# 구글 급상승 검색어는 몇 시간이면 바뀌어서 4시간마다 돈다. 유튜브·네이버는 하루 한 번만 모은다(코드가 오늘 모았는지 본다).
+# 매일 새벽 실행(pipeline.yml)과 나눈 이유: 그쪽은 schedule 이면 비용이 드는 추천까지 함께 돌아서 자주 돌릴 수 없다.
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 오늘 이미 모은 것도 다시 모으기
+        type: boolean
+        default: false
+  schedule:
+    - cron: "41 1/4 * * *" # 4시간마다(KST 02:41, 06:41, …)
+
+concurrency:
+  group: trends
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    name: Collect
+    if: ${{ !github.event.repository.is_template }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Collect
+        env:
+          FORCE: ${{ inputs.force && 'force' || '' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # 유튜브 공개 영상 검색용. 업로드 토큰 중 처음 되는 것 하나만 쓴다.
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN_RACCOON: ${{ secrets.YOUTUBE_REFRESH_TOKEN_RACCOON }}
+          YOUTUBE_REFRESH_TOKEN_SAESAE: ${{ secrets.YOUTUBE_REFRESH_TOKEN_SAESAE }}
+          # 네이버(선택). 없으면 그 소스만 건너뛴다. 발급: docs/apis.md
+          NAVER_AD_API_KEY: ${{ secrets.NAVER_AD_API_KEY }}
+          NAVER_AD_SECRET_KEY: ${{ secrets.NAVER_AD_SECRET_KEY }}
+          NAVER_AD_CUSTOMER_ID: ${{ secrets.NAVER_AD_CUSTOMER_ID }}
+          NAVER_TREND_CLIENT_ID: ${{ secrets.NAVER_TREND_CLIENT_ID }}
+          NAVER_TREND_CLIENT_SECRET: ${{ secrets.NAVER_TREND_CLIENT_SECRET }}
+        run: npm run pipeline -- run trends "$FORCE"

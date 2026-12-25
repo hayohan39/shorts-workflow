@@ -44,6 +44,8 @@ export interface Channel {
   /** 채널 목소리(voices.ts 의 id). null 이면 설정의 기본 목소리. 쇼츠에서 따로 고르면 그것을 쓴다. */
   voiceId: string | null;
   autopilot: AutopilotSettings;
+  /** 트렌드에서 지켜보는 검색어(유튜브 인기 쇼츠·네이버 검색량, 최대 10개). 비우면 이 채널은 모으지 않는다. */
+  trendKeywords: string[];
 }
 
 /** 자동 운전 설정(src/pipeline/autopilot). */
@@ -87,11 +89,12 @@ interface ChannelRow {
   autopilot_hour: number;
   autopilot_monthly_usd: number;
   autopilot_resumed_at: Date;
+  trend_keywords: string[];
 }
 
 const COLUMNS = `slug, name, emoji, route, default_seconds, length_min, length_target, length_max, ideas_auto, ideas_every_days, youtube_channel_id, youtube_token_secret,
   description_footer, video_notice, subtitle_font, narration_speed, character_image_urls, character_name, character_description, character_image_notes, character_enabled,
-  voice_id, autopilot, autopilot_every_days, autopilot_hour, autopilot_monthly_usd, autopilot_resumed_at`;
+  voice_id, autopilot, autopilot_every_days, autopilot_hour, autopilot_monthly_usd, autopilot_resumed_at, trend_keywords`;
 
 export const CHANNEL_NAME_MAX = 40;
 export const DESCRIPTION_FOOTER_MAX = 300;
@@ -129,6 +132,7 @@ function toChannel(row: ChannelRow): Channel {
       monthlyUsd: row.autopilot_monthly_usd,
       resumedAt: row.autopilot_resumed_at,
     },
+    trendKeywords: row.trend_keywords,
   };
 }
 
@@ -244,6 +248,23 @@ export async function updateAutopilot(
       where slug = $1 returning ${COLUMNS}`,
     [slug, input.enabled, input.everyDays, input.hour, input.monthlyUsd, input.voiceId, input.subtitleFont, input.narrationSpeed],
   );
+  return toChannel(row);
+}
+
+export const TREND_KEYWORDS_MAX = 10;
+const TREND_KEYWORD_LENGTH = 20;
+
+/** 트렌드에서 지켜볼 검색어(겹치는 것은 하나로). */
+export async function updateTrendKeywords(slug: string, input: string[]): Promise<Channel> {
+  const keywords = [...new Set(input.map((keyword) => keyword.trim()).filter(Boolean))];
+  if (keywords.length > TREND_KEYWORDS_MAX) throw new RangeError(`검색어는 ${TREND_KEYWORDS_MAX}개까지 넣을 수 있습니다.`);
+  const long = keywords.find((keyword) => keyword.length > TREND_KEYWORD_LENGTH);
+  if (long) throw new RangeError(`"${long}" 이(가) 너무 깁니다. ${TREND_KEYWORD_LENGTH}자 이내로 줄이세요.`);
+  const [row] = await query<ChannelRow>(`update channels set trend_keywords = $2, updated_at = now() where slug = $1 returning ${COLUMNS}`, [
+    slug,
+    keywords,
+  ]);
+  if (!row) throw new RangeError("채널을 찾을 수 없습니다.");
   return toChannel(row);
 }
 
