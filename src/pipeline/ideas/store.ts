@@ -161,6 +161,23 @@ export async function getIdea(id: number): Promise<Idea | null> {
   return row ? toIdea(row) : null;
 }
 
+/**
+ * 자동 운전이 다음에 만들 기획안: 사용자가 저장해 둔 것 먼저, 그다음 새 기획안. 한동안 안 만든 카테고리부터, 같은 카테고리면
+ * 최근 것부터. 없으면 null.
+ */
+export async function nextIdea(channel: string): Promise<Idea | null> {
+  const [row] = await query<IdeaRow>(
+    `select ${IDEA_COLUMNS} from ideas i where i.channel = $1 and i.status in ('saved', 'new')
+      order by i.status = 'saved' desc,
+        (select max(u.decided_at) from ideas u
+          where u.channel = $1 and u.status = 'used' and u.category_id is not distinct from i.category_id) nulls first,
+        i.id desc
+      limit 1`,
+    [channel],
+  );
+  return row ? toIdea(row) : null;
+}
+
 export async function countNewIdeas(channel: string): Promise<number> {
   const [row] = await query<{ count: number }>("select count(*)::int as count from ideas where channel = $1 and status = 'new'", [
     channel,
@@ -306,13 +323,13 @@ export async function failIdeaRun(id: number, error: string, costUsd: number | n
 }
 
 /**
- * 자동 추천할 채널: 켜져 있고, 카테고리가 있거나 편집형(스토리 후보)이고, 주기(일) 안에 요청한 실행이 없고(실패는 다음 날 다시),
+ * 자동 추천할 채널: 켜져 있고(자동 운전 채널은 필요할 때 스스로 추천을 돌려서 뺀다), 카테고리가 있거나 편집형(스토리 후보)이고, 주기(일) 안에 요청한 실행이 없고(실패는 다음 날 다시),
  * 아직 보지 않은 기획안이 많이 쌓이지 않은 채널. 매일 실행 시각이 조금씩 밀려도 주기가 밀리지 않게 3시간 여유를 둔다.
  */
 export async function dueIdeaChannels(now = Date.now()): Promise<string[]> {
   const rows = await query<{ slug: string }>(
     `select c.slug from channels c
-      where c.ideas_auto
+      where c.ideas_auto and not c.autopilot
         and (c.route = 'clips' or exists (select 1 from channel_categories k where k.channel = c.slug))
         and not exists (
           select 1 from idea_runs r where r.channel = c.slug and r.status <> 'failed'

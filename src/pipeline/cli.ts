@@ -8,6 +8,9 @@
 //   npm run pipeline -- fail clips|clips-adopt <collectionId> <message>
 //   npm run pipeline -- run  clips-reset <episodeId>          편집형 쇼츠의 모든 장면 소재를 새로 찾아 바꾸기
 //   npm run pipeline -- fail clips-reset <episodeId> <message>
+//   npm run pipeline -- run  autopilot-plan [channel]         자동 운전: 지금 만들 채널 고르기(autopilot.yml)
+//   npm run pipeline -- run  autopilot-make|autopilot-publish <channel>   한 편 만들기 / 예약 공개로 올리기
+//   npm run pipeline -- fail autopilot <channel> <message>
 //   npm run pipeline -- run  clips-daily                       편집형 소재 풀 매일 채우기(켜져 있을 때만)
 //   npm run pipeline -- run  ideas <ideaRunId>                 채널 추천(기획안) 만들기
 //   npm run pipeline -- fail ideas <ideaRunId> <message>
@@ -25,6 +28,9 @@ import { redact } from "@/lib/health";
 import { failStep, getEpisode } from "@/pipeline/episodes";
 import { detectBirds } from "@/pipeline/clips/detect";
 import { adoptClips, type AdoptDeps } from "@/pipeline/clips/adopt";
+import { planAutopilot } from "@/pipeline/autopilot/plan";
+import { abortShort, makeShort, publishShort } from "@/pipeline/autopilot/run";
+import { listRuns } from "@/pipeline/autopilot/store";
 import { failSceneReset, runSceneReset } from "@/pipeline/clips/scene-reset";
 import { placeAdopted } from "@/pipeline/clips/swap";
 import { collectClips } from "@/pipeline/clips/collect";
@@ -235,6 +241,45 @@ async function clipsReset(command: string | undefined, idArg: string | undefined
   }
 }
 
+/** 자동 운전(autopilot.yml): 만들 채널 고르기 → 한 편 만들기 → 예약 공개. */
+async function autopilot(command: string | undefined, step: string, channel: string, message: string): Promise<number> {
+  const title = `### 자동 운전 · ${channel || "오늘"}`;
+  const runUrl = process.env.RUN_URL || null;
+  if (command === "fail") {
+    await abortShort(channel, await listRuns(channel), message || "Actions 실행이 중간에 중단되었습니다.");
+    await summary([title, "", "중단 기록"]);
+    return 0;
+  }
+  if (command !== "run") throw new Error(USAGE);
+  if (step === "autopilot-plan") {
+    const plan = await planAutopilot(channel || null);
+    const channels = plan.filter((item) => item.make).map((item) => item.channel);
+    if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `channels=${JSON.stringify(channels)}\n`);
+    await summary([title, "", ...(plan.length ? plan.map((item) => `- ${item.channel}: ${item.make ? "만들기" : "쉼"} · ${item.reason}`) : ["켜 둔 채널이 없습니다."])]);
+    return 0;
+  }
+  try {
+    if (step === "autopilot-make") {
+      const run = await makeShort(channel, {
+        handlers,
+        send: createSender(new Anthropic({ apiKey: readAnthropicKey() })),
+        create: sendClaude,
+        adapters: createAdapters(),
+        adopt: adoptDeps(channel),
+        runUrl,
+      });
+      await summary([title, "", run ? `✅ 쇼츠 #${run.episodeId} 완성` : "⏭️ 이미 만드는 중이라 시작하지 않음"]);
+    } else {
+      const published = await publishShort(channel, { handlers, runUrl });
+      await summary([title, "", published ? `✅ 쇼츠 #${published.episodeId} · ${published.publishAt.toISOString()} 예약 공개` : "⏭️ 올릴 영상이 없음"]);
+    }
+    return 0;
+  } catch (error) {
+    await summary([title, "", `❌ ${error instanceof Error ? error.message : String(error)}`]);
+    return 1;
+  }
+}
+
 /** 매일 소재 풀 채우기: 켜져 있으면 편집형 채널마다 오래 안 쓴 검색어로 새 소재를 더한다(무료 소스, Claude 없음). */
 async function clipsDaily(command: string | undefined): Promise<number> {
   if (command !== "run") throw new Error(USAGE);
@@ -321,6 +366,7 @@ async function main(argv: string[]): Promise<number> {
   if (stepArg === "voice-samples") return voiceSamples(command);
   if (stepArg === "clips" || stepArg === "clips-adopt") return clips(command, stepArg, idArg, rest.join(" "));
   if (stepArg === "clips-reset") return clipsReset(command, idArg, rest.join(" "));
+  if (stepArg?.startsWith("autopilot")) return autopilot(command, stepArg, idArg ?? "", rest.join(" "));
   if (stepArg === "clips-daily") return clipsDaily(command);
   if (stepArg === "ideas") return ideas(command, idArg, rest.join(" "));
   if (stepArg === "ideas-daily") return ideasDailyCommand(command);

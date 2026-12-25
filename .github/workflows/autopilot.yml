@@ -1,0 +1,114 @@
+name: Autopilot
+
+# 자동 운전: 켜 둔 채널마다 정한 주기로 쇼츠 한 편을 만들어 예약 공개로 올린다(src/pipeline/autopilot/run.ts).
+# 매일 아침 한 번 돌고, 다음 공개 시각이 가까운 채널만 만든다. 채널 화면의 "지금 한 편 만들기"는 channel 을 넣어 부른다.
+# pipeline.yml 과 나눈 이유: 한 편을 끝까지 만드는 데 필요한 키를 한 실행에 모아야 하고, 오래 걸려(보통 20~40분) 다른 작업을 막지 않아야 한다.
+# 유튜브 키는 제작이 끝난 뒤의 업로드 단계에만 넘긴다.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 채널 slug (비우면 켜 둔 채널 중 때가 된 것)
+        type: string
+        required: false
+  schedule:
+    - cron: "7 21 * * *" # 매일 06:07 KST
+
+run-name: "Autopilot ${{ inputs.channel || 'daily' }}"
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+env:
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  plan:
+    name: Plan
+    if: ${{ !github.event.repository.is_template }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    outputs:
+      channels: ${{ steps.plan.outputs.channels }}
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Pick channels
+        id: plan
+        run: npm run pipeline -- run autopilot-plan "$CHANNEL"
+
+  make:
+    name: ${{ matrix.channel }}
+    needs: plan
+    if: ${{ needs.plan.outputs.channels != '[]' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.plan.outputs.channels) }}
+    concurrency:
+      group: autopilot-${{ matrix.channel }}
+      cancel-in-progress: false
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Install ffmpeg and Korean font
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
+
+      - name: Install local bird detector
+        if: ${{ matrix.channel == 'saesae' }}
+        continue-on-error: true
+        run: npm ci --prefix scripts/birds --ignore-scripts --no-audit
+
+      - name: Make
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          GOOGLE_TTS_API_KEY: ${{ secrets.GOOGLE_TTS_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          NPS_API_KEY: ${{ secrets.NPS_API_KEY }}
+          EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: npm run pipeline -- run autopilot-make "$CHANNEL"
+
+      - name: Publish
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN_RACCOON: ${{ secrets.YOUTUBE_REFRESH_TOKEN_RACCOON }}
+          YOUTUBE_REFRESH_TOKEN_SAESAE: ${{ secrets.YOUTUBE_REFRESH_TOKEN_SAESAE }}
+          YOUTUBE_REFRESH_TOKEN_TTUNGI: ${{ secrets.YOUTUBE_REFRESH_TOKEN_TTUNGI }}
+        run: npm run pipeline -- run autopilot-publish "$CHANNEL"
+
+      # 시간 초과·취소로 스스로 실패를 기록하지 못한 경우. 이미 기록됐으면 아무것도 바꾸지 않는다.
+      - name: Record interruption
+        if: ${{ failure() || cancelled() }}
+        run: npm run pipeline -- fail autopilot "$CHANNEL" "Actions 실행이 중간에 중단되었습니다."

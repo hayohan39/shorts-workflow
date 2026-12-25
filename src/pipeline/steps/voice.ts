@@ -4,6 +4,7 @@ import { saveAsset } from "@/pipeline/assets";
 import { createBlobPut, readBlobToken, type BlobPut } from "@/pipeline/providers/blob";
 import { createSynthesizer, readGoogleTtsKey, type Synthesize } from "@/pipeline/providers/google-tts";
 import { latestScript } from "@/pipeline/scripts";
+import { getChannel } from "@/pipeline/channels";
 import { getSettings } from "@/pipeline/settings";
 import { recordUsage } from "@/pipeline/usage";
 import { DEFAULT_VOICE_MODEL, GOOGLE_FREE_CHARS, isVoiceModel, pickVoice, type VoiceModel } from "@/pipeline/voices";
@@ -56,9 +57,9 @@ export async function runVoiceStep(
   const script = await latestScript(episode.id);
   if (!script) throw new Error("대본이 없습니다. 대본을 먼저 만들고 승인하세요.");
 
-  const settings = await getSettings();
+  const [settings, channel] = await Promise.all([getSettings(), getChannel(episode.channel)]);
   const model: VoiceModel = [episode.voiceModel, settings.voiceModel].find(isVoiceModel) ?? DEFAULT_VOICE_MODEL;
-  const voice = pickVoice(model, episode.voiceId, settings.voice);
+  const voice = pickVoice(model, episode.voiceId, channel?.voiceId, settings.voice);
   const deps = options.deps ?? defaultGoogleVoiceDeps();
 
   const text = speakableNarration(script.narration);

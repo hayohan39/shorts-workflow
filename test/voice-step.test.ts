@@ -77,6 +77,9 @@ describe.skipIf(!testDatabaseUrl)("내레이션 생성 (실제 DB, 가짜 Google
     const schema = await createMigratedSchema("voice");
     drop = schema.drop;
     process.env.DATABASE_URL = schema.url;
+    // 여기서는 기본 목소리를 본다. 채널 목소리는 autopilot.test.ts 에서 본다.
+    const { query } = await import("@/lib/db");
+    await query("update channels set voice_id = null");
   });
 
   afterAll(async () => {
