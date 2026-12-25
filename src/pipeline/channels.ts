@@ -146,6 +146,17 @@ export async function getChannel(slug: string): Promise<Channel | null> {
   return row ? toChannel(row) : null;
 }
 
+type ComposeDefaults = Pick<Channel, "subtitleFont" | "narrationSpeed">;
+
+function checkComposeDefaults(input: ComposeDefaults): void {
+  if (!isSubtitleFont(input.subtitleFont)) {
+    throw new RangeError(`자막 크기는 ${SUBTITLE_FONT.min}~${SUBTITLE_FONT.max}px(${SUBTITLE_FONT.step}px 단위)로 고르세요.`);
+  }
+  if (!isNarrationSpeed(input.narrationSpeed)) {
+    throw new RangeError(`내레이션 배속은 ${NARRATION_SPEED.min}~${NARRATION_SPEED.max}배(0.1 단위)로 고르세요.`);
+  }
+}
+
 /** 채널 설정 화면에서 바꾸는 값(제작 방식은 채널 특성이라 바꾸지 않는다). 잘못된 값이면 RangeError(화면에 그대로 보여 준다). */
 export async function updateChannel(
   slug: string,
@@ -182,12 +193,7 @@ export async function updateChannel(
   if (descriptionFooter.length > DESCRIPTION_FOOTER_MAX)
     throw new RangeError(`설명란 끝 문구는 ${DESCRIPTION_FOOTER_MAX}자 이내로 입력하세요.`);
   if (videoNotice.length > VIDEO_NOTICE_MAX) throw new RangeError(`영상 고지 문구는 ${VIDEO_NOTICE_MAX}자 이내로 입력하세요.`);
-  if (!isSubtitleFont(input.subtitleFont)) {
-    throw new RangeError(`자막 크기는 ${SUBTITLE_FONT.min}~${SUBTITLE_FONT.max}px(${SUBTITLE_FONT.step}px 단위)로 고르세요.`);
-  }
-  if (!isNarrationSpeed(input.narrationSpeed)) {
-    throw new RangeError(`내레이션 배속은 ${NARRATION_SPEED.min}~${NARRATION_SPEED.max}배(0.1 단위)로 고르세요.`);
-  }
+  checkComposeDefaults(input);
   if (youtubeChannelId && !YOUTUBE_CHANNEL_ID_PATTERN.test(youtubeChannelId)) {
     throw new RangeError("유튜브 채널 ID 는 UC 로 시작하는 24자입니다(YouTube Studio → 설정 → 채널 → 고급 설정).");
   }
@@ -217,25 +223,26 @@ export async function updateIdeaSettings(slug: string, input: { auto: boolean; e
   return toChannel(row);
 }
 
-/** 자동 운전 설정과 채널 목소리. 저장하면 연달아 실패해 쉬던 것도 다시 시작한다. */
+/** 자동 운전 설정과 채널 목소리·자막 크기·배속. 저장하면 연달아 실패해 쉬던 것도 다시 시작한다. */
 export async function updateAutopilot(
   slug: string,
-  input: Omit<AutopilotSettings, "resumedAt"> & { voiceId: string },
+  input: Omit<AutopilotSettings, "resumedAt"> & ComposeDefaults & { voiceId: string },
 ): Promise<Channel> {
   const between = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
   if (!between(input.everyDays, 1, 7)) throw new RangeError("주기는 1~7일 중에서 고르세요.");
   if (!between(input.hour, 0, 23)) throw new RangeError("공개 시각은 0~23시 중에서 고르세요.");
   if (!between(input.monthlyUsd, 1, 100)) throw new RangeError("월 한도는 $1~100 사이로 정하세요.");
   if (!findVoice(input.voiceId)) throw new RangeError("목록에 없는 목소리입니다.");
+  checkComposeDefaults(input);
   const channel = await getChannel(slug);
   if (!channel) throw new RangeError("채널을 찾을 수 없습니다.");
   if (channel.route === "music") throw new RangeError("음악형 채널은 음원을 직접 올려야 해서 자동 운전을 할 수 없습니다.");
   if (input.enabled && !channel.youtubeChannelId) throw new RangeError("유튜브 채널 ID 를 채널 설정에 먼저 넣으세요.");
   const [row] = await query<ChannelRow>(
     `update channels set autopilot = $2, autopilot_every_days = $3, autopilot_hour = $4, autopilot_monthly_usd = $5,
-        voice_id = $6, autopilot_resumed_at = now(), updated_at = now()
+        voice_id = $6, subtitle_font = $7, narration_speed = $8, autopilot_resumed_at = now(), updated_at = now()
       where slug = $1 returning ${COLUMNS}`,
-    [slug, input.enabled, input.everyDays, input.hour, input.monthlyUsd, input.voiceId],
+    [slug, input.enabled, input.everyDays, input.hour, input.monthlyUsd, input.voiceId, input.subtitleFont, input.narrationSpeed],
   );
   return toChannel(row);
 }

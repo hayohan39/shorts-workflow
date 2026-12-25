@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { ComposeDefaults } from "@/components/compose-defaults";
 import { makeShortNowAction, saveAutopilotAction, type IdeaActionState } from "../../actions";
 
 export interface AutopilotValues {
@@ -9,6 +10,8 @@ export interface AutopilotValues {
   hour: number;
   monthlyUsd: number;
   voiceId: string;
+  subtitleFont: number;
+  narrationSpeed: number;
 }
 
 const hourLabel = (hour: number) => `${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시`;
@@ -72,6 +75,7 @@ export function AutopilotForm({
           </select>
           <small className="muted">설정 화면에서 미리 들어 볼 수 있습니다. 직접 만드는 쇼츠의 기본 목소리도 이 값입니다.</small>
         </label>
+        <ComposeDefaults speed={values.narrationSpeed} font={values.subtitleFont} />
         <label className="field">
           <span>이 채널의 월 비용 한도 (USD)</span>
           <input type="number" name="monthlyUsd" min={1} max={100} step={1} defaultValue={values.monthlyUsd} required />
