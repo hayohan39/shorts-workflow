@@ -45,6 +45,8 @@ export interface StoryRequest {
   count?: number;
   /** 사용자가 고른 참고 스토리 후보(좋은 예·피할 예) 블록. examples.ts 의 exampleLines. */
   examples?: string[];
+  /** 요즘 관심사와 지난 성과 블록. trends/store.ts 의 signalLines. */
+  signals?: string[];
 }
 
 interface Submission {
@@ -71,6 +73,7 @@ export function buildStoriesPrompt(request: StoryRequest): string {
     "최근 주제(겹치지 말 것):",
     ...(request.recentTopics.length ? request.recentTopics.map((topic) => `- ${topic}`) : ["- (없음)"]),
     ...(request.examples ?? []),
+    ...(request.signals ?? []),
   ].join("\n");
 }
 

@@ -76,6 +76,15 @@ describe("자동 운전 워크플로", () => {
   });
 });
 
+describe("트렌드 워크플로", () => {
+  it("수집 단계에만 키를 넘기고, 비용이 드는 AI 키는 넘기지 않는다", () => {
+    const steps = workflows.find(({ name }) => name === "trends.yml")!.text.split(/\n {6}- /);
+    const withSecrets = steps.filter((step) => step.includes("secrets."));
+    expect(withSecrets.map((step) => step.split("\n")[0])).toEqual(["name: Collect"]);
+    expect([...withSecrets[0].matchAll(/secrets\.(\w+)/g)].every((match) => /^(YOUTUBE|NAVER|DATABASE)_/.test(match[1]))).toBe(true);
+  });
+});
+
 describe("워크플로 문법", () => {
   // if: >- 블록 안의 "# …" 줄은 YAML 주석이 아니라 식의 일부가 되어 워크플로 전체가 무효가 된다
   // (2026-11-29 까지 claude-mention.yml 이 push 마다 "workflow file issue" 로 실패하고 @claude 가 동작하지 않았다).

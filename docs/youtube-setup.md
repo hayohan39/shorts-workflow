@@ -100,7 +100,7 @@ GitHub → `shorts-workflow` → Settings → Secrets and variables → Actions 
 
 - 켠 뒤 성과 화면에서 **지금 수집하기**를 눌러 확인한다. 못 가져온 것과 이유가 같은 화면에 나온다.
 - 시청 비율에 `insufficientPermissions` 가 나오면 토큰에 권한이 없는 것이다. 2단계로 채널마다 토큰을 다시 발급해 같은 Secret 에 넣는다.
-  (공식 문서가 `youtube.readonly` 로 충분한지 엇갈리게 적혀 있어, 먼저 그대로 써 보고 안 되면 다시 발급한다.)
+  2026-12-25 실제 수집에서는 업로드용 토큰(`youtube.readonly`) 그대로 세 채널 모두 읽혔다.
 - 댓글을 로그인 토큰으로 읽지 않는 이유: 댓글을 고치고 지우는 권한까지 함께 줘야 한다. API 키는 공개 댓글만 읽는다.
 
 ## 업로드되는 내용

@@ -27,6 +27,23 @@
 4. API 및 서비스 → 사용자 인증 정보 → API 키 만들기 → 키 제한: **API 제한사항 = Cloud Text-to-Speech API** 만.
 5. GitHub 저장소 → Settings → Secrets and variables → Actions → `GOOGLE_TTS_API_KEY` 로 등록.
 
+### 트렌드 키 만들기
+
+둘 다 선택이다. 없으면 그 소스만 건너뛴다. 받은 값은 GitHub 저장소 → Settings → Secrets and variables → Actions 에 넣는다(채팅·문서에 붙여 넣지 않는다).
+
+**한 달 검색량·연관 검색어** (네이버 검색광고)
+
+1. [네이버 검색광고](https://searchad.naver.com/)에 광고주로 가입한다. 광고를 집행하지 않아도 된다.
+2. 도구 → **API 사용 관리** → 네이버 검색광고 API 서비스 신청 → 라이선스 발급.
+3. 액세스라이선스 → `NAVER_AD_API_KEY`, 비밀키 → `NAVER_AD_SECRET_KEY`, CUSTOMER_ID → `NAVER_AD_CUSTOMER_ID`.
+
+**검색 추이** (네이버 클라우드 NAVER API HUB)
+
+1. [네이버 클라우드](https://www.ncloud.com/)에 가입하고 콘솔에서 **NAVER API HUB** 이용을 신청한다. 2026-07-31 부터 네이버 개발자센터에서는 새로 신청할 수 없다.
+2. Application 을 등록하면서 **검색어 트렌드**를 고른다.
+3. Client ID → `NAVER_TREND_CLIENT_ID`, Client Secret → `NAVER_TREND_CLIENT_SECRET`.
+- 지금은 한시적으로 무료이고 한 달 5만 번까지다(우리는 하루 5번 안팎). 유료로 바뀌는지는 [공식 안내](https://guide.ncloud-docs.com/docs/apihub-overview)를 확인한다.
+
 ## 2. 무료 영상·사진 소스 (편집형 에피소드의 소재 찾기, 클립 보관함)
 
 | 소스 | 소재 | 라이선스 | 키 |
@@ -68,3 +85,4 @@
 | **가사 맞추기 (오픈소스)** | 하박 가사 줄별 시각: Demucs(보컬 분리) + faster-whisper(받아쓰기). Actions 안에서 CPU 로, 무료. 모델은 Hugging Face·Meta 에서 받아 캐시 | 없음 |
 | **YouTube Data API** | 자동 업로드(공개·일부 공개·비공개·예약), 무료 | `YOUTUBE_CLIENT_ID` · `YOUTUBE_CLIENT_SECRET` · 채널별 리프레시 토큰(`YOUTUBE_REFRESH_TOKEN_RACCOON`, `_SAESAE`, `_MUSIC`, `_TTUNGI`) (GitHub, [설정](youtube-setup.md)) |
 | **YouTube 성과 조회** | 매일 조회·좋아요·댓글 수, 구독자(Data API), 평균 시청 비율(Analytics API), 댓글 내용. 무료 | 업로드 키와 같음. 댓글 내용만 `YOUTUBE_API_KEY` (GitHub, 선택, [설정](youtube-setup.md#성과-수집)) |
+| **트렌드 수집** | 구글 급상승 검색어(키 없음, 공식 API 아님), 유튜브 인기 쇼츠(업로드 키), 네이버 한 달 검색량·연관 검색어(검색광고), 네이버 검색 추이(API HUB). 무료 | `NAVER_AD_API_KEY` · `NAVER_AD_SECRET_KEY` · `NAVER_AD_CUSTOMER_ID`, `NAVER_TREND_CLIENT_ID` · `NAVER_TREND_CLIENT_SECRET` (GitHub, 선택, [발급](#트렌드-키-만들기)) |
