@@ -10,6 +10,7 @@ import { monthlyGenerationUsd } from "@/pipeline/generation-cost";
 import { listEpisodes, uploadedCounts } from "@/pipeline/episodes";
 import { formatUsd } from "@/pipeline/script/pricing";
 import { scriptCostSince } from "@/pipeline/scripts";
+import { getReport } from "@/pipeline/stats/report";
 import { isBusy } from "@/pipeline/status";
 import { ROUTE_ICONS, ROUTE_LABELS, workflow } from "@/pipeline/workflow";
 
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 /** 첫 화면: 이번 달 사용량, 채널별 현황, 채널을 가리지 않고 지금 내가 볼 에피소드. */
 export default async function HomePage() {
   await requireSession();
-  const [channels, active, uploaded, generation, actual, calculated, piloted] = await Promise.all([
+  const [channels, active, uploaded, generation, actual, calculated, piloted, report] = await Promise.all([
     listChannels(),
     listEpisodes({ active: true, limit: 200 }),
     uploadedCounts(),
@@ -26,6 +27,7 @@ export default async function HomePage() {
     monthlyActualCost(),
     scriptCostSince(utcMonthStart()),
     autopilotEpisodeIds(),
+    getReport(),
   ]);
   const labels = new Map(channels.map((channel) => [channel.slug, channelLabel(channel)]));
   // 사람 차례(검토·고르기·업로드)이거나 실패해서 손봐야 하는 에피소드. 자동 운전이 만드는 중인 것은 사람 차례가 아니다.
@@ -66,6 +68,13 @@ export default async function HomePage() {
           </span>
         </Link>
       </div>
+
+      {report ? (
+        <Link href="/reports" className="stat stat-link report-link">
+          <span className="stat-label">지난주 보고서</span>
+          <strong>{report.summary?.headline ?? `조회수 ${report.channels.reduce((sum, channel) => sum + channel.gained, 0).toLocaleString("ko-KR")}회`}</strong>
+        </Link>
+      ) : null}
 
       <h2 className="list-title">채널</h2>
       <ul className="cards channel-cards">

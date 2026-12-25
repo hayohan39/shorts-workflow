@@ -257,6 +257,17 @@ export async function requestVoiceSamplesAction(): Promise<SimpleState> {
   return { saved: true };
 }
 
+/** 유튜브 성과를 지금 수집한다(무료). 보통은 매일 새벽에 저절로 한다. */
+export async function collectStatsAction(): Promise<SimpleState> {
+  await requireSession();
+  try {
+    await createWorkflowDispatcher()({ step: "stats", episode_id: "" });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  return { saved: true };
+}
+
 export async function saveSettingsAction(_prev: SimpleState, formData: FormData): Promise<SimpleState> {
   await requireSession();
   const field = (name: string) => String(formData.get(name) ?? "");

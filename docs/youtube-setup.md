@@ -18,7 +18,7 @@
 2. **API 및 서비스 → 라이브러리** → "YouTube Data API v3" → **사용**.
 3. **API 및 서비스 → OAuth 동의 화면**(Google Auth Platform)
    - 사용자 유형 **외부**, 앱 이름·지원 이메일 입력
-   - 범위는 비워 둬도 된다(토큰 발급 때 `youtube.upload`·`youtube.readonly` 를 요청한다)
+   - 범위는 비워 둬도 된다(토큰 발급 때 `youtube.upload`·`youtube.readonly`·`yt-analytics.readonly` 를 요청한다)
    - **게시 상태를 "프로덕션"(In production)으로** 바꾼다. "테스트" 로 두면 리프레시 토큰이 **7일 뒤 만료**된다.
      본인만 쓰는 앱이라 "확인되지 않은 앱" 경고가 나와도 그대로 쓸 수 있다.
 4. **사용자 인증 정보 → 사용자 인증 정보 만들기 → OAuth 클라이언트 ID**
@@ -44,8 +44,8 @@ node scripts/youtube-auth.mjs
    `https://developers.google.com/oauthplayground` 를 넣는다.
 2. https://developers.google.com/oauthplayground 를 열고 오른쪽 위 톱니바퀴 →
    **Use your own OAuth credentials** 체크 → 클라이언트 ID·보안 비밀번호 입력.
-3. 왼쪽 Step 1 입력칸에 `https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly`
-   (두 범위, 공백으로 구분)를 넣고 **Authorize APIs** →
+3. 왼쪽 Step 1 입력칸에 `https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly`
+   (세 범위, 공백으로 구분)를 넣고 **Authorize APIs** →
    채널 계정으로 로그인·허용(채널이 여러 개면 올릴 채널을 고른다).
 4. Step 2 에서 **Exchange authorization code for tokens** → 나오는 **Refresh token** 을 복사.
    (이 방법은 채널 이름이 따로 나오지 않는다. 3단계의 채널 설정에 넣은 채널 ID 와 다르면 올리지 않는다.)
@@ -87,6 +87,21 @@ GitHub → `shorts-workflow` → Settings → Secrets and variables → Actions 
 - 실패하면 화면에 이유가 나온다. "인증 실패 … invalid_grant" 면 리프레시 토큰이 만료·취소된 것이다:
   동의 화면이 "프로덕션" 인지 확인하고 2단계를 다시 한다.
 - 키를 넣지 않아도 **직접 올리기**(완성 영상 내려받기·제목/설명 복사 → YouTube 앱 → "올렸어요")는 그대로 쓸 수 있다.
+
+## 성과 수집
+
+매일 새벽 올린 쇼츠의 성과를 가져와 대시보드 **성과** 화면과 주간 보고서에 쓴다. 모두 무료다.
+
+| 가져오는 것 | 필요한 것 |
+| --- | --- |
+| 조회·좋아요·댓글 수, 구독자 | 지금 업로드에 쓰는 토큰 그대로 |
+| 평균 시청 비율 | Google Cloud(1단계의 프로젝트) → API 및 서비스 → 라이브러리 → **YouTube Analytics API** → **사용** |
+| 댓글 내용(선택) | 같은 프로젝트 → 사용자 인증 정보 → **API 키 만들기**(API 제한사항: YouTube Data API v3) → GitHub Secret `YOUTUBE_API_KEY` |
+
+- 켠 뒤 성과 화면에서 **지금 수집하기**를 눌러 확인한다. 못 가져온 것과 이유가 같은 화면에 나온다.
+- 시청 비율에 `insufficientPermissions` 가 나오면 토큰에 권한이 없는 것이다. 2단계로 채널마다 토큰을 다시 발급해 같은 Secret 에 넣는다.
+  (공식 문서가 `youtube.readonly` 로 충분한지 엇갈리게 적혀 있어, 먼저 그대로 써 보고 안 되면 다시 발급한다.)
+- 댓글을 로그인 토큰으로 읽지 않는 이유: 댓글을 고치고 지우는 권한까지 함께 줘야 한다. API 키는 공개 댓글만 읽는다.
 
 ## 업로드되는 내용
 

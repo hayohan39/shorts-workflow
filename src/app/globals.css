@@ -2981,3 +2981,29 @@ main .ws-card section {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* 성과: 주간 보고서 */
+.report-weeks {
+  display: flex;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.report-headline {
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+
+.report-points {
+  margin: 0.3rem 0 0.6rem;
+  padding-left: 1.1rem;
+}
+
+.report-link {
+  margin-bottom: 1.25rem;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
