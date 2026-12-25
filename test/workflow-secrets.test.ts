@@ -10,9 +10,10 @@ const workflows = readdirSync(dir)
   .map((name) => ({ name, text: readFileSync(path.join(dir, name), "utf8") }));
 
 describe("워크플로의 Claude 키", () => {
-  it("ANTHROPIC_API_KEY·ANTHROPIC_ADMIN_KEY 는 pipeline.yml 에서만 쓴다", () => {
-    const users = workflows.filter(({ text }) => /secrets\.ANTHROPIC_(API|ADMIN)_KEY/.test(text)).map(({ name }) => name);
-    expect(users).toEqual(["pipeline.yml"]);
+  it("ANTHROPIC_API_KEY 는 쇼츠를 만드는 pipeline.yml·autopilot.yml 에서만, ADMIN 키는 pipeline.yml 에서만 쓴다", () => {
+    const users = (key: RegExp) => workflows.filter(({ text }) => key.test(text)).map(({ name }) => name).sort();
+    expect(users(/secrets\.ANTHROPIC_API_KEY/)).toEqual(["autopilot.yml", "pipeline.yml"]);
+    expect(users(/secrets\.ANTHROPIC_ADMIN_KEY/)).toEqual(["pipeline.yml"]);
   });
 
   it("claude-code-action 은 모두 구독 토큰을 쓰고 API 키를 받지 않는다", () => {
@@ -46,6 +47,24 @@ describe("워크플로의 유튜브 키", () => {
     }
     // 라쿤씨의 옛 이름은 더 넘기지 않는다.
     expect(pipeline).not.toContain("secrets.YOUTUBE_REFRESH_TOKEN ||");
+  });
+});
+
+describe("자동 운전 워크플로", () => {
+  const text = workflows.find(({ name }) => name === "autopilot.yml")!.text;
+  const steps = text.split(/\n {6}- /);
+  const secretsOf = (step: string) => [...step.matchAll(/secrets\.(\w+)/g)].map((match) => match[1]);
+
+  it("유튜브 키는 업로드 단계에만, 제작 키는 제작 단계에만 넘긴다", () => {
+    const withYoutube = steps.filter((step) => step.includes("secrets.YOUTUBE_"));
+    expect(withYoutube).toHaveLength(1);
+    expect(withYoutube[0]).toMatch(/^name: Publish/);
+    expect(secretsOf(withYoutube[0]).every((name) => name.startsWith("YOUTUBE_"))).toBe(true);
+    expect(steps.filter((step) => step.includes("secrets.GEMINI_API_KEY")).map((step) => step.split("\n")[0])).toEqual(["name: Make"]);
+  });
+
+  it("입력값을 셸 명령에 바로 끼우지 않는다", () => {
+    expect(text.split("\n").filter((line) => /^\s*(- )?run:/.test(line) && line.includes("${{"))).toEqual([]);
   });
 });
 

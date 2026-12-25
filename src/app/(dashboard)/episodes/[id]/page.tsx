@@ -1,4 +1,6 @@
 import { ReeditForm } from "./reedit-form";
+import { AiReviews } from "@/components/ai-reviews";
+import { listReviews } from "@/pipeline/autopilot/store";
 import { planTimeline } from "@/pipeline/compose/timeline";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -83,13 +85,14 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
   await requireSession();
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
-  const [episode, script, assets, settings, upload, example] = await Promise.all([
+  const [episode, script, assets, settings, upload, example, aiReviews] = await Promise.all([
     getEpisode(id),
     latestScript(id),
     listAssets(id),
     getSettings(),
     latestUpload(id),
     getEpisodeExample(id),
+    listReviews(id),
   ]);
   if (!episode) notFound();
   // 올린 쇼츠를 되돌렸으면 영상 ID 는 비었고, 예전 업로드 기록만 남아 있다.
@@ -155,7 +158,7 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
   const showNarration = !!script && (narrationOpen || narrationAssets.length > 0);
   const lastVoiceId = typeof narrationAssets[0]?.meta.voiceId === "string" ? narrationAssets[0].meta.voiceId : null;
   const defaultVoiceModel = [episode.voiceModel, settings.voiceModel].find(isVoiceModel) ?? DEFAULT_VOICE_MODEL;
-  const defaultVoiceId = pickVoice(defaultVoiceModel, episode.voiceId, lastVoiceId, settings.voice).id;
+  const defaultVoiceId = pickVoice(defaultVoiceModel, episode.voiceId, lastVoiceId, channel.voiceId, settings.voice).id;
   const narrationBlocked = !availability.ok
     ? availability.reason
     : busy
@@ -315,6 +318,8 @@ export default async function EpisodePage({ params }: PageProps<"/episodes/[id]"
           </div>
         ) : null}
       </div>
+
+      <AiReviews reviews={aiReviews} />
 
       <div className={review ? "workspace workspace-review" : "workspace"}>
         <div className="ws-main">

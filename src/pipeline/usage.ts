@@ -10,6 +10,7 @@ export const USAGE_KINDS = [
   "clip_keywords",
   "music_title",
   "music_prompts",
+  "review",
   "scene_video",
   "scene_image",
   "music_image",
@@ -24,6 +25,7 @@ export const KIND_LABELS: Record<UsageKind, string> = {
   clip_keywords: "소재 검색·고르기",
   music_title: "곡 제목 짓기",
   music_prompts: "하박 이미지 프롬프트",
+  review: "AI 리뷰",
   scene_video: "장면 영상",
   scene_image: "장면 이미지",
   music_image: "하박 이미지",
@@ -36,7 +38,7 @@ export const USAGE_GROUPS = [
   { id: "ideas", label: "추천", kinds: ["ideas"] },
   { id: "video", label: "장면 영상", kinds: ["scene_video"] },
   { id: "image", label: "이미지", kinds: ["scene_image", "music_image"] },
-  { id: "assist", label: "기타 Claude", kinds: ["clip_keywords", "music_title", "music_prompts"] },
+  { id: "assist", label: "기타 Claude", kinds: ["clip_keywords", "music_title", "music_prompts", "review"] },
 ] as const satisfies readonly { id: string; label: string; kinds: readonly UsageKind[] }[];
 export type UsageGroupId = (typeof USAGE_GROUPS)[number]["id"];
 

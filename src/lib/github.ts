@@ -34,15 +34,19 @@ export class DispatchUnavailableError extends Error {
 
 export type Dispatcher = (step: Step, episodeId: number) => Promise<void>;
 
-/** pipeline.yml 을 주어진 입력으로 실행 요청한다. */
+/** 워크플로(기본 pipeline.yml)를 주어진 입력으로 실행 요청한다. */
 export type WorkflowDispatcher = (inputs: Record<string, string>) => Promise<void>;
 
-export function createWorkflowDispatcher(env: Env = process.env, fetchImpl: typeof fetch = fetch): WorkflowDispatcher {
+export function createWorkflowDispatcher(
+  env: Env = process.env,
+  fetchImpl: typeof fetch = fetch,
+  workflow: typeof WORKFLOW | "autopilot.yml" = WORKFLOW,
+): WorkflowDispatcher {
   return async (inputs) => {
     const availability = dispatchAvailability(env);
     if (!availability.ok) throw new DispatchUnavailableError(availability.reason);
 
-    const response = await fetchImpl(`https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches`, {
+    const response = await fetchImpl(`https://api.github.com/repos/${REPO}/actions/workflows/${workflow}/dispatches`, {
       method: "POST",
       headers: {
         Accept: "application/vnd.github+json",

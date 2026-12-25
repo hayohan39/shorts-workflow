@@ -5,12 +5,14 @@ import { parseTargetSeconds } from "@/pipeline/script/schema";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { createDispatcher, createWorkflowDispatcher, dispatchAvailability } from "@/lib/github";
-import { changeCharacterImages, getChannel, updateChannel, updateCharacter, updateIdeaSettings } from "@/pipeline/channels";
+import { planAutopilot } from "@/pipeline/autopilot/plan";
+import { isRunActive, listRuns } from "@/pipeline/autopilot/store";
+import { changeCharacterImages, getChannel, updateAutopilot, updateChannel, updateCharacter, updateIdeaSettings } from "@/pipeline/channels";
 import { setPoolKeywords } from "@/pipeline/clips/pool";
 import { failAdopt, requestAdopt } from "@/pipeline/clips/store";
 import { createEpisode } from "@/pipeline/episodes";
 import { deleteExample, isExampleVerdict, saveIdeaExample, saveScriptExample } from "@/pipeline/examples";
-import { createStoryEpisode } from "@/pipeline/ideas/stories";
+import { createEpisodeFromIdea } from "@/pipeline/ideas/stories";
 import { decideIdea, failIdeaRun, isEditablePromptKey, listCategories, requestIdeaRun, claimIdea } from "@/pipeline/ideas/store";
 import { musicEpisodeFromIdea } from "@/pipeline/music/from-idea";
 import { savePrompt } from "@/pipeline/prompts";
@@ -159,19 +161,13 @@ export async function createFromIdeaAction(_prev: IdeaActionState, formData: For
         // 하박: 음원은 사용자가 Suno 로 만들어 올린다. 대본 단계가 없어 바로 음원 올리기로 간다(비용 없음).
         const fields = musicEpisodeFromIdea(idea, { title, outline, direction: scriptDirection });
         episodeId = (await createEpisode({ ...fields, route: "music", channel: idea.channel })).id;
-      } else if (idea.clipIds) {
-        ({ episodeId, collectionId: adoptCollection } = await createStoryEpisode(idea, { title, outline, scriptDirection }));
       } else {
-        episodeId = (
-          await createEpisode({
-            topic: title,
-            outline: `훅: ${idea.hook}\n${outline.trim()}`,
-            route: "ai",
-            channel: idea.channel,
-            targetSeconds: parseTargetSeconds(formData.get("targetSeconds")),
-            scriptDirection,
-          })
-        ).id;
+        ({ episodeId, collectionId: adoptCollection } = await createEpisodeFromIdea(idea, {
+          title,
+          outline,
+          scriptDirection,
+          targetSeconds: parseTargetSeconds(formData.get("targetSeconds")),
+        }));
       }
       return episodeId;
     });
@@ -208,6 +204,45 @@ export async function ideaSettingsAction(_prev: IdeaActionState, formData: FormD
     throw error;
   }
   refresh();
+  return { saved: true };
+}
+
+/** 자동 운전 설정과 채널 목소리. 켜는 것이 정기 실행 비용의 승인이다(월 한도까지). */
+export async function saveAutopilotAction(_prev: IdeaActionState, formData: FormData): Promise<IdeaActionState> {
+  await requireSession();
+  try {
+    await updateAutopilot(String(formData.get("slug") ?? ""), {
+      enabled: formData.get("enabled") === "on",
+      everyDays: Number(formData.get("everyDays")),
+      hour: Number(formData.get("hour")),
+      monthlyUsd: Number(formData.get("monthlyUsd")),
+      voiceId: String(formData.get("voiceId") ?? ""),
+      subtitleFont: Number(formData.get("subtitleFont")),
+      narrationSpeed: Number(formData.get("narrationSpeed")),
+    });
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { saved: true };
+}
+
+/** 지금 한 편 만들기: 주기와 관계없이 한 편을 끝까지 만들어 다음 공개 시각에 예약한다(버튼에 예상 비용, 누르는 것이 확인). */
+export async function makeShortNowAction(_prev: IdeaActionState, formData: FormData): Promise<IdeaActionState> {
+  await requireSession();
+  const channel = await getChannel(String(formData.get("slug") ?? ""));
+  if (!channel) return { error: "채널을 찾을 수 없습니다." };
+  const availability = dispatchAvailability();
+  if (!availability.ok) return { error: availability.reason };
+  if ((await listRuns(channel.slug, 1)).some((run) => isRunActive(run))) return { error: "이미 만드는 중입니다." };
+  const [plan] = await planAutopilot(channel.slug);
+  if (!plan.make) return { error: plan.reason };
+  try {
+    await createWorkflowDispatcher(process.env, fetch, "autopilot.yml")({ channel: channel.slug });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
   return { saved: true };
 }
 

@@ -224,6 +224,26 @@ export async function generateStories(
 }
 
 /**
+ * 기획안으로 대본 쇼츠를 만든다(음악형 제외). 편집형 스토리 후보는 소재까지 옮기고, 저장할 소재 수집 번호도 돌려준다.
+ * 화면의 "이 기획안으로 만들기"와 자동 운전이 같이 쓴다.
+ */
+export async function createEpisodeFromIdea(
+  idea: Pick<Idea, "channel" | "hook" | "targetSeconds" | "clipIds">,
+  edit: { title: string; outline: string; scriptDirection?: string; targetSeconds: number | null },
+): Promise<{ episodeId: number; collectionId: number | null }> {
+  if (idea.clipIds) return createStoryEpisode(idea, edit);
+  const episode = await createEpisode({
+    topic: edit.title,
+    outline: `훅: ${idea.hook}\n${edit.outline.trim()}`,
+    route: "ai",
+    channel: idea.channel,
+    targetSeconds: edit.targetSeconds,
+    scriptDirection: edit.scriptDirection,
+  });
+  return { episodeId: episode.id, collectionId: null };
+}
+
+/**
  * 스토리 후보로 편집형 에피소드를 만든다: 고른 풀 소재를 그 에피소드의 소재 찾기 결과로 옮기고 장면 순서대로 고른다.
  * 소재는 "사용됨" 으로 표시해 다음 스토리에 다시 넣지 않는다. 만든 에피소드와 소재 수집 번호를 돌려준다.
  */

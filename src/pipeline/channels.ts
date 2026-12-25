@@ -9,6 +9,7 @@ import {
 } from "@/pipeline/character";
 import { isSubtitleFont, SUBTITLE_FONT } from "@/pipeline/compose/ass";
 import type { Route } from "@/pipeline/episodes";
+import { findVoice } from "@/pipeline/voices";
 import { isLengthRange, isNarrationSpeed, isTargetSeconds, NARRATION_SPEED, type LengthRange } from "@/pipeline/script/schema";
 
 /** 유튜브 채널. 에피소드는 하나의 채널에 속한다(migrations/…_add-channels.sql). */
@@ -40,6 +41,22 @@ export interface Channel {
   narrationSpeed: number;
   /** 대표 캐릭터(참고 이미지). 장면 생성에 쓰는 규칙은 pipeline/character.ts */
   character: ChannelCharacter;
+  /** 채널 목소리(voices.ts 의 id). null 이면 설정의 기본 목소리. 쇼츠에서 따로 고르면 그것을 쓴다. */
+  voiceId: string | null;
+  autopilot: AutopilotSettings;
+}
+
+/** 자동 운전 설정(src/pipeline/autopilot). */
+export interface AutopilotSettings {
+  enabled: boolean;
+  /** 며칠마다 한 편 */
+  everyDays: number;
+  /** 공개 시각(한국 시간, 0~23시) */
+  hour: number;
+  /** 이번 달 이 채널에 쓴 비용이 이만큼이면 쉰다(USD) */
+  monthlyUsd: number;
+  /** 마지막으로 저장한 시각. 이 뒤로 연달아 실패한 횟수를 센다 */
+  resumedAt: Date;
 }
 
 interface ChannelRow {
@@ -64,10 +81,17 @@ interface ChannelRow {
   character_description: string;
   character_image_notes: string;
   character_enabled: boolean;
+  voice_id: string | null;
+  autopilot: boolean;
+  autopilot_every_days: number;
+  autopilot_hour: number;
+  autopilot_monthly_usd: number;
+  autopilot_resumed_at: Date;
 }
 
 const COLUMNS = `slug, name, emoji, route, default_seconds, length_min, length_target, length_max, ideas_auto, ideas_every_days, youtube_channel_id, youtube_token_secret,
-  description_footer, video_notice, subtitle_font, narration_speed, character_image_urls, character_name, character_description, character_image_notes, character_enabled`;
+  description_footer, video_notice, subtitle_font, narration_speed, character_image_urls, character_name, character_description, character_image_notes, character_enabled,
+  voice_id, autopilot, autopilot_every_days, autopilot_hour, autopilot_monthly_usd, autopilot_resumed_at`;
 
 export const CHANNEL_NAME_MAX = 40;
 export const DESCRIPTION_FOOTER_MAX = 300;
@@ -97,6 +121,14 @@ function toChannel(row: ChannelRow): Channel {
       imageNotes: row.character_image_notes,
       enabled: row.character_enabled,
     },
+    voiceId: row.voice_id,
+    autopilot: {
+      enabled: row.autopilot,
+      everyDays: row.autopilot_every_days,
+      hour: row.autopilot_hour,
+      monthlyUsd: row.autopilot_monthly_usd,
+      resumedAt: row.autopilot_resumed_at,
+    },
   };
 }
 
@@ -112,6 +144,17 @@ export async function listChannels(): Promise<Channel[]> {
 export async function getChannel(slug: string): Promise<Channel | null> {
   const [row] = await query<ChannelRow>(`select ${COLUMNS} from channels where slug = $1`, [slug]);
   return row ? toChannel(row) : null;
+}
+
+type ComposeDefaults = Pick<Channel, "subtitleFont" | "narrationSpeed">;
+
+function checkComposeDefaults(input: ComposeDefaults): void {
+  if (!isSubtitleFont(input.subtitleFont)) {
+    throw new RangeError(`자막 크기는 ${SUBTITLE_FONT.min}~${SUBTITLE_FONT.max}px(${SUBTITLE_FONT.step}px 단위)로 고르세요.`);
+  }
+  if (!isNarrationSpeed(input.narrationSpeed)) {
+    throw new RangeError(`내레이션 배속은 ${NARRATION_SPEED.min}~${NARRATION_SPEED.max}배(0.1 단위)로 고르세요.`);
+  }
 }
 
 /** 채널 설정 화면에서 바꾸는 값(제작 방식은 채널 특성이라 바꾸지 않는다). 잘못된 값이면 RangeError(화면에 그대로 보여 준다). */
@@ -150,12 +193,7 @@ export async function updateChannel(
   if (descriptionFooter.length > DESCRIPTION_FOOTER_MAX)
     throw new RangeError(`설명란 끝 문구는 ${DESCRIPTION_FOOTER_MAX}자 이내로 입력하세요.`);
   if (videoNotice.length > VIDEO_NOTICE_MAX) throw new RangeError(`영상 고지 문구는 ${VIDEO_NOTICE_MAX}자 이내로 입력하세요.`);
-  if (!isSubtitleFont(input.subtitleFont)) {
-    throw new RangeError(`자막 크기는 ${SUBTITLE_FONT.min}~${SUBTITLE_FONT.max}px(${SUBTITLE_FONT.step}px 단위)로 고르세요.`);
-  }
-  if (!isNarrationSpeed(input.narrationSpeed)) {
-    throw new RangeError(`내레이션 배속은 ${NARRATION_SPEED.min}~${NARRATION_SPEED.max}배(0.1 단위)로 고르세요.`);
-  }
+  checkComposeDefaults(input);
   if (youtubeChannelId && !YOUTUBE_CHANNEL_ID_PATTERN.test(youtubeChannelId)) {
     throw new RangeError("유튜브 채널 ID 는 UC 로 시작하는 24자입니다(YouTube Studio → 설정 → 채널 → 고급 설정).");
   }
@@ -182,6 +220,30 @@ export async function updateIdeaSettings(slug: string, input: { auto: boolean; e
     [slug, input.auto, input.everyDays],
   );
   if (!row) throw new RangeError("채널을 찾을 수 없습니다.");
+  return toChannel(row);
+}
+
+/** 자동 운전 설정과 채널 목소리·자막 크기·배속. 저장하면 연달아 실패해 쉬던 것도 다시 시작한다. */
+export async function updateAutopilot(
+  slug: string,
+  input: Omit<AutopilotSettings, "resumedAt"> & ComposeDefaults & { voiceId: string },
+): Promise<Channel> {
+  const between = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
+  if (!between(input.everyDays, 1, 7)) throw new RangeError("주기는 1~7일 중에서 고르세요.");
+  if (!between(input.hour, 0, 23)) throw new RangeError("공개 시각은 0~23시 중에서 고르세요.");
+  if (!between(input.monthlyUsd, 1, 100)) throw new RangeError("월 한도는 $1~100 사이로 정하세요.");
+  if (!findVoice(input.voiceId)) throw new RangeError("목록에 없는 목소리입니다.");
+  checkComposeDefaults(input);
+  const channel = await getChannel(slug);
+  if (!channel) throw new RangeError("채널을 찾을 수 없습니다.");
+  if (channel.route === "music") throw new RangeError("음악형 채널은 음원을 직접 올려야 해서 자동 운전을 할 수 없습니다.");
+  if (input.enabled && !channel.youtubeChannelId) throw new RangeError("유튜브 채널 ID 를 채널 설정에 먼저 넣으세요.");
+  const [row] = await query<ChannelRow>(
+    `update channels set autopilot = $2, autopilot_every_days = $3, autopilot_hour = $4, autopilot_monthly_usd = $5,
+        voice_id = $6, subtitle_font = $7, narration_speed = $8, autopilot_resumed_at = now(), updated_at = now()
+      where slug = $1 returning ${COLUMNS}`,
+    [slug, input.enabled, input.everyDays, input.hour, input.monthlyUsd, input.voiceId, input.subtitleFont, input.narrationSpeed],
+  );
   return toChannel(row);
 }
 

@@ -21,12 +21,12 @@ import { meterClaude } from "@/pipeline/usage";
 //      지금 쓰는 소재, 앞 장면에 고른 소재, 채널의 다른 쇼츠에서 쓴 소재는 빼고 찾는다. 저장하지 못하면 다음 것을 쓴다.
 // 한 장면이 실패해도 나머지는 계속하고, 실패한 장면은 쓰던 소재를 그대로 둔다.
 
-/** 모든 장면의 소재 새로 찾기를 대기열에 넣는다. 넣은 장면 번호를 돌려준다. 할 수 없으면 RangeError. */
-export async function requestSceneReset(episode: Episode): Promise<number[]> {
+/** 모든 장면(only 를 주면 그 장면만)의 소재 새로 찾기를 대기열에 넣는다. 넣은 장면 번호를 돌려준다. 할 수 없으면 RangeError. */
+export async function requestSceneReset(episode: Episode, only?: number[]): Promise<number[]> {
   if (!canSwapScenes(episode)) throw new RangeError("대본이 나온 뒤, 영상을 승인하기 전, 진행 중인 단계가 없을 때 바꿀 수 있습니다.");
   const script = await latestScript(episode.id);
-  if (!script?.scenes.length) throw new RangeError("장면이 없습니다.");
-  const sceneNos = script.scenes.map((scene) => scene.no);
+  const sceneNos = (script?.scenes ?? []).map((scene) => scene.no).filter((no) => !only || only.includes(no));
+  if (!sceneNos.length) throw new RangeError("장면이 없습니다.");
   await transaction(async (client) => {
     // 두 번 누르면 차례로 처리한다(두 번째는 아래에서 거절).
     await client.query("select id from episodes where id = $1 for update", [episode.id]);
