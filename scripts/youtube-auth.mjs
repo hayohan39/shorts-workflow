@@ -14,8 +14,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline/promises";
 
-// upload: 영상 올리기. readonly: 이 토큰이 어느 채널인지 확인하기(채널 이름 조회).
-const SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
+// upload: 영상 올리기. readonly: 이 토큰이 어느 채널인지 확인하기(채널 이름 조회)와 조회수. yt-analytics.readonly: 시청 지속률.
+const SCOPE = ["youtube.upload", "youtube.readonly", "yt-analytics.readonly"].map((name) => `https://www.googleapis.com/auth/${name}`).join(" ");
 
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 const clientId = (process.env.YOUTUBE_CLIENT_ID || (await rl.question("클라이언트 ID: "))).trim();

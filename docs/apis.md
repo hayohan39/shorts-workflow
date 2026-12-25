@@ -67,3 +67,4 @@
 | 대시보드 로그인 | 비밀번호 1개 + 서명 쿠키 | `DASHBOARD_PASSWORD`, `SESSION_SECRET` (Vercel) |
 | **가사 맞추기 (오픈소스)** | 하박 가사 줄별 시각: Demucs(보컬 분리) + faster-whisper(받아쓰기). Actions 안에서 CPU 로, 무료. 모델은 Hugging Face·Meta 에서 받아 캐시 | 없음 |
 | **YouTube Data API** | 자동 업로드(공개·일부 공개·비공개·예약), 무료 | `YOUTUBE_CLIENT_ID` · `YOUTUBE_CLIENT_SECRET` · 채널별 리프레시 토큰(`YOUTUBE_REFRESH_TOKEN_RACCOON`, `_SAESAE`, `_MUSIC`, `_TTUNGI`) (GitHub, [설정](youtube-setup.md)) |
+| **YouTube 성과 조회** | 매일 조회·좋아요·댓글 수, 구독자(Data API), 평균 시청 비율(Analytics API), 댓글 내용. 무료 | 업로드 키와 같음. 댓글 내용만 `YOUTUBE_API_KEY` (GitHub, 선택, [설정](youtube-setup.md#성과-수집)) |

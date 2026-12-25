@@ -9,6 +9,7 @@ name: Pipeline
 # clips-reset 은 편집형 쇼츠의 모든 장면 소재를 새로 찾아 바꾼다: 검색 → Claude 가 사진을 보고 고르기 → 저장(대상: episode_id).
 # align 은 하박(음악형) 가사 맞추기: Demucs 보컬 분리 + faster-whisper 받아쓰기(CPU, 무료)로 붙여 넣은 가사의 줄별 시각을 찾는다.
 # ideas 는 채널 추천 만들기(생성형: 카테고리별 기획안, 편집형: 소재 풀 채우기 + 스토리 후보, 대상: idea_run_id). 매일 실행에서는 자동 추천이 켜진 채널만 주기마다(ideas-daily, 기본 꺼짐).
+# stats 는 올린 쇼츠의 유튜브 성과(조회·지속률·댓글) 수집(무료). 매일 실행에서도 하고, 월요일에는 이어서 주간 보고서를 만든다(weekly-report).
 # 보통은 대시보드 버튼이 GitHub API 로 이 워크플로를 실행한다(사용자가 이 화면을 볼 일은 없다).
 # 직접 실행해도 된다: Actions → Pipeline → Run workflow.
 #
@@ -20,9 +21,9 @@ on:
         description: 실행할 단계
         type: choice
         required: true
-        options: [script, voice, render, compose, upload, reschedule, align, probe, clips, clips-adopt, clips-reset, ideas, voice-samples]
+        options: [script, voice, render, compose, upload, reschedule, align, probe, clips, clips-adopt, clips-reset, ideas, voice-samples, stats]
       episode_id:
-        description: 에피소드 번호 (probe·clips·voice-samples 는 비워 둠)
+        description: 에피소드 번호 (probe·clips·voice-samples·stats 는 비워 둠)
         type: string
         required: false
       collection_id:
@@ -40,7 +41,7 @@ run-name: "${{ inputs.episode_id && format('#{0} ', inputs.episode_id) || '' }}$
 
 # 같은 에피소드(수집)는 한 번에 하나씩. 다른 에피소드는 동시에 돌 수 있다. probe 끼리도 하나씩.
 concurrency:
-  group: pipeline-${{ (inputs.step || 'probe') == 'probe' && 'probe' || (inputs.collection_id && format('clips-{0}', inputs.collection_id) || (inputs.idea_run_id && format('ideas-{0}', inputs.idea_run_id) || format('episode-{0}', inputs.episode_id))) }}
+  group: pipeline-${{ (inputs.step || 'probe') == 'probe' && 'probe' || (inputs.step == 'stats' && 'stats' || inputs.collection_id && format('clips-{0}', inputs.collection_id) || (inputs.idea_run_id && format('ideas-{0}', inputs.idea_run_id) || format('episode-{0}', inputs.episode_id))) }}
   cancel-in-progress: false
 
 defaults:
@@ -131,14 +132,16 @@ jobs:
           PIXABAY_API_KEY: ${{ (inputs.step == 'clips' || inputs.step == 'clips-reset' || inputs.step == 'ideas' || inputs.step == 'clips-adopt') && secrets.PIXABAY_API_KEY || '' }}
           # 장면 영상·이미지와 하박 이미지 생성(render)에만 넘긴다(Google AI Studio 키, 선불). 장면 생성은 Gemini 만 쓴다.
           GEMINI_API_KEY: ${{ inputs.step == 'render' && secrets.GEMINI_API_KEY || '' }}
-          # 유튜브 업로드(upload)와 예약 시각 변경(reschedule)에만 넘긴다. 발급 방법: docs/youtube-setup.md
+          # 유튜브 업로드(upload)·예약 시각 변경(reschedule)·성과 수집(stats)에만 넘긴다. 발급 방법: docs/youtube-setup.md
           # 리프레시 토큰은 채널마다 따로다(channels.youtube_token_secret). 업로드 단계가 에피소드 채널의 것만 읽는다.
-          YOUTUBE_CLIENT_ID: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_CLIENT_ID || '' }}
-          YOUTUBE_CLIENT_SECRET: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_CLIENT_SECRET || '' }}
-          YOUTUBE_REFRESH_TOKEN_RACCOON: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_REFRESH_TOKEN_RACCOON || '' }}
-          YOUTUBE_REFRESH_TOKEN_SAESAE: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_REFRESH_TOKEN_SAESAE || '' }}
-          YOUTUBE_REFRESH_TOKEN_MUSIC: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_REFRESH_TOKEN_MUSIC || '' }}
-          YOUTUBE_REFRESH_TOKEN_TTUNGI: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_REFRESH_TOKEN_TTUNGI || '' }}
+          YOUTUBE_CLIENT_ID: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule' || inputs.step == 'stats') && secrets.YOUTUBE_CLIENT_ID || '' }}
+          YOUTUBE_CLIENT_SECRET: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule' || inputs.step == 'stats') && secrets.YOUTUBE_CLIENT_SECRET || '' }}
+          YOUTUBE_REFRESH_TOKEN_RACCOON: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule' || inputs.step == 'stats') && secrets.YOUTUBE_REFRESH_TOKEN_RACCOON || '' }}
+          YOUTUBE_REFRESH_TOKEN_SAESAE: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule' || inputs.step == 'stats') && secrets.YOUTUBE_REFRESH_TOKEN_SAESAE || '' }}
+          YOUTUBE_REFRESH_TOKEN_MUSIC: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule' || inputs.step == 'stats') && secrets.YOUTUBE_REFRESH_TOKEN_MUSIC || '' }}
+          YOUTUBE_REFRESH_TOKEN_TTUNGI: ${{ (inputs.step == 'upload' || inputs.step == 'reschedule' || inputs.step == 'stats') && secrets.YOUTUBE_REFRESH_TOKEN_TTUNGI || '' }}
+          # 공개 댓글 읽기 전용 키(선택). 성과 수집에만 넘긴다.
+          YOUTUBE_API_KEY: ${{ inputs.step == 'stats' && secrets.YOUTUBE_API_KEY || '' }}
         run: npm run pipeline -- run "$STEP" "$TARGET_ID"
 
       # 매일 실행에서만. 꺼져 있으면 DB 만 보고 바로 끝난다. probe 가 실패해도 시도한다.
@@ -163,6 +166,26 @@ jobs:
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: npm run pipeline -- run ideas-daily
+
+      # 매일 실행에서만. 올린 쇼츠의 그날까지 조회·지속률·댓글을 남긴다(무료). 유튜브 키만 넘긴다.
+      - name: Daily stats
+        if: ${{ github.event_name == 'schedule' && !cancelled() }}
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN_RACCOON: ${{ secrets.YOUTUBE_REFRESH_TOKEN_RACCOON }}
+          YOUTUBE_REFRESH_TOKEN_SAESAE: ${{ secrets.YOUTUBE_REFRESH_TOKEN_SAESAE }}
+          YOUTUBE_REFRESH_TOKEN_MUSIC: ${{ secrets.YOUTUBE_REFRESH_TOKEN_MUSIC }}
+          YOUTUBE_REFRESH_TOKEN_TTUNGI: ${{ secrets.YOUTUBE_REFRESH_TOKEN_TTUNGI }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: npm run pipeline -- run stats
+
+      # 매일 실행에서만. 지난주 보고서가 없으면(보통 월요일) 만든다: 숫자는 DB 로, 해설만 Claude 로(한 번에 몇 센트).
+      - name: Weekly report
+        if: ${{ github.event_name == 'schedule' && !cancelled() }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: npm run pipeline -- run weekly-report
 
       # 시간 초과·취소·설치 실패처럼 위 단계가 스스로 실패를 기록하지 못한 경우에 대비한다.
       # 이미 기록됐거나 실행 중이 아니면 아무것도 바꾸지 않는다.

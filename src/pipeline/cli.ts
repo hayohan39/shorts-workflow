@@ -11,6 +11,8 @@
 //   npm run pipeline -- run  autopilot-plan [channel]         자동 운전: 지금 만들 채널 고르기(autopilot.yml)
 //   npm run pipeline -- run  autopilot-make|autopilot-publish <channel>   한 편 만들기 / 예약 공개로 올리기
 //   npm run pipeline -- fail autopilot <channel> <message>
+//   npm run pipeline -- run  stats                             올린 쇼츠의 유튜브 성과 수집(무료)
+//   npm run pipeline -- run  weekly-report                     지난주 보고서(만들 차례일 때만)
 //   npm run pipeline -- run  clips-daily                       편집형 소재 풀 매일 채우기(켜져 있을 때만)
 //   npm run pipeline -- run  ideas <ideaRunId>                 채널 추천(기획안) 만들기
 //   npm run pipeline -- fail ideas <ideaRunId> <message>
@@ -31,6 +33,8 @@ import { adoptClips, type AdoptDeps } from "@/pipeline/clips/adopt";
 import { planAutopilot } from "@/pipeline/autopilot/plan";
 import { abortShort, makeShort, publishShort } from "@/pipeline/autopilot/run";
 import { listRuns } from "@/pipeline/autopilot/store";
+import { collectStats } from "@/pipeline/stats/collect";
+import { makeWeeklyReport } from "@/pipeline/stats/report";
 import { failSceneReset, runSceneReset } from "@/pipeline/clips/scene-reset";
 import { placeAdopted } from "@/pipeline/clips/swap";
 import { collectClips } from "@/pipeline/clips/collect";
@@ -280,6 +284,35 @@ async function autopilot(command: string | undefined, step: string, channel: str
   }
 }
 
+/** 유튜브 성과 수집(무료). 못 가져온 것은 이유를 채널에 남긴다. 모든 채널이 실패했을 때만 실패. */
+async function stats(command: string | undefined): Promise<number> {
+  if (command === "fail") return 0;
+  if (command !== "run") throw new Error(USAGE);
+  const results = await collectStats();
+  await summary([
+    "### 유튜브 성과 수집",
+    "",
+    ...(results.length
+      ? results.map((result) => `- ${result.channel}: ${result.videos ? `✅ ${result.videos}편` : "❌"}${result.note ? ` · ⚠️ ${result.note}` : ""}`)
+      : ["공개된 쇼츠가 없습니다."]),
+  ]);
+  return !results.length || results.some((result) => result.videos) ? 0 : 1;
+}
+
+/** 지난주 보고서(매일 실행에서 부르고, 만들 차례가 아니면 바로 끝난다). */
+async function weeklyReport(command: string | undefined): Promise<number> {
+  if (command !== "run") throw new Error(USAGE);
+  const report = await makeWeeklyReport(sendClaude);
+  await summary([
+    "### 주간 보고서",
+    "",
+    report
+      ? `✅ ${report.weekStart} 주 · 채널 ${report.channels}개${report.error ? ` · ⚠️ 해설 없이 숫자만: ${report.error}` : ""}`
+      : "⏭️ 만들 차례가 아님",
+  ]);
+  return 0;
+}
+
 /** 매일 소재 풀 채우기: 켜져 있으면 편집형 채널마다 오래 안 쓴 검색어로 새 소재를 더한다(무료 소스, Claude 없음). */
 async function clipsDaily(command: string | undefined): Promise<number> {
   if (command !== "run") throw new Error(USAGE);
@@ -367,6 +400,8 @@ async function main(argv: string[]): Promise<number> {
   if (stepArg === "clips" || stepArg === "clips-adopt") return clips(command, stepArg, idArg, rest.join(" "));
   if (stepArg === "clips-reset") return clipsReset(command, idArg, rest.join(" "));
   if (stepArg?.startsWith("autopilot")) return autopilot(command, stepArg, idArg ?? "", rest.join(" "));
+  if (stepArg === "stats") return stats(command);
+  if (stepArg === "weekly-report") return weeklyReport(command);
   if (stepArg === "clips-daily") return clipsDaily(command);
   if (stepArg === "ideas") return ideas(command, idArg, rest.join(" "));
   if (stepArg === "ideas-daily") return ideasDailyCommand(command);

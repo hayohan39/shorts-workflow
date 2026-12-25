@@ -27,12 +27,19 @@ describe("워크플로의 Claude 키", () => {
 });
 
 describe("워크플로의 유튜브 키", () => {
-  it("업로드·예약 시각 변경 단계에만 넘긴다(채널별 리프레시 토큰 포함)", () => {
-    const pipeline = workflows.find(({ name }) => name === "pipeline.yml")!.text;
-    const lines = pipeline.split("\n").filter((line) => /secrets\.YOUTUBE_/.test(line));
+  const pipelineSteps = workflows.find(({ name }) => name === "pipeline.yml")!.text.split(/\n {6}- /);
+
+  it("업로드·예약 시각 변경·성과 수집에만 넘긴다(채널별 리프레시 토큰 포함)", () => {
+    const withYoutube = pipelineSteps.filter((step) => step.includes("secrets.YOUTUBE_"));
+    expect(withYoutube.map((step) => step.split("\n")[0])).toEqual(["name: Run", "name: Daily stats"]);
+    const lines = withYoutube[0].split("\n").filter((line) => /secrets\.YOUTUBE_/.test(line));
     expect(lines.length).toBeGreaterThanOrEqual(4);
     for (const line of lines)
-      expect(line).toContain("(inputs.step == 'upload' || inputs.step == 'reschedule') && secrets.YOUTUBE_");
+      expect(line).toMatch(
+        /YOUTUBE_API_KEY: .*{ inputs\.step == 'stats' && |\(inputs\.step == 'upload' \|\| inputs\.step == 'reschedule' \|\| inputs\.step == 'stats'\) && secrets\.YOUTUBE_/,
+      );
+    // 매일 수집에는 유튜브 키 말고 아무것도 넘기지 않는다.
+    expect([...withYoutube[1].matchAll(/secrets\.(\w+)/g)].every((match) => match[1].startsWith("YOUTUBE_"))).toBe(true);
   });
 
   it("채널마다 토큰 Secret 을 업로드 단계에 넘긴다(channels.youtube_token_secret 과 같은 이름, test/channels.test.ts)", () => {
@@ -44,6 +51,7 @@ describe("워크플로의 유튜브 키", () => {
       "YOUTUBE_REFRESH_TOKEN_TTUNGI",
     ]) {
       expect(pipeline, secret).toContain(`secrets.${secret} ||`);
+      expect(pipelineSteps.find((step) => step.startsWith("name: Daily stats")), secret).toContain(`${secret}:`);
     }
     // 라쿤씨의 옛 이름은 더 넘기지 않는다.
     expect(pipeline).not.toContain("secrets.YOUTUBE_REFRESH_TOKEN ||");

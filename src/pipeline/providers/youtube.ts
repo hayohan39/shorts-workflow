@@ -77,7 +77,7 @@ export function readYoutubeCredentials(
 }
 
 /** 구글 오류 응답에서 사람이 읽을 이유를 뽑는다(토큰 값은 응답에 들어 있지 않다). */
-async function errorReason(response: Response): Promise<string> {
+export async function errorReason(response: Response): Promise<string> {
   const text = await response.text();
   try {
     const body = JSON.parse(text) as {
