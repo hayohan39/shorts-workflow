@@ -9,6 +9,7 @@ const FEED = `<?xml version="1.0"?><rss xmlns:ht="https://trends.google.com/tren
 <item><title>첫눈 &amp; 한파</title><ht:approx_traffic>20,000+</ht:approx_traffic><pubDate>Fri, 25 Dec 2026 03:00:00 +0900</pubDate>
 <ht:news_item><ht:news_item_title><![CDATA[전국 "첫눈"]]></ht:news_item_title><ht:news_item_url>https://news.example/1</ht:news_item_url></ht:news_item></item>
 <item><title>축구</title><ht:approx_traffic>500+</ht:approx_traffic><ht:news_item><ht:news_item_title>결과</ht:news_item_title><ht:news_item_url>javascript:alert(1)</ht:news_item_url></ht:news_item></item>
+<item><title>thời tiết</title><ht:approx_traffic>9000+</ht:approx_traffic></item>
 </channel></rss>`;
 
 describe("트렌드 소스", () => {
@@ -16,6 +17,7 @@ describe("트렌드 소스", () => {
     expect(parseTrends(FEED)).toEqual([
       { keyword: "첫눈 & 한파", traffic: 20000, newsTitle: '전국 "첫눈"', newsUrl: "https://news.example/1" },
       { keyword: "축구", traffic: 500, newsTitle: "결과", newsUrl: null },
+      { keyword: "thời tiết", traffic: 9000, newsTitle: null, newsUrl: null },
     ]);
   });
 
@@ -94,7 +96,7 @@ describe.skipIf(!testDatabaseUrl)("트렌드 수집 (실제 DB, 가짜 구글·�
   it("네이버 키가 없으면 그 소스만 건너뛰고 이유를 남긴다. 토큰은 되는 채널 것을 쓴다", async () => {
     const results = await collect(web());
     expect(results.map((result) => [result.source, result.count, Boolean(result.note)])).toEqual([
-      ["google", 2, false],
+      ["google", 3, false],
       ["youtube", 6, false],
       ["naver_volume", 0, true],
       ["naver_trend", 0, true],
@@ -102,6 +104,7 @@ describe.skipIf(!testDatabaseUrl)("트렌드 수집 (실제 DB, 가짜 구글·�
     const { trendVideos, risingSearches, sourceStatus } = await import("@/pipeline/trends/store");
     // 한글 제목의 짧은 영상만, 조회수 순
     expect((await trendVideos("saesae", 5)).map((item) => item.title)).toEqual(["큰 인기", "작은 인기"]);
+    // 외국어 검색어는 쌓기만 하고 보이지 않는다
     expect((await risingSearches(24, 5, NOW)).map((item) => item.keyword)).toEqual(["첫눈 & 한파", "축구"]);
     expect((await sourceStatus()).find((item) => item.source === "naver_trend")).toMatchObject({ at: null, note: expect.stringContaining("키가 없습니다") });
   });

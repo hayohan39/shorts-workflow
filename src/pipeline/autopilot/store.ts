@@ -153,8 +153,8 @@ export async function autopilotEpisodeIds(now = Date.now()): Promise<Set<number>
 
 // ── AI 리뷰 ──────────────────────────────────────────────
 
-export type ReviewStage = "script" | "final";
-export const STAGE_LABELS: Record<ReviewStage, string> = { script: "대본", final: "완성 영상" };
+export type ReviewStage = "topic" | "script" | "final";
+export const STAGE_LABELS: Record<ReviewStage, string> = { topic: "주제", script: "대본", final: "완성 영상" };
 
 export interface ReviewIssue {
   /** 장면 번호. 전체에 관한 것이면 null */

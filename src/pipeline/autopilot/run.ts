@@ -4,7 +4,7 @@ import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { listAssets, type Asset } from "@/pipeline/assets";
 import { checkFinal, checkNarration, sceneFrames, smallJpeg } from "@/pipeline/autopilot/media-check";
-import { isPassed, REVIEW_MODEL, reviewFinal, reviewScript, type FinalIssue } from "@/pipeline/autopilot/review";
+import { isPassed, REVIEW_MODEL, reviewFinal, reviewScript, reviewTopics, type FinalIssue } from "@/pipeline/autopilot/review";
 import { slotFor } from "@/pipeline/autopilot/plan";
 import {
   leftoverEpisode,
@@ -15,6 +15,7 @@ import {
   type AutopilotRun,
   type ReviewIssue,
 } from "@/pipeline/autopilot/store";
+import { addTopic, decideTopic, draftingTopics, queuedTopics, scoreTopic } from "@/pipeline/autopilot/topics";
 import { activeCharacter } from "@/pipeline/character";
 import { getChannel, type Channel } from "@/pipeline/channels";
 import { adoptClips, type AdoptDeps } from "@/pipeline/clips/adopt";
@@ -23,13 +24,13 @@ import { isFocus } from "@/pipeline/clips/focus";
 import type { CreateMessage } from "@/pipeline/clips/keywords";
 import { fillScenesFromPicks, listPicks } from "@/pipeline/clips/picks";
 import { requestSceneReset, runSceneReset } from "@/pipeline/clips/scene-reset";
-import { failAdopt, finishAdopt, requestAdopt, startAdopt } from "@/pipeline/clips/store";
+import { episodeCollection, failAdopt, finishAdopt, requestAdopt, startAdopt } from "@/pipeline/clips/store";
 import type { SourceAdapter } from "@/pipeline/clips/types";
 import { decide, failStep, getEpisode, SCHEDULE_MIN_LEAD_MS, setUploadPlan, type Episode } from "@/pipeline/episodes";
 import { runIdeaRun } from "@/pipeline/ideas/run";
 import { createEpisodeFromIdea } from "@/pipeline/ideas/stories";
-import { claimIdea, decideIdea, nextIdea, requestIdeaRun } from "@/pipeline/ideas/store";
-import { currentPrompts, scriptPromptKey } from "@/pipeline/prompts";
+import { claimIdea, countOpenIdeas, decideIdea, nextIdea, requestIdeaRun } from "@/pipeline/ideas/store";
+import { channelIdeaPromptKey, currentPrompts, scriptPromptKey } from "@/pipeline/prompts";
 import { runStep, type StepHandlers } from "@/pipeline/runner";
 import { prepareSceneRedo } from "@/pipeline/scene-redo";
 import type { SendMessage } from "@/pipeline/script/generate";
@@ -38,17 +39,25 @@ import { latestScript, NOTE_MAX, recentScripts, setReviewerNote, type Script } f
 import { isBusy, STEP_LABELS, type Step } from "@/pipeline/status";
 import { download } from "@/pipeline/steps/compose";
 import { scenesDone } from "@/pipeline/steps/render";
+import { signalLines } from "@/pipeline/trends/store";
 import { meterClaude } from "@/pipeline/usage";
 
-// 자동 운전: 사람이 누르던 순서를 그대로 밟되, 승인 두 번을 AI 리뷰가 대신한다.
-//   makeShort     기획안 고르기(없으면 추천) → 대본 → AI 리뷰 → 내레이션 → 장면 → 합성 → AI 최종 리뷰 → 영상 승인
+// 자동 운전: 사람이 누르던 순서를 그대로 밟되, 고르기와 승인을 AI 리뷰가 대신한다.
+//   fillQueue     (큐가 비었을 때) 기획안 3개(모자라면 추천) → 대본 → 주제 검증 → 대본 리뷰 → 통과한 것만 큐에
+//   makeShort     큐에서 하나 → 내레이션 → 장면 → 합성 → AI 최종 리뷰 → 영상 승인
 //   publishShort  비공개 + 예약 공개로 올리기. 유튜브 키를 제작 과정에 넘기지 않으려고 따로 돈다(autopilot.yml).
 // 리뷰에서 막히면 스스로 고친다: 대본은 지적을 넣어 다시 쓰고, 장면은 그 장면만 다시 만들거나 찾는다.
 // 정해진 횟수 안에 못 고치면 올리지 않고 멈춘다. 만든 쇼츠는 남아서 사람이 이어서 고칠 수 있다.
 
 const SCRIPT_TRIES = 3;
 const FINAL_FIXES = 2;
-const IDEA_TRIES = 6;
+/** 한 번에 비교할 주제 수 */
+const TOPICS = 3;
+/** 모두 탈락하면 새로 추천받아 다시 해 보는 횟수(처음 포함). 비용이 계속 나가지 않게 막는다. */
+const FILL_TRIES = 2;
+
+/** 내용이 모자라 떨어뜨리는 것. 외부 서비스 오류와 구분한다(그때는 주제를 버리지 않고 다음 실행에서 이어 한다). */
+class Rejected extends Error {}
 
 export interface AutopilotDeps {
   handlers: StepHandlers;
@@ -80,10 +89,13 @@ export async function makeShort(slug: string, deps: AutopilotDeps): Promise<Auto
     // 지난번에 다 만들고 올리지 못한 것이 있으면 새로 만들지 않는다.
     let episodeId = await leftoverEpisode(slug);
     if (episodeId === null) {
-      await progress("주제 고르는 중");
-      episodeId = await createNext(channel, deps, progress, (id) => updateRun(run.id, { episodeId: id, progress: "주제를 골랐습니다" }));
+      if (!(await queuedTopics(slug)).length) await fillQueue(channel, deps, progress, (id) => updateRun(run.id, { episodeId: id }));
+      const [topic] = await queuedTopics(slug);
+      if (!topic) throw new Error(`추천받은 주제가 ${FILL_TRIES}번 모두 AI 검증을 통과하지 못했습니다. 아래 탈락한 주제의 이유를 보고 추천 프롬프트를 고쳐 보세요.`);
+      episodeId = topic.episodeId;
+      await updateRun(run.id, { episodeId, progress: "큐에서 주제를 꺼냈습니다" });
+      await decideTopic(episodeId, "used");
       const maker = new Maker(channel, episodeId, deps, progress);
-      await maker.script();
       await maker.narration();
       await maker.scenes();
       await maker.video();
@@ -97,52 +109,115 @@ export async function makeShort(slug: string, deps: AutopilotDeps): Promise<Auto
   }
 }
 
-/** 기획안을 골라 쇼츠를 만든다. 기획안이 없으면 추천을 한 번 돌린다. 편집형이면 소재도 저장한다. */
-async function createNext(
-  channel: Channel,
-  deps: AutopilotDeps,
-  progress: (text: string) => Promise<void>,
-  created: (id: number) => Promise<void>,
-): Promise<number> {
-  let suggested = false;
-  for (let i = 0; i < IDEA_TRIES; i++) {
-    const idea = await nextIdea(channel.slug);
-    if (!idea) {
-      if (suggested) break;
-      suggested = true;
-      await progress("새 주제 추천 받는 중");
-      await runIdeaRun((await requestIdeaRun(channel.slug, "schedule")).id, { send: deps.send, runUrl: deps.runUrl, adapters: deps.adapters });
-      continue;
+/** 큐 채우기: 주제 3개를 대본까지 만들어 비교하고, 통과한 것만 큐에 넣는다. 하나도 없으면 새로 추천받아 한 번 더. */
+async function fillQueue(channel: Channel, deps: AutopilotDeps, progress: (text: string) => Promise<void>, working: (episodeId: number) => Promise<void>): Promise<void> {
+  for (let attempt = 1; attempt <= FILL_TRIES; attempt++) {
+    const ids = (await draftingTopics(channel.slug)).map((topic) => topic.episodeId);
+    if (ids.length < TOPICS) ids.push(...(await draftTopics(channel, TOPICS - ids.length, deps, progress)));
+    if (!ids.length) throw new Error("만들 수 있는 기획안이 없습니다. 추천 프롬프트나 소재 풀을 확인하세요.");
+    const makers = ids.map((id) => new Maker(channel, id, deps, progress));
+    for (const [index, maker] of makers.entries()) {
+      await working(maker.id);
+      await progress(`주제 ${index + 1}/${makers.length} 대본 쓰는 중`);
+      await maker.draft();
     }
-    let collectionId: number | null = null;
-    let id: number;
+    for (const maker of await judge(channel, makers, deps, progress)) {
+      await working(maker.id);
+      try {
+        await maker.verify();
+        await decideTopic(maker.id, "queued");
+      } catch (error) {
+        if (!(error instanceof Rejected)) throw error;
+        await decideTopic(maker.id, "dropped", { reason: error.message });
+      }
+    }
+    if ((await queuedTopics(channel.slug)).length) return;
+  }
+}
+
+/** 기획안을 골라 쇼츠로 만든다(대본 전). 기획안이 모자라면 추천을 한 번 돌린다. */
+async function draftTopics(channel: Channel, count: number, deps: AutopilotDeps, progress: (text: string) => Promise<void>): Promise<number[]> {
+  if ((await countOpenIdeas(channel.slug)) < count) {
+    await progress("새 주제 추천 받는 중");
+    await runIdeaRun((await requestIdeaRun(channel.slug, "schedule")).id, { send: deps.send, runUrl: deps.runUrl, adapters: deps.adapters });
+  }
+  const ids: number[] = [];
+  while (ids.length < count) {
+    const idea = await nextIdea(channel.slug);
+    if (!idea) break;
     try {
-      id = await claimIdea(idea.id, async (claimed) => {
-        const made = await createEpisodeFromIdea(claimed, {
-          title: claimed.title,
-          outline: claimed.outline,
-          targetSeconds: fitTargetSeconds(claimed.targetSeconds, channel.lengthRange),
-        });
-        collectionId = made.collectionId;
-        return made.episodeId;
-      });
+      const id = await claimIdea(
+        idea.id,
+        async (claimed) =>
+          (
+            await createEpisodeFromIdea(claimed, {
+              title: claimed.title,
+              outline: claimed.outline,
+              targetSeconds: fitTargetSeconds(claimed.targetSeconds, channel.lengthRange),
+            })
+          ).episodeId,
+      );
+      await addTopic(channel.slug, id, idea.title);
+      ids.push(id);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       // 소재가 정리돼 없어진 스토리 등. 버리고 다음 것으로.
       await progress(`"${idea.title}" 은(는) 만들 수 없어 건너뜁니다: ${error.message}`);
       await decideIdea(idea.id, "discarded");
-      continue;
     }
-    await created(id);
-    if (collectionId !== null) await adoptStory(collectionId, deps, progress);
-    return id;
   }
-  throw new Error("만들 수 있는 기획안이 없습니다. 추천 프롬프트나 소재 풀을 확인하세요.");
+  return ids;
 }
 
-/** 스토리 소재 저장. 일부가 실패해도 계속한다(빈 장면은 대본 뒤에 새로 찾는다). */
-async function adoptStory(collectionId: number, deps: AutopilotDeps, progress: (text: string) => Promise<void>): Promise<void> {
-  await progress("소재 저장 중");
+/** 대본을 나란히 놓고 볼 만한지 판단한다. "고쳐 쓰기"는 한 번만 고쳐서 다시 본다. 통과한 것을 돌려준다. */
+async function judge(channel: Channel, makers: Maker[], deps: AutopilotDeps, progress: (text: string) => Promise<void>): Promise<Maker[]> {
+  const review = meterClaude(deps.create, { kind: "review", channel: channel.slug });
+  const [prompts, signals] = await Promise.all([currentPrompts([channelIdeaPromptKey(channel.slug)]), signalLines(channel.slug, new Date((deps.now ?? Date.now)()))]);
+  const passed: Maker[] = [];
+  let waiting = makers;
+  for (let round = 1; waiting.length; round++) {
+    await progress(`AI 가 주제 ${waiting.length}개를 비교 검증하는 중`);
+    const scripts = await Promise.all(waiting.map((maker) => maker.latest()));
+    const own = new Set(makers.map((maker) => maker.id));
+    const recent = await recentScripts({ id: 0, channel: channel.slug }, 10 + own.size);
+    const verdicts = await reviewTopics(
+      {
+        scripts,
+        guide: prompts.get(channelIdeaPromptKey(channel.slug))?.body ?? channel.name,
+        recentTitles: recent.filter((script) => !own.has(script.episodeId)).map((script) => script.title),
+        signals,
+      },
+      review,
+    );
+    const rewrite: Maker[] = [];
+    for (const [index, maker] of waiting.entries()) {
+      const { verdict, score, reason, fix } = verdicts[index];
+      const again = verdict === "rewrite" && round === 1;
+      await saveReview({
+        episodeId: maker.id,
+        stage: "topic",
+        scriptVersion: scripts[index].version,
+        passed: verdict === "pass",
+        issues: [{ scene: null, severity: verdict === "pass" ? "minor" : "blocker", problem: `${score}점 · ${reason}`, fix }],
+        model: REVIEW_MODEL,
+      });
+      if (verdict === "pass") {
+        await scoreTopic(maker.id, score, reason);
+        passed.push(maker);
+      } else if (again) {
+        await maker.rewrite(fix || reason);
+        rewrite.push(maker);
+      } else {
+        await decideTopic(maker.id, "dropped", { score, reason });
+      }
+    }
+    waiting = rewrite;
+  }
+  return passed;
+}
+
+/** 스토리 소재 저장. 일부가 실패해도 계속한다(빈 장면은 영상 만들 때 새로 찾는다). */
+async function adoptStory(collectionId: number, deps: AutopilotDeps): Promise<void> {
   await requestAdopt(collectionId);
   await startAdopt(collectionId, deps.runUrl);
   try {
@@ -159,7 +234,7 @@ class Maker {
 
   constructor(
     private readonly channel: Channel,
-    private readonly id: number,
+    readonly id: number,
     private readonly deps: AutopilotDeps,
     private readonly progress: (text: string) => Promise<void>,
   ) {
@@ -173,7 +248,7 @@ class Maker {
     return episode;
   }
 
-  private async latest(): Promise<Script> {
+  async latest(): Promise<Script> {
     const script = await latestScript(this.id);
     if (!script) throw new Error("대본이 없습니다.");
     return script;
@@ -196,12 +271,24 @@ class Maker {
     return passed;
   }
 
-  /** 대본을 쓰고 AI 가 검토한다. 막히면 지적을 넣어 다시 쓴다. 통과하면 승인한다. */
-  async script(): Promise<void> {
+  /** 대본을 쓴다. 지난 실행에서 이미 썼으면 그대로 쓴다. */
+  async draft(): Promise<void> {
+    if ((await this.episode()).status !== "script_review") await this.step("script");
+  }
+
+  /** 지적을 넣어 대본을 다시 쓴다. */
+  async rewrite(note: string): Promise<void> {
+    const script = await this.latest();
+    await decide(this.id, "reject-script");
+    await setReviewerNote(script.id, note.slice(0, NOTE_MAX));
+    await this.step("script");
+  }
+
+  /** AI 가 대본의 사실·표현을 검토한다. 막히면 지적을 넣어 다시 쓴다. 통과하면 소재를 저장하고 승인한다. */
+  async verify(): Promise<void> {
     for (let attempt = 1; ; attempt++) {
-      await this.step("script");
       const [episode, script] = [await this.episode(), await this.latest()];
-      await this.progress(`AI 가 대본을 검토하는 중 (${attempt}번째)`);
+      await this.progress(`AI 가 "${script.title}" 대본을 검토하는 중 (${attempt}번째)`);
       const [picks, recent, prompts] = await Promise.all([
         episode.route === "clips" ? listPicks(this.id) : [],
         recentScripts(episode, 10),
@@ -218,6 +305,8 @@ class Maker {
         this.review,
       );
       if (await this.record("script", script.version, issues)) {
+        const collection = episode.route === "clips" ? await episodeCollection(this.id) : null;
+        if (collection) await adoptStory(collection.id, this.deps);
         await fillScenesFromPicks(await decide(this.id, "approve-script"));
         return;
       }
@@ -225,9 +314,8 @@ class Maker {
         .filter((issue) => issue.severity === "blocker")
         .map((issue) => `- ${issue.scene ? `장면 ${issue.scene}: ` : ""}${issue.problem} → ${issue.fix}`)
         .join("\n");
-      if (attempt >= SCRIPT_TRIES) throw new Error(`대본이 AI 리뷰를 ${SCRIPT_TRIES}번 통과하지 못했습니다.\n${note}`);
-      await decide(this.id, "reject-script");
-      await setReviewerNote(script.id, note.slice(0, NOTE_MAX));
+      if (attempt >= SCRIPT_TRIES) throw new Rejected(`대본이 사실·표현 검토를 ${SCRIPT_TRIES}번 통과하지 못했습니다.\n${note}`);
+      await this.rewrite(note);
     }
   }
 

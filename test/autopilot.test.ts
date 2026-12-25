@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { audioProblems } from "@/pipeline/autopilot/media-check";
-import { reviewFinal, reviewScript } from "@/pipeline/autopilot/review";
+import { reviewFinal, reviewScript, reviewTopics } from "@/pipeline/autopilot/review";
 import { isDue, nextSlot } from "@/pipeline/autopilot/schedule";
 import type { ReviewIssue } from "@/pipeline/autopilot/store";
 import type { Episode } from "@/pipeline/episodes";
@@ -63,6 +63,16 @@ describe("AI 리뷰 요청", () => {
     for (const part of ["완치율 37% 대 19%", 'Barn Owl', "지난 편", "지침"]) expect(text).toContain(part);
   });
 
+  it("주제 검증에는 후보 대본·성과를 넘기고, 판단이 빠진 후보가 있으면 읽지 못한 것으로 본다", async () => {
+    const verdict = { verdict: "pass", score: 12, reason: "좋다", fix: "" };
+    const input = { scripts: [script, script], guide: "채널 설명", recentTitles: ["지난 편"], signals: ["많이 본 쇼츠: 까치"] };
+    const send = vi.fn(async () => answer([{ no: 2, ...verdict, score: 7 }, { no: 1, ...verdict }]));
+    expect((await reviewTopics(input, send as never)).map((item) => item.score)).toEqual([10, 7]);
+    const text = JSON.stringify((send.mock.calls as unknown[][])[0][0]);
+    for (const part of ["채널 설명", "지난 편", "까치", "후보 2"]) expect(text).toContain(part);
+    await expect(reviewTopics(input, (async () => answer([{ no: 1, ...verdict }])) as never)).rejects.toThrow("후보 2");
+  });
+
   it("읽을 수 없는 응답은 통과로 보지 않는다", async () => {
     const input = { script, frames: [], clipScenes: [], character: null };
     await expect(reviewFinal(input, (async () => answer("죄송합니다")) as never)).rejects.toThrow("읽지 못했습니다");
@@ -89,8 +99,11 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
 
   const blocker = (scene: number, more: Partial<ReviewIssue> & { kind?: string } = {}) => ({ scene, severity: "blocker", problem: `문제 ${scene}`, fix: "a new prompt", ...more });
 
-  /** 단계는 결과만 남기는 가짜로, 리뷰 응답은 정해 둔 순서대로. */
-  async function fake(reviews: unknown[][]) {
+  type Verdict = "pass" | "rewrite" | "drop";
+  const verdictsOf = (list: Verdict[]) => list.map((verdict, index) => ({ no: index + 1, verdict, score: { pass: 7 + index, rewrite: 5, drop: 2 }[verdict], reason: `이유 ${verdict}`, fix: "첫 문장을 바꾼다" }));
+
+  /** 단계는 결과만 남기는 가짜로, 리뷰 응답은 정해 둔 순서대로. 주제 검증은 topics 순서대로(없으면 모두 통과). */
+  async function fake(reviews: unknown[][], topics: Verdict[][] = []) {
     const { saveScript, latestScript } = await import("@/pipeline/scripts");
     const { toDraft } = await import("@/pipeline/script/schema");
     const { listAssets, saveAsset } = await import("@/pipeline/assets");
@@ -130,7 +143,19 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
         await saveUpload(episode.id, "vid", "private", episode.scheduledAt);
       }),
     };
-    const create = vi.fn(async () => answer(left.shift() ?? []));
+    const judged = [...topics];
+    const create = vi.fn(async (params: { system: string; messages: { content: { text: string }[] }[] }) => {
+      if (!params.system.includes("편성 책임자")) return answer(left.shift() ?? []);
+      const count = params.messages[0].content[0].text.match(/^후보 \d+$/gm)!.length;
+      return answer(verdictsOf(judged.shift() ?? Array<Verdict>(count).fill("pass")));
+    });
+    // 기획안이 모자라면 추천을 부른다. 테스트에서는 추천이 아무것도 내지 못하는 것으로 하고 넣어 둔 기획안만 쓴다.
+    const ideas = await import("@/pipeline/ideas/run");
+    const { query } = await import("@/lib/db");
+    vi.spyOn(ideas, "runIdeaRun").mockImplementation(async (id) => {
+      await query("update idea_runs set status = 'done' where id = $1", [id]);
+      return { ideas: [], costUsd: 0 };
+    });
     const deps = {
       handlers,
       send: vi.fn(),
@@ -173,6 +198,7 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
       ["final", false],
       ["script", true],
       ["script", false],
+      ["topic", true],
     ]);
     expect(await autopilotEpisodeIds()).toContain(run.episodeId);
     expect(await getEpisode(run.episodeId!)).toMatchObject({ status: "ready", topic: "첫 주제" });
@@ -218,7 +244,9 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     const { getEpisode } = await import("@/pipeline/episodes");
     await addIdea("raccoon", "대본이 계속 막힘");
     const script = await fake([[blocker(1)], [blocker(1)], [blocker(1)]]);
-    await expect(makeShort("raccoon", script.deps)).rejects.toThrow("AI 리뷰를 3번 통과하지 못했습니다");
+    await expect(makeShort("raccoon", script.deps)).rejects.toThrow("만들 수 있는 기획안이 없습니다");
+    const { droppedTopics } = await import("@/pipeline/autopilot/topics");
+    expect((await droppedTopics("raccoon"))[0]).toMatchObject({ title: "대본이 계속 막힘", reason: expect.stringContaining("3번 통과하지 못했습니다") });
     expect(script.steps).toEqual(["script", "script", "script"]);
 
     await addIdea("raccoon", "영상이 계속 막힘");
@@ -238,6 +266,53 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     sound.deps.media.checkNarration.mockResolvedValue(["소리가 끊깁니다"]);
     await expect(makeShort("raccoon", sound.deps)).rejects.toThrow("내레이션이 이상합니다");
     expect(sound.steps).toEqual(["script", "voice", "voice"]);
+  });
+
+  it("주제 3개를 비교해 통과한 것만 큐에 넣고, 다음부터는 새로 쓰지 않고 점수 높은 것부터 하나씩 만든다", async () => {
+    const { makeShort } = await import("@/pipeline/autopilot/run");
+    const { droppedTopics, parkedEpisodes, queuedTopics } = await import("@/pipeline/autopilot/topics");
+    const { decide } = await import("@/pipeline/episodes");
+    for (const title of ["심심한 주제", "고칠 주제", "좋은 주제"]) await addIdea("raccoon", title);
+    // 최근 기획안부터 꺼낸다: 좋은(통과 7점) · 고칠(고쳐 쓰기 → 통과 7점) · 심심한(탈락)
+    const { deps, steps, create } = await fake([], [["pass", "rewrite", "drop"], ["pass"]]);
+    const first = (await makeShort("raccoon", deps))!;
+    expect(steps.filter((step) => step === "script")).toHaveLength(4);
+    expect((await queuedTopics("raccoon")).map((topic) => topic.title)).toEqual(["고칠 주제"]);
+    const [dropped] = await droppedTopics("raccoon");
+    expect(dropped).toMatchObject({ title: "심심한 주제", score: 2, reason: "이유 drop" });
+    const parked = await parkedEpisodes();
+    expect(parked.waiting.size).toBe(1);
+    expect(parked.dropped).toContain(dropped.episodeId);
+
+    const { publishShort } = await import("@/pipeline/autopilot/run");
+    await publishShort("raccoon", { handlers: deps.handlers, runUrl: null, now: deps.now });
+    steps.length = 0;
+    create.mockClear();
+    const second = (await makeShort("raccoon", deps))!;
+    expect(second.episodeId).not.toBe(first.episodeId);
+    expect(steps).toEqual(["voice", "render 1·2·3·4", "compose"]);
+    expect(create).toHaveBeenCalledTimes(1); // 완성 영상 리뷰만
+    await publishShort("raccoon", { handlers: deps.handlers, runUrl: null, now: deps.now });
+    expect(await queuedTopics("raccoon")).toEqual([]);
+
+    // 탈락한 주제도 사람이 승인하면 숨기지 않는다
+    await decide(dropped.episodeId, "approve-script");
+    expect((await parkedEpisodes()).dropped).not.toContain(dropped.episodeId);
+  });
+
+  it("검증 중에 외부 서비스가 실패하면 주제를 버리지 않고 다음 실행에서 이어 한다", async () => {
+    const { makeShort } = await import("@/pipeline/autopilot/run");
+    const { draftingTopics } = await import("@/pipeline/autopilot/topics");
+    await addIdea("raccoon", "이어서 할 주제");
+    const broken = await fake([]);
+    broken.create.mockRejectedValueOnce(new Error("과부하"));
+    await expect(makeShort("raccoon", broken.deps)).rejects.toThrow("과부하");
+    expect((await draftingTopics("raccoon")).map((topic) => topic.title)).toEqual(["이어서 할 주제"]);
+    const next = await fake([]);
+    await makeShort("raccoon", next.deps);
+    expect(next.steps).toEqual(["voice", "render 1·2·3·4", "compose"]); // 이미 쓴 대본을 쓴다
+    const { publishShort } = await import("@/pipeline/autopilot/run");
+    await publishShort("raccoon", { handlers: next.deps.handlers, runUrl: null, now: next.deps.now });
   });
 
   it("업로드에 실패하면 다음 실행에서 새로 만들지 않고 그 영상부터 올린다", async () => {
@@ -292,6 +367,18 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     expect(scenes.map((asset) => [asset.meta.title, asset.meta.framing])).toEqual([["Owl 1", undefined], ["Owl 2", "whole"], ["Owl 3", undefined], ["Owl 4", undefined]]);
     const [skipped] = await query<{ status: string }>("select status from ideas where title = '사라진 소재'");
     expect(skipped.status).toBe("discarded");
+
+    // 탈락하면 소재를 풀에 돌려준다. 이미 다른 쇼츠가 쓴 소재(Owl 1)는 그대로 둔다
+    const { publishShort } = await import("@/pipeline/autopilot/run");
+    await publishShort("saesae", { handlers: deps.handlers, runUrl: null, now: deps.now });
+    await transaction(async (client) => {
+      for (const name of ["Owl 5", "Owl 6", "Owl 7"]) await insertClip(client, pool, photo(name), null, new Date());
+    });
+    const more = (await listClips(pool)).map((item) => item.id).filter((id) => !ids.includes(id));
+    await addIdea("saesae", "탈락할 이야기", [ids[0], ...more]);
+    await expect(makeShort("saesae", (await fake([], [["drop"]])).deps)).rejects.toThrow("기획안이 없습니다");
+    const free = await query<{ id: number }>("select id from clip_candidates where collection_id = $1 and pool_used_at is null order by id", [pool]);
+    expect(free.map((row) => row.id)).toEqual(more.sort((x, y) => x - y));
   });
 
   it("내레이션은 쇼츠에서 고른 목소리, 없으면 채널 목소리를 쓴다", async () => {
