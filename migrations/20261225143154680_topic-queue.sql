@@ -15,6 +15,6 @@ create table autopilot_topics (
 );
 create index autopilot_topics_channel_idx on autopilot_topics (channel, status, id desc);
 
--- topic = 주제와 대본이 볼 만한지(재미·대중성·쇼츠 적합성)
+-- topic = 주제와 대본이 볼 만한지(재미·대중성·쇼츠 적합성), voice = 내레이션 파일 검사(ffmpeg)
 alter table ai_reviews drop constraint ai_reviews_stage_check;
-alter table ai_reviews add constraint ai_reviews_stage_check check (stage in ('topic', 'script', 'final'));
+alter table ai_reviews add constraint ai_reviews_stage_check check (stage in ('topic', 'script', 'voice', 'final'));

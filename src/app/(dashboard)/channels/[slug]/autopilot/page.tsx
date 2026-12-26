@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AiReviews } from "@/components/ai-reviews";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { requireSession } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
 import { slotFor } from "@/pipeline/autopilot/plan";
-import { isRunActive, listRuns, pausedReason, RUN_STATUS_LABELS, spentThisMonth, type RunStatus } from "@/pipeline/autopilot/store";
+import { isRunActive, listRuns, pausedReason, reviewsOf, RUN_STATUS_LABELS, spentThisMonth, type AiReview, type RunStatus } from "@/pipeline/autopilot/store";
 import { droppedTopics, queuedTopics, type Topic } from "@/pipeline/autopilot/topics";
 import { getChannel } from "@/pipeline/channels";
 import { getSettings } from "@/pipeline/settings";
@@ -19,7 +20,7 @@ const COST_PER_SHORT = { ai: 0.45, clips: 0.2 };
 
 const BADGES: Record<RunStatus, string> = { running: "badge badge-busy", ready: "badge badge-busy", scheduled: "badge badge-ready", failed: "badge badge-failed" };
 
-function TopicCard({ topic }: { topic: Topic }) {
+function TopicCard({ topic, reviews }: { topic: Topic; reviews: AiReview[] }) {
   return (
     <li className="card">
       <div className="row between">
@@ -29,6 +30,7 @@ function TopicCard({ topic }: { topic: Topic }) {
         {topic.score === null ? null : <span className="badge">{topic.score}점</span>}
       </div>
       {topic.reason ? <p className="small prewrap">{topic.reason}</p> : null}
+      <AiReviews reviews={reviews} />
     </li>
   );
 }
@@ -50,6 +52,7 @@ export default async function AutopilotPage({ params }: PageProps<"/channels/[sl
     queuedTopics(channel.slug),
     droppedTopics(channel.slug),
   ]);
+  const reviews = await reviewsOf([...new Set([...runs.flatMap((run) => run.episodeId ?? []), ...[...queued, ...dropped].map((topic) => topic.episodeId)])]);
   const active = runs.some((run) => isRunActive(run, now));
   const cost = COST_PER_SHORT[channel.route];
   const { enabled, everyDays, hour, monthlyUsd } = channel.autopilot;
@@ -87,7 +90,7 @@ export default async function AutopilotPage({ params }: PageProps<"/channels/[sl
         {queued.length ? (
           <ul className="cards">
             {queued.map((topic) => (
-              <TopicCard key={topic.id} topic={topic} />
+              <TopicCard key={topic.id} topic={topic} reviews={reviews.get(topic.episodeId) ?? []} />
             ))}
           </ul>
         ) : (
@@ -99,7 +102,7 @@ export default async function AutopilotPage({ params }: PageProps<"/channels/[sl
             <p className="muted small">영상으로 만들지 않습니다. 살리고 싶으면 제목을 눌러 대본을 고치고 승인하면 직접 이어서 만들 수 있습니다.</p>
             <ul className="cards">
               {dropped.map((topic) => (
-                <TopicCard key={topic.id} topic={topic} />
+                <TopicCard key={topic.id} topic={topic} reviews={reviews.get(topic.episodeId) ?? []} />
               ))}
             </ul>
           </details>
@@ -131,6 +134,7 @@ export default async function AutopilotPage({ params }: PageProps<"/channels/[sl
                 </p>
                 {run.progress ? <p className="small">{run.progress}</p> : null}
                 {run.error ? <p className="error prewrap small">{run.error}</p> : null}
+                {run.episodeId ? <AiReviews reviews={reviews.get(run.episodeId) ?? []} /> : null}
               </li>
             ))}
           </ul>

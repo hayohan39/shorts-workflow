@@ -196,6 +196,7 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     expect((await listReviews(run.episodeId!)).map((review) => [review.stage, review.passed])).toEqual([
       ["final", true],
       ["final", false],
+      ["voice", true],
       ["script", true],
       ["script", false],
       ["topic", true],
@@ -266,6 +267,20 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     sound.deps.media.checkNarration.mockResolvedValue(["소리가 끊깁니다"]);
     await expect(makeShort("raccoon", sound.deps)).rejects.toThrow("내레이션이 이상합니다");
     expect(sound.steps).toEqual(["script", "voice", "voice"]);
+    // 어떤 소리 문제였는지 단계별 기록에 남는다
+    const { listReviews } = await import("@/pipeline/autopilot/store");
+    const [soundRun] = await listRuns("raccoon");
+    expect((await listReviews(soundRun.episodeId!)).slice(0, 2).map((review) => [review.stage, review.passed, review.issues[0].problem])).toEqual([
+      ["voice", false, "소리가 끊깁니다"],
+      ["voice", false, "소리가 끊깁니다"],
+    ]);
+
+    await addIdea("raccoon", "검은 화면");
+    const black = await fake([[]]);
+    black.deps.media.checkFinal.mockResolvedValue(["3.0초부터 화면이 검습니다"]);
+    await expect(makeShort("raccoon", black.deps)).rejects.toThrow("화면이 검습니다");
+    const [blackRun] = await listRuns("raccoon");
+    expect((await listReviews(blackRun.episodeId!))[0]).toMatchObject({ stage: "final", passed: false });
   });
 
   it("주제 3개를 비교해 통과한 것만 큐에 넣고, 다음부터는 새로 쓰지 않고 점수 높은 것부터 하나씩 만든다", async () => {

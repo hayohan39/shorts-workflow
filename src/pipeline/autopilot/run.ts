@@ -14,6 +14,7 @@ import {
   updateRun,
   type AutopilotRun,
   type ReviewIssue,
+  type ReviewStage,
 } from "@/pipeline/autopilot/store";
 import { addTopic, decideTopic, draftingTopics, queuedTopics, scoreTopic } from "@/pipeline/autopilot/topics";
 import { activeCharacter } from "@/pipeline/character";
@@ -265,10 +266,15 @@ class Maker {
     if (!second.ok) throw new Error(`${STEP_LABELS[step]} 실패: ${second.error}`);
   }
 
-  private async record(stage: "script" | "final", version: number, issues: ReviewIssue[]): Promise<boolean> {
+  private async record(stage: ReviewStage, version: number, issues: ReviewIssue[], model = REVIEW_MODEL): Promise<boolean> {
     const passed = isPassed(issues);
-    await saveReview({ episodeId: this.id, stage, scriptVersion: version, passed, issues, model: REVIEW_MODEL });
+    await saveReview({ episodeId: this.id, stage, scriptVersion: version, passed, issues, model });
     return passed;
+  }
+
+  /** ffmpeg 로 찾은 파일 문제를 검토 기록 모양으로. */
+  private fileIssues(problems: string[]): ReviewIssue[] {
+    return problems.map((problem) => ({ scene: null, severity: "blocker", problem, fix: "" }));
   }
 
   /** 대본을 쓴다. 지난 실행에서 이미 썼으면 그대로 쓴다. */
@@ -324,13 +330,13 @@ class Maker {
     for (let attempt = 1; ; attempt++) {
       await this.step("voice");
       const [voice] = await listAssets(this.id, "voice");
-      const { narration } = await this.latest();
+      const { narration, version } = await this.latest();
       const problems = await this.inTemp(async (dir) => {
         const file = path.join(dir, "narration.mp3");
         await this.media.download(voice.url!, file);
         return this.media.checkNarration(file, narration);
       });
-      if (!problems.length) return;
+      if (await this.record("voice", version, this.fileIssues(problems), "ffmpeg")) return;
       if (attempt >= 2) throw new Error(`내레이션이 이상합니다: ${problems.join(", ")}`);
       await this.progress(`내레이션을 다시 만듭니다: ${problems.join(", ")}`);
     }
@@ -366,7 +372,10 @@ class Maker {
       await this.media.download(final.url!, file);
       const problems = await this.media.checkFinal(file);
       // 파일 자체가 이상하면 장면을 바꿔도 낫지 않는다.
-      if (problems.length) throw new Error(`완성 영상 파일이 이상합니다: ${problems.join(", ")}`);
+      if (problems.length) {
+        await this.record("final", script.version, this.fileIssues(problems), "ffmpeg");
+        throw new Error(`완성 영상 파일이 이상합니다: ${problems.join(", ")}`);
+      }
       const reference = script.scenes.some((scene) => scene.character) ? activeCharacter(this.channel.character)?.imageUrls[0] : undefined;
       let character: Anthropic.ImageBlockParam | null = null;
       if (reference) {

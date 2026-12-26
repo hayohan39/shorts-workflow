@@ -41,7 +41,7 @@ Suno 복사문과 채택할 때의 컨셉은 노래 설명에 느낌과 기획�
 4. 소리와 파일은 ffmpeg 로 본다([media-check.ts](../src/pipeline/autopilot/media-check.ts)): 읽는 속도, 중간 침묵, 음량, 검은 화면. Claude 는 소리를 듣지 못해 **발음은 확인하지 못한다**.
 
 채널마다 월 비용 한도(기본 $10)가 있고, 3번 연달아 실패하면 설정을 다시 저장할 때까지 쉰다. 업로드만 실패했으면 다음 실행에서 그 영상부터 올린다.
-자동 운전을 켠 채널은 정기 추천(`ideas_auto`)을 따로 돌리지 않는다. 기록은 `autopilot_runs`, 리뷰는 `ai_reviews`(쇼츠 화면 "AI 리뷰")에 남는다.
+자동 운전을 켠 채널은 정기 추천(`ideas_auto`)을 따로 돌리지 않는다. 기록은 `autopilot_runs`, 리뷰는 `ai_reviews` 에 단계별(주제 → 대본 → 목소리 → 완성 영상)로 남는다. 고쳐서 다시 본 것까지 모두 남고, 자동 운전 화면의 주제·실행마다와 쇼츠 화면 위쪽 "AI 리뷰"에 보인다([ai-reviews.tsx](../src/components/ai-reviews.tsx)). 목소리는 Claude 가 아니라 ffmpeg 검사 결과다.
 채널 목소리(`channels.voice_id`)는 직접 만드는 쇼츠의 기본값이기도 하다. 자막 크기와 배속은 채널 설정과 같은 값이고 두 화면 어디서든 바꿀 수 있다.
 
 ## 성과와 주간 보고서
