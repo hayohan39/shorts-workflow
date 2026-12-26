@@ -153,8 +153,17 @@ export async function autopilotEpisodeIds(now = Date.now()): Promise<Set<number>
 
 // ── AI 리뷰 ──────────────────────────────────────────────
 
-export type ReviewStage = "script" | "final";
-export const STAGE_LABELS: Record<ReviewStage, string> = { script: "대본", final: "완성 영상" };
+/** 만드는 순서대로. */
+export const REVIEW_STAGES = ["topic", "script", "voice", "final"] as const;
+export type ReviewStage = (typeof REVIEW_STAGES)[number];
+export const STAGE_LABELS: Record<ReviewStage, string> = { topic: "주제", script: "대본", voice: "목소리", final: "완성 영상" };
+/** 단계마다 무엇을 보는지(화면 안내). */
+export const STAGE_CHECKS: Record<ReviewStage, string> = {
+  topic: "첫 문장, 관심의 넓이, 끝까지 끄는 힘, 쇼츠에 맞는지, 최근 쇼츠와 겹치는지",
+  script: "사실 근거, 건강 표현, 이야기 흐름, 어색한 문장",
+  voice: "읽는 속도, 중간에 끊긴 곳, 소리 크기(발음은 확인하지 못함)",
+  final: "장면이 내용과 맞는지, 잘린 이미지, 어색한 그림, 가려진 자막, 끊긴 소리, 검은 화면",
+};
 
 export interface ReviewIssue {
   /** 장면 번호. 전체에 관한 것이면 null */
@@ -184,6 +193,12 @@ export async function saveReview(input: Omit<AiReview, "id" | "createdAt"> & { e
     JSON.stringify(input.issues),
     input.model,
   ]);
+}
+
+/** 쇼츠 여러 편의 검토 기록(쇼츠 번호 → 최근 것부터). */
+export async function reviewsOf(episodeIds: number[]): Promise<Map<number, AiReview[]>> {
+  const lists = await Promise.all(episodeIds.map(async (id) => [id, await listReviews(id)] as const));
+  return new Map(lists);
 }
 
 export async function listReviews(episodeId: number): Promise<AiReview[]> {

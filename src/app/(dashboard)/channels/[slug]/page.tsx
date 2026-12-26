@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { EpisodeCards } from "@/components/episode-cards";
 import { requireSession } from "@/lib/auth";
+import { parkedEpisodes } from "@/pipeline/autopilot/topics";
 import { getChannel } from "@/pipeline/channels";
 import { listEpisodes } from "@/pipeline/episodes";
 import { isBusy } from "@/pipeline/status";
@@ -15,7 +16,9 @@ export default async function ChannelPage({ params }: PageProps<"/channels/[slug
   await requireSession();
   const channel = await getChannel((await params).slug);
   if (!channel) notFound();
-  const episodes = await listEpisodes({ channel: channel.slug });
+  const [all, { dropped }] = await Promise.all([listEpisodes({ channel: channel.slug }), parkedEpisodes()]);
+  // 자동 운전에서 탈락한 주제는 자동 운전 화면에 모아 둔다.
+  const episodes = all.filter((episode) => !dropped.has(episode.id));
   const newHref = `/episodes/new?channel=${channel.slug}`;
 
   return (

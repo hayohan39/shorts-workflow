@@ -3012,3 +3012,89 @@ main .ws-card section {
 .nowrap {
   white-space: nowrap;
 }
+
+/* AI 리뷰: 단계별 결과(접힌 채로도 단계마다 통과 여부가 보인다) */
+.review-steps {
+  margin: 0.6rem 0;
+  padding: 0.7rem 0.9rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+}
+
+.review-steps > summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.7rem;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+
+.review-steps > summary::-webkit-details-marker {
+  display: none;
+}
+
+.review-steps > summary::after {
+  content: "자세히";
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.review-steps[open] > summary::after {
+  content: "접기";
+}
+
+.review-steps-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.review-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.review-chip {
+  padding: 0.15rem 0.55rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  background: var(--surface);
+  border-radius: 999px;
+}
+
+.review-chip-none {
+  color: var(--muted);
+}
+
+.review-chip-bad {
+  color: var(--error);
+}
+
+.review-stages {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0.9rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.review-stages p {
+  margin: 0.1rem 0;
+}
+
+.review-rounds {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.3rem 0 0;
+  padding: 0 0 0 0.7rem;
+  list-style: none;
+  border-left: 2px solid var(--border);
+}
+
+.review-rounds ul {
+  margin: 0.15rem 0 0;
+  padding-left: 1rem;
+}

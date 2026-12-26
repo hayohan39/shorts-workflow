@@ -4,6 +4,7 @@ import { EpisodeCards } from "@/components/episode-cards";
 import { requireSession } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { autopilotEpisodeIds } from "@/pipeline/autopilot/store";
+import { parkedEpisodes } from "@/pipeline/autopilot/topics";
 import { channelLabel, listChannels } from "@/pipeline/channels";
 import { monthlyActualCost, utcMonthStart } from "@/pipeline/costs";
 import { monthlyGenerationUsd } from "@/pipeline/generation-cost";
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
 /** 첫 화면: 이번 달 사용량, 채널별 현황, 채널을 가리지 않고 지금 내가 볼 에피소드. */
 export default async function HomePage() {
   await requireSession();
-  const [channels, active, uploaded, generation, actual, calculated, piloted, report] = await Promise.all([
+  const [channels, unfinished, uploaded, generation, actual, calculated, piloted, report, parked] = await Promise.all([
     listChannels(),
     listEpisodes({ active: true, limit: 200 }),
     uploadedCounts(),
@@ -28,10 +29,12 @@ export default async function HomePage() {
     scriptCostSince(utcMonthStart()),
     autopilotEpisodeIds(),
     getReport(),
+    parkedEpisodes(),
   ]);
   const labels = new Map(channels.map((channel) => [channel.slug, channelLabel(channel)]));
-  // 사람 차례(검토·고르기·업로드)이거나 실패해서 손봐야 하는 에피소드. 자동 운전이 만드는 중인 것은 사람 차례가 아니다.
-  const mine = active.filter((episode) => workflow(episode).activity !== "busy" && !piloted.has(episode.id));
+  const active = unfinished.filter((episode) => !parked.dropped.has(episode.id));
+  // 사람 차례(검토·고르기·업로드)이거나 실패해서 손봐야 하는 에피소드. 자동 운전이 만드는 중이거나 큐에서 기다리는 것은 사람 차례가 아니다.
+  const mine = active.filter((episode) => workflow(episode).activity !== "busy" && !piloted.has(episode.id) && !parked.waiting.has(episode.id));
 
   const busy = active.filter((episode) => isBusy(episode) || piloted.has(episode.id)).length;
   const claudeUsd = actual ? actual.usd : calculated.total;

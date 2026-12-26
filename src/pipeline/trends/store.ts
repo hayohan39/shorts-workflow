@@ -20,12 +20,12 @@ export interface RisingSearch {
   lastSeen: Date;
 }
 
-/** 최근 hours 시간에 나온 급상승 검색어, 많이 찾은 순. */
+/** 최근 hours 시간에 나온 급상승 검색어, 많이 찾은 순. 한국에서 검색한 외국어(베트남어 날씨 등)도 섞여 와서 한글이 든 것만 보인다. */
 export async function risingSearches(hours: number, limit: number, now = new Date()): Promise<RisingSearch[]> {
   return query<RisingSearch>(
     `select keyword, max(traffic) as traffic, (array_agg(news_title order by last_seen desc))[1] as "newsTitle",
             (array_agg(news_url order by last_seen desc))[1] as "newsUrl", max(last_seen) as "lastSeen"
-       from trend_searches where last_seen > $1::timestamptz - make_interval(hours => $2)
+       from trend_searches where keyword ~ '[가-힣]' and last_seen > $1::timestamptz - make_interval(hours => $2)
       group by keyword order by traffic desc, "lastSeen" desc limit $3`,
     [now, hours, limit],
   );

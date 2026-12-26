@@ -178,6 +178,14 @@ export async function nextIdea(channel: string): Promise<Idea | null> {
   return row ? toIdea(row) : null;
 }
 
+/** 자동 운전이 쓸 수 있는 기획안 수(저장한 것 + 새 것). */
+export async function countOpenIdeas(channel: string): Promise<number> {
+  const [row] = await query<{ count: number }>("select count(*)::int as count from ideas where channel = $1 and status in ('saved', 'new')", [
+    channel,
+  ]);
+  return row.count;
+}
+
 export async function countNewIdeas(channel: string): Promise<number> {
   const [row] = await query<{ count: number }>("select count(*)::int as count from ideas where channel = $1 and status = 'new'", [
     channel,
