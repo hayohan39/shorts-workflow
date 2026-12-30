@@ -1,191 +1,140 @@
 import Link from "next/link";
 import { requireSession } from "@/lib/auth";
-import { formatDateTime, formatDay } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { dispatchAvailability } from "@/lib/github";
 import { channelLabel, listChannels } from "@/pipeline/channels";
-import { formatUsd } from "@/pipeline/script/pricing";
-import { addDays, collectStatus, getReport, listReportWeeks, videoStandings, type ReportChannel, type ReportVideo } from "@/pipeline/stats/report";
-import { watchUrl } from "@/pipeline/youtube/links";
+import { audienceOf, costByChannel, lastWeek, subscribersByChannel, viewsByChannel } from "@/pipeline/stats/insights";
+import { collectStatus, getReport, listReportWeeks, videoStandings } from "@/pipeline/stats/report";
+import { Analysis } from "./analysis";
 import { CollectButton } from "./collect-button";
+import { percent, reportsHref, SORTS, whole, type Sort, type View } from "./format";
+import { Kpis } from "./kpis";
+import { Weekly } from "./weekly";
 
 export const dynamic = "force-dynamic";
 
-const whole = new Intl.NumberFormat("ko-KR");
-const signed = (value: number) => `${value > 0 ? "+" : ""}${whole.format(value)}`;
-const shortDay = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
-const weekLabel = (week: string) => `${shortDay(week)}~${shortDay(addDays(week, 6))}`;
+const DAY_MS = 86_400_000;
+/** 렌더 중에 Date.now() 를 직접 부르지 않게(react-hooks/purity) 모듈 함수로 둔다. */
+const clock = () => Date.now();
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
-type Counts = Pick<ReportVideo, "likes" | "comments" | "avgViewPct">;
-
-function detail({ likes, comments, avgViewPct }: Counts): string {
-  return [`좋아요 ${whole.format(likes)}`, `댓글 ${whole.format(comments)}`, ...(avgViewPct === null ? [] : [`평균 ${Math.round(avgViewPct)}% 시청`])].join(" · ");
-}
-
-function VideoTitle({ video }: { video: { episodeId: number; videoId: string; title: string } }) {
-  return (
-    <>
-      <Link href={`/episodes/${video.episodeId}`}>{video.title}</Link>{" "}
-      <a href={watchUrl(video.videoId)} target="_blank" rel="noreferrer" className="small nowrap">
-        영상 보기
-      </a>
-    </>
-  );
-}
-
-function VideoRow({ video }: { video: ReportVideo }) {
-  return (
-    <li className="usage-row">
-      <span className="usage-row-name">
-        <VideoTitle video={video} />
-      </span>
-      <strong className="usage-num">{video.isNew ? `${whole.format(video.views)}회` : `${signed(video.gained ?? 0)}회`}</strong>
-      <span className="usage-row-detail small muted">
-        {formatDay(new Date(video.publishedAt))} 공개 · {video.isNew ? "" : `모두 ${whole.format(video.views)}회 · `}
-        {detail(video)}
-      </span>
-    </li>
-  );
-}
-
-function ChannelReport({ channel }: { channel: ReportChannel }) {
-  const fresh = channel.videos.filter((video) => video.isNew);
-  const old = channel.videos.filter((video) => !video.isNew);
-  return (
-    <section>
-      <h2>{channel.label}</h2>
-      <div className="stats">
-        <div className="stat">
-          <span className="stat-label">늘어난 조회수</span>
-          <strong className="stat-value">{whole.format(channel.gained)}</strong>
-          <span className="small muted">
-            {channel.partial ? "지난 쇼츠는 기록 전이라 빠짐" : channel.previousGained === null ? "비교할 기록 없음" : `지난주 ${whole.format(channel.previousGained)}`}
-          </span>
-        </div>
-        <div className="stat">
-          <span className="stat-label">올린 쇼츠</span>
-          <strong className="stat-value">{fresh.length}편</strong>
-          <span className="small muted">
-            비용 {formatUsd(channel.usd)}
-            {channel.failedRuns ? ` · 자동 제작 ${channel.failedRuns}번 멈춤` : ""}
-          </span>
-        </div>
-        <div className="stat">
-          <span className="stat-label">구독자</span>
-          <strong className="stat-value">{channel.subscribers === null ? "-" : whole.format(channel.subscribers)}</strong>
-          <span className="small muted">{channel.subscribersGained === null ? "비교할 기록 없음" : `이번 주 ${signed(channel.subscribersGained)}`}</span>
-        </div>
-      </div>
-      <h3>이번 주에 올린 쇼츠</h3>
-      {fresh.length ? (
-        <ul className="usage-rows">
-          {fresh.map((video) => (
-            <VideoRow key={video.episodeId} video={video} />
-          ))}
-        </ul>
-      ) : (
-        <p className="empty muted">이번 주에 올린 쇼츠가 없습니다.</p>
-      )}
-      {old.length ? (
-        <>
-          <h3>이번 주에 많이 본 지난 쇼츠</h3>
-          <ul className="usage-rows">
-            {old.map((video) => (
-              <VideoRow key={video.episodeId} video={video} />
-            ))}
-          </ul>
-        </>
-      ) : null}
-    </section>
-  );
-}
-
-/** 성과: 주간 보고서와 모든 쇼츠의 조회수. */
+/** 성과: 채널 탭마다 요약 → 주간 보고서 → 상세 분석. 전체 탭은 채널끼리 견준다. */
 export default async function ReportsPage({ searchParams }: PageProps<"/reports">) {
   await requireSession();
-  const [weeks, standings, status, channels] = await Promise.all([listReportWeeks(), videoStandings(), collectStatus(), listChannels()]);
-  const wanted = (await searchParams).week;
-  const report = await getReport(weeks.find((week) => week === wanted));
-  const labels = new Map(channels.map((channel) => [channel.slug, channelLabel(channel)]));
-  const top = standings[0]?.views || 1;
+  const now = clock();
+  const [params, weeks, standings, status, channels, views, subscribers, costs] = await Promise.all([
+    searchParams,
+    listReportWeeks(),
+    videoStandings(),
+    collectStatus(),
+    listChannels(),
+    viewsByChannel(),
+    subscribersByChannel(),
+    costByChannel(),
+  ]);
+  const shown = channels.filter((channel) => standings.some((video) => video.channel === channel.slug));
+  const current = shown.find((channel) => channel.slug === params.channel) ?? null;
+  const report = await getReport(weeks.find((week) => week === params.week));
+  const view: View = {
+    channel: current?.slug ?? null,
+    week: report && report.weekStart !== weeks[0] ? report.weekStart : undefined,
+    sort: typeof params.sort === "string" && params.sort in SORTS ? (params.sort as Sort) : undefined,
+  };
+
+  const rows = shown.map((channel) => {
+    const videos = standings.filter((video) => video.channel === channel.slug);
+    const since = (days: number) => videos.filter((video) => now - video.publishedAt.getTime() < days * DAY_MS);
+    return {
+      channel,
+      videos,
+      days: views.get(channel.slug) ?? [],
+      views: lastWeek(views.get(channel.slug) ?? []),
+      audience: audienceOf(since(28)),
+      subscribers: subscribers.get(channel.slug) ?? null,
+      uploads: since(7).length,
+      usd: costs.get(channel.slug) ?? 0,
+    };
+  });
+  const row = rows.find((item) => item.channel === current);
+  const most = Math.max(1, ...rows.map((item) => item.views.value));
+  const notes = status.filter((item) => item.note);
 
   return (
     <>
       <h1 className="page-head">성과</h1>
-      {weeks.length > 1 ? (
-        <nav className="usage-range report-weeks" aria-label="주">
-          {weeks.map((week) => (
+      {shown.length ? (
+        <nav className="subtabs" aria-label="채널">
+          {[null, ...shown].map((channel) => (
             <Link
-              key={week}
-              href={`/reports?week=${week}`}
-              className={week === report?.weekStart ? "usage-range-on" : undefined}
-              aria-current={week === report?.weekStart ? "page" : undefined}
+              key={channel?.slug ?? "all"}
+              href={reportsHref({ channel: channel?.slug ?? null, week: view.week })}
+              className={channel === current ? "subtab subtab-active" : "subtab"}
+              aria-current={channel === current ? "page" : undefined}
             >
-              {weekLabel(week)}
+              {channel ? channelLabel(channel) : "전체"}
             </Link>
           ))}
         </nav>
-      ) : null}
-
-      {report ? (
-        <>
-          <section className="usage-hero">
-            <span className="stat-label">{weekLabel(report.weekStart)} 주간 보고서</span>
-            {report.summary ? (
-              <>
-                <strong className="report-headline">{report.summary.headline}</strong>
-                <ul className="report-points">
-                  {report.summary.points.map((point) => (
-                    <li key={point}>{point}</li>
-                  ))}
-                </ul>
-                {report.summary.next.length ? (
-                  <>
-                    <span className="stat-label">다음 주에 해 볼 것</span>
-                    <ul className="report-points">
-                      {report.summary.next.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  </>
-                ) : null}
-              </>
-            ) : (
-              <span className="small muted">{report.channels.length ? "해설은 만들지 못해 숫자만 보여 줍니다." : "이 주에는 볼 쇼츠가 없습니다."}</span>
-            )}
-          </section>
-          {report.channels.map((channel) => (
-            <ChannelReport key={channel.slug} channel={channel} />
-          ))}
-        </>
-      ) : (
-        <p className="empty muted">매주 월요일 아침에 지난주(월~일) 보고서가 여기에 올라옵니다.</p>
-      )}
-
-      <h2>모든 쇼츠 조회수</h2>
-      {standings.length ? (
-        <ol className="usage-rows usage-top">
-          {standings.map((video) => (
-            <li key={video.episodeId} className="usage-row">
-              <span className="usage-row-name">
-                <VideoTitle video={video} />
-              </span>
-              <strong className="usage-num">{whole.format(video.views)}회</strong>
-              <span className="usage-row-detail small muted">
-                {labels.get(video.channel)} · {formatDay(video.publishedAt)} 공개 · {detail(video)}
-              </span>
-              <span className="usage-meter" aria-hidden>
-                <span style={{ width: `${(video.views / top) * 100}%`, background: "var(--accent-strong)" }} />
-              </span>
-            </li>
-          ))}
-        </ol>
       ) : (
         <p className="empty muted">아직 수집한 기록이 없습니다.</p>
       )}
 
-      <h2>수집 상태</h2>
-      <p className="small muted">매일 새벽 3시쯤 유튜브에서 가져옵니다. 유튜브의 시청 비율은 하루 이틀 늦게 나옵니다.</p>
-      {status.length ? (
+      {row ? (
+        <>
+          <h2>최근 7일 요약</h2>
+          <Kpis {...row} />
+        </>
+      ) : shown.length ? (
+        <>
+          <h2>최근 7일 요약</h2>
+          <Kpis
+            views={{
+              value: sum(rows.map((item) => item.views.value)),
+              days: Math.max(...rows.map((item) => item.views.days)),
+              previous: rows.every((item) => item.views.previous !== null) ? sum(rows.map((item) => item.views.previous!)) : null,
+            }}
+            audience={audienceOf(standings.filter((video) => now - video.publishedAt.getTime() < 28 * DAY_MS))}
+            subscribers={{
+              now: sum(rows.map((item) => item.subscribers?.now ?? 0)),
+              change: rows.some((item) => item.subscribers?.change != null) ? sum(rows.map((item) => item.subscribers?.change ?? 0)) : null,
+            }}
+            uploads={sum(rows.map((item) => item.uploads))}
+            usd={sum(rows.map((item) => item.usd))}
+          />
+          <h3>채널 비교</h3>
+          <ul className="usage-rows">
+            {rows.map((item) => (
+              <li key={item.channel.slug} className="usage-row">
+                <span className="usage-row-name">
+                  <Link href={reportsHref({ channel: item.channel.slug, week: view.week })}>{channelLabel(item.channel)}</Link>
+                </span>
+                <strong className="usage-num">{whole.format(item.views.value)}회</strong>
+                <span className="usage-row-detail small muted">
+                  {item.audience ? `멈춰서 본 비율 ${percent(item.audience.stay)} · 시청 비율 ${percent(item.audience.watch)} · ` : ""}
+                  올린 쇼츠 {item.uploads}편
+                </span>
+                <span className="usage-meter" aria-hidden>
+                  <span style={{ width: `${(item.views.value / most) * 100}%`, background: "var(--accent-strong)" }} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      <h2 id="weekly">주간 보고서</h2>
+      <Weekly report={report} weeks={weeks} view={view} />
+
+      {row ? (
+        <>
+          <h2>상세 분석</h2>
+          <Analysis days={row.days} videos={row.videos} view={view} />
+        </>
+      ) : null}
+
+      <details className="manual" open={notes.length > 0}>
+        <summary>수집 상태{notes.length ? " · 확인할 것 있음" : ""}</summary>
+        <p className="small muted">매일 아침 유튜브에서 가져옵니다. 멈춰서 본 비율과 시청 비율은 유튜브 집계가 이삼일 늦게 나옵니다.</p>
         <ul className="small usage-notes">
           {status.map((item) => (
             <li key={item.label}>
@@ -194,8 +143,8 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             </li>
           ))}
         </ul>
-      ) : null}
-      <CollectButton disabled={!dispatchAvailability().ok} />
+        <CollectButton disabled={!dispatchAvailability().ok} />
+      </details>
     </>
   );
 }
