@@ -76,7 +76,7 @@ export default async function AutopilotPage({ params }: PageProps<"/channels/[sl
         <ol className="small muted setup-steps">
           <li>큐가 비면 주제 3개를 추천받아 대본까지 씁니다</li>
           <li>AI 가 셋을 비교해 재미·대중성·쇼츠 적합성을 보고, 사실과 표현도 검토합니다</li>
-          <li>고쳐 쓴 뒤 최종 6점 이상인 주제를 모두 큐에 넣고(없으면 새로 추천), 주기마다 점수가 높은 것부터 하나씩 꺼냅니다</li>
+          <li>7점(OK)까지 3번 고쳐 봅니다. OK 는 모두 큐에 넣고, 없으면 6점 이상 중 가장 높은 하나를, 그것도 없으면 새로 추천받습니다. 주기마다 하나씩 꺼냅니다</li>
           <li>정한 목소리로 내레이션을, 장면마다 이미지를 준비합니다</li>
           <li>영상을 합성합니다</li>
           <li>AI 가 완성 영상의 화면·소리를 검토합니다(막힌 장면은 다시 만들기)</li>

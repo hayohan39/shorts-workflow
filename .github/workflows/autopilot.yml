@@ -13,6 +13,7 @@ on:
         required: false
   schedule:
     - cron: "7 21 * * *" # 매일 06:07 KST
+    - cron: "37 1 * * *" # 10:37 KST 한 번 더. 아침에 실패했으면 그날 다시 만든다(이미 예약했으면 바로 끝난다)
 
 run-name: "Autopilot ${{ inputs.channel || 'daily' }}"
 
