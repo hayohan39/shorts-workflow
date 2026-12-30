@@ -54,6 +54,10 @@ const SCRIPT_TRIES = 3;
 const FINAL_FIXES = 2;
 /** 한 번에 비교할 주제 수 */
 const TOPICS = 3;
+/** "고쳐 쓰기" 판정을 받은 대본을 고쳐 보는 횟수 */
+const TOPIC_FIXES = 2;
+/** 다 고쳐 본 뒤에도 "고쳐 쓰기"면 이 점수부터는 쓴다. 심사가 완벽을 요구하다 좋은 소재를 버리지 않게 한다. */
+const GOOD_ENOUGH = 6;
 /** 모두 탈락하면 새로 추천받아 다시 해 보는 횟수(처음 포함). 비용이 계속 나가지 않게 막는다. */
 const FILL_TRIES = 2;
 
@@ -170,44 +174,51 @@ async function draftTopics(channel: Channel, count: number, deps: AutopilotDeps,
   return ids;
 }
 
-/** 대본을 나란히 놓고 볼 만한지 판단한다. "고쳐 쓰기"는 한 번만 고쳐서 다시 본다. 통과한 것을 돌려준다. */
+/** 대본을 나란히 놓고 볼 만한지 판단한다. "고쳐 쓰기"는 지적대로 고쳐서 다시 본다(TOPIC_FIXES 번까지). 통과한 것을 돌려준다. */
 async function judge(channel: Channel, makers: Maker[], deps: AutopilotDeps, progress: (text: string) => Promise<void>): Promise<Maker[]> {
   const review = meterClaude(deps.create, { kind: "review", channel: channel.slug });
   const [prompts, signals] = await Promise.all([currentPrompts([channelIdeaPromptKey(channel.slug)]), signalLines(channel.slug, new Date((deps.now ?? Date.now)()))]);
   const passed: Maker[] = [];
-  let waiting = makers;
-  for (let round = 1; waiting.length; round++) {
+  let waiting: { maker: Maker; previous: string | null }[] = makers.map((maker) => ({ maker, previous: null }));
+  for (let round = 0; waiting.length; round++) {
     await progress(`AI 가 주제 ${waiting.length}개를 비교 검증하는 중`);
-    const scripts = await Promise.all(waiting.map((maker) => maker.latest()));
+    const candidates = await Promise.all(
+      waiting.map(async ({ maker, previous }) => ({
+        script: await maker.latest(),
+        clips: channel.route === "clips" ? (await listPicks(maker.id)).map((clip) => clip.title) : [],
+        previous,
+      })),
+    );
     const own = new Set(makers.map((maker) => maker.id));
     const recent = await recentScripts({ id: 0, channel: channel.slug }, 10 + own.size);
     const verdicts = await reviewTopics(
       {
-        scripts,
+        candidates,
         guide: prompts.get(channelIdeaPromptKey(channel.slug))?.body ?? channel.name,
         recentTitles: recent.filter((script) => !own.has(script.episodeId)).map((script) => script.title),
         signals,
       },
       review,
     );
-    const rewrite: Maker[] = [];
-    for (const [index, maker] of waiting.entries()) {
+    const rewrite: typeof waiting = [];
+    for (const [index, { maker }] of waiting.entries()) {
       const { verdict, score, reason, fix } = verdicts[index];
-      const again = verdict === "rewrite" && round === 1;
+      const again = verdict === "rewrite" && round < TOPIC_FIXES;
+      const passes = verdict === "pass" || (verdict === "rewrite" && !again && score >= GOOD_ENOUGH);
       await saveReview({
         episodeId: maker.id,
         stage: "topic",
-        scriptVersion: scripts[index].version,
-        passed: verdict === "pass",
-        issues: [{ scene: null, severity: verdict === "pass" ? "minor" : "blocker", problem: `${score}점 · ${reason}`, fix }],
+        scriptVersion: candidates[index].script.version,
+        passed: passes,
+        issues: [{ scene: null, severity: passes ? "minor" : "blocker", problem: `${score}점 · ${reason}`, fix }],
         model: REVIEW_MODEL,
       });
-      if (verdict === "pass") {
+      if (passes) {
         await scoreTopic(maker.id, score, reason);
         passed.push(maker);
       } else if (again) {
         await maker.rewrite(fix || reason);
-        rewrite.push(maker);
+        rewrite.push({ maker, previous: fix || reason });
       } else {
         await decideTopic(maker.id, "dropped", { score, reason });
       }

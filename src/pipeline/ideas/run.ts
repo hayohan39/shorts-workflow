@@ -1,3 +1,4 @@
+import { droppedLines } from "@/pipeline/autopilot/topics";
 import { getChannel } from "@/pipeline/channels";
 import { availablePoolItems, collectPool, markPoolShown } from "@/pipeline/clips/pool";
 import { createAdapters } from "@/pipeline/clips/sources";
@@ -48,13 +49,14 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
   await startIdeaRun(id, options.runUrl ?? null);
   const send = meterClaude(options.send, { kind: "ideas", channel: run.channel });
   try {
-    const [channel, categories, topics, settings, examples, signals] = await Promise.all([
+    const [channel, categories, topics, settings, examples, signals, dropped] = await Promise.all([
       getChannel(run.channel),
       listCategories(run.channel),
       recentTopics(run.channel),
       getSettings(),
       promptExamples(run.channel, "idea"),
       signalLines(run.channel),
+      droppedLines(run.channel),
     ]);
     if (!channel) throw new Error(`채널 ${run.channel} 을 찾을 수 없습니다.`);
     const prompts = await currentPrompts([
@@ -82,7 +84,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
           recentTopics: topics,
           items,
           examples: exampleLines(examples, "스토리 후보"),
-          signals,
+          signals: [...signals, ...dropped],
         },
         { model, send, onProgress },
       );
@@ -102,7 +104,7 @@ export async function runIdeaRun(id: number, options: RunOptions): Promise<IdeaR
           recentTopics: topics,
           music: channel.route === "music",
           examples: exampleLines(examples, channel.route === "music" ? "노래 시나리오" : "기획안"),
-          signals: channel.route === "music" ? [] : signals,
+          signals: channel.route === "music" ? [] : [...signals, ...dropped],
         },
         { model, send, onProgress },
       );
