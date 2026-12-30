@@ -99,8 +99,8 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
 
   const blocker = (scene: number, more: Partial<ReviewIssue> & { kind?: string } = {}) => ({ scene, severity: "blocker", problem: `문제 ${scene}`, fix: "a new prompt", ...more });
 
-  type Verdict = "pass" | "rewrite" | "rewrite 6" | "drop";
-  const verdictsOf = (list: Verdict[]) => list.map((verdict, index) => ({ no: index + 1, verdict: verdict.split(" ")[0], score: { pass: 7 + index, rewrite: 5, "rewrite 6": 6, drop: 2 }[verdict], reason: `이유 ${verdict}`, fix: "첫 문장을 바꾼다" }));
+  type Verdict = "pass" | "rewrite" | "rewrite 6" | "drop" | "drop 6" | "pass 5";
+  const verdictsOf = (list: Verdict[]) => list.map((verdict, index) => ({ no: index + 1, verdict: verdict.split(" ")[0], score: { pass: 7 + index, rewrite: 5, "rewrite 6": 6, drop: 2, "drop 6": 6, "pass 5": 5 }[verdict], reason: `이유 ${verdict}`, fix: "첫 문장을 바꾼다" }));
 
   /** 단계는 결과만 남기는 가짜로, 리뷰 응답은 정해 둔 순서대로. 주제 검증은 topics 순서대로(없으면 모두 통과). */
   async function fake(reviews: unknown[][], topics: Verdict[][] = []) {
@@ -315,7 +315,7 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     expect((await parkedEpisodes()).dropped).not.toContain(dropped.episodeId);
   });
 
-  it("두 번 고쳐도 '고쳐 쓰기'면 점수가 괜찮은 것은 쓰고, 낮은 것은 떨어뜨린다. 떨어진 이유는 다음 추천에 넘긴다", async () => {
+  it("다 고친 뒤에는 6점 이상이면 쓰고, 그 아래는 떨어뜨린다. 떨어진 이유는 다음 추천에 넘긴다", async () => {
     const { makeShort, publishShort } = await import("@/pipeline/autopilot/run");
     const { droppedLines } = await import("@/pipeline/autopilot/topics");
     for (const title of ["낮은 주제", "괜찮은 주제"]) await addIdea("raccoon", title);
@@ -326,6 +326,15 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     expect((await getEpisode(run.episodeId!))?.topic).toBe("괜찮은 주제");
     expect((await droppedLines("raccoon")).join("\n")).toContain("- 낮은 주제: 이유 rewrite");
     await publishShort("raccoon", { handlers: deps.handlers, runUrl: null, now: deps.now });
+
+    // 판정 문구보다 점수가 먼저다: 6점이면 "탈락"이라 해도 쓰고, 5점이면 "통과"라 해도 고쳐 온 뒤에 다시 본다
+    const { queuedTopics } = await import("@/pipeline/autopilot/topics");
+    for (const title of ["말만 통과", "말만 탈락"]) await addIdea("raccoon", title);
+    const next = await fake([], [["drop 6", "pass 5"], ["pass 5"], ["pass 5"]]);
+    const second = (await makeShort("raccoon", next.deps))!;
+    expect((await getEpisode(second.episodeId!))?.topic).toBe("말만 탈락");
+    expect(await queuedTopics("raccoon")).toEqual([]);
+    await publishShort("raccoon", { handlers: next.deps.handlers, runUrl: null, now: next.deps.now });
   });
 
   it("검증 중에 외부 서비스가 실패하면 주제를 버리지 않고 다음 실행에서 이어 한다", async () => {

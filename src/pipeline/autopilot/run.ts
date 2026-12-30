@@ -56,8 +56,8 @@ const FINAL_FIXES = 2;
 const TOPICS = 3;
 /** "고쳐 쓰기" 판정을 받은 대본을 고쳐 보는 횟수 */
 const TOPIC_FIXES = 2;
-/** 다 고쳐 본 뒤에도 "고쳐 쓰기"면 이 점수부터는 쓴다. 심사가 완벽을 요구하다 좋은 소재를 버리지 않게 한다. */
-const GOOD_ENOUGH = 6;
+/** 최종 통과 점수. 다 고쳐 본 뒤에는 판정 문구가 아니라 점수로 정한다: 3개 중 이 점수를 넘은 것은 모두 큐에 넣는다. */
+const PASS_SCORE = 6;
 /** 모두 탈락하면 새로 추천받아 다시 해 보는 횟수(처음 포함). 비용이 계속 나가지 않게 막는다. */
 const FILL_TRIES = 2;
 
@@ -96,7 +96,7 @@ export async function makeShort(slug: string, deps: AutopilotDeps): Promise<Auto
     if (episodeId === null) {
       if (!(await queuedTopics(slug)).length) await fillQueue(channel, deps, progress, (id) => updateRun(run.id, { episodeId: id }));
       const [topic] = await queuedTopics(slug);
-      if (!topic) throw new Error(`추천받은 주제가 ${FILL_TRIES}번 모두 AI 검증을 통과하지 못했습니다. 아래 탈락한 주제의 이유를 보고 추천 프롬프트를 고쳐 보세요.`);
+      if (!topic) throw new Error(`주제를 ${FILL_TRIES}번 추천받았지만 ${PASS_SCORE}점을 넘은 것이 없습니다. 다음 실행에서 새로 추천받습니다. 아래 탈락한 주제의 이유를 보고 추천 프롬프트를 고쳐 보세요.`);
       episodeId = topic.episodeId;
       await updateRun(run.id, { episodeId, progress: "큐에서 주제를 꺼냈습니다" });
       await decideTopic(episodeId, "used");
@@ -174,7 +174,7 @@ async function draftTopics(channel: Channel, count: number, deps: AutopilotDeps,
   return ids;
 }
 
-/** 대본을 나란히 놓고 볼 만한지 판단한다. "고쳐 쓰기"는 지적대로 고쳐서 다시 본다(TOPIC_FIXES 번까지). 통과한 것을 돌려준다. */
+/** 대본을 나란히 놓고 볼 만한지 판단한다. "고쳐 쓰기"는 지적대로 고쳐서 다시 보고(TOPIC_FIXES 번까지), 마지막 점수가 PASS_SCORE 이상인 것을 돌려준다. */
 async function judge(channel: Channel, makers: Maker[], deps: AutopilotDeps, progress: (text: string) => Promise<void>): Promise<Maker[]> {
   const review = meterClaude(deps.create, { kind: "review", channel: channel.slug });
   const [prompts, signals] = await Promise.all([currentPrompts([channelIdeaPromptKey(channel.slug)]), signalLines(channel.slug, new Date((deps.now ?? Date.now)()))]);
@@ -203,8 +203,8 @@ async function judge(channel: Channel, makers: Maker[], deps: AutopilotDeps, pro
     const rewrite: typeof waiting = [];
     for (const [index, { maker }] of waiting.entries()) {
       const { verdict, score, reason, fix } = verdicts[index];
-      const again = verdict === "rewrite" && round < TOPIC_FIXES;
-      const passes = verdict === "pass" || (verdict === "rewrite" && !again && score >= GOOD_ENOUGH);
+      const again = round < TOPIC_FIXES && (verdict === "rewrite" || (verdict === "pass" && score < PASS_SCORE));
+      const passes = !again && score >= PASS_SCORE;
       await saveReview({
         episodeId: maker.id,
         stage: "topic",
