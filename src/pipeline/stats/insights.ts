@@ -117,8 +117,8 @@ export interface Diagnosis {
 export function diagnose(video: VideoStanding): Diagnosis {
   if (!measured(video)) return { label: "집계 전", tone: "plain", hint: "유튜브 집계는 공개하고 이삼일 뒤에 나옵니다." };
   if (video.views < MIN_VIEWS) return { label: "판단하기 이름", tone: "plain", hint: `조회 ${MIN_VIEWS}회가 넘으면 판단합니다.` };
-  const { stay, watch } = audienceOf([video])!;
-  if (stay < LOW_STAY) return { label: "첫 화면에서 지나침", tone: "bad", hint: "첫 장면 그림과 첫 문장이 눈길을 덜 끌었습니다." };
+  const watch = video.avgViewPct!;
+  if ((video.engagedViews! / video.views) * 100 < LOW_STAY) return { label: "첫 화면에서 지나침", tone: "bad", hint: "첫 장면 그림과 첫 문장이 눈길을 덜 끌었습니다." };
   if (watch < LOW_WATCH) return { label: "중간에 넘김", tone: "bad", hint: "멈춰 세웠지만 이야기가 붙잡지 못했습니다. 답을 더 빨리 주거나 짧게 해 보세요." };
   if (watch >= HIGH_WATCH) return { label: "끝까지 봄", tone: "good", hint: "멈춘 사람이 거의 끝까지 봤습니다. 비슷한 소재와 전개를 더 해 볼 만합니다." };
   return { label: "보통", tone: "plain", hint: "눈에 띄는 이탈은 없습니다." };

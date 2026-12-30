@@ -95,6 +95,7 @@ describe("성과 분석", () => {
   it("어디서 떠났는지 진단하고, 조회가 적으면 판단하지 않는다", () => {
     const label = (more: Partial<VideoStanding>) => diagnose(video(more)).label;
     expect(label({ engagedViews: 200 })).toBe("첫 화면에서 지나침");
+    expect(label({ engagedViews: 0, avgViewPct: 0 })).toBe("첫 화면에서 지나침"); // 아무도 멈춰서 보지 않은 쇼츠
     expect(label({ avgViewPct: 28 })).toBe("중간에 넘김");
     expect(label({ avgViewPct: 124 })).toBe("끝까지 봄");
     expect(label({})).toBe("보통");
