@@ -4,7 +4,7 @@ import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { listAssets, type Asset } from "@/pipeline/assets";
 import { checkFinal, checkNarration, sceneFrames, smallJpeg } from "@/pipeline/autopilot/media-check";
-import { isPassed, REVIEW_MODEL, reviewFinal, reviewScript, reviewTopics, type FinalIssue } from "@/pipeline/autopilot/review";
+import { isPassed, MIN_SCORE, MIN_TOPIC, OK_SCORE, REVIEW_MODEL, reviewFinal, reviewScript, reviewTopics, type FinalIssue } from "@/pipeline/autopilot/review";
 import { slotFor } from "@/pipeline/autopilot/plan";
 import {
   leftoverEpisode,
@@ -36,7 +36,7 @@ import { runStep, type StepHandlers } from "@/pipeline/runner";
 import { prepareSceneRedo } from "@/pipeline/scene-redo";
 import type { SendMessage } from "@/pipeline/script/generate";
 import { fitTargetSeconds } from "@/pipeline/script/schema";
-import { latestScript, NOTE_MAX, recentScripts, setReviewerNote, type Script } from "@/pipeline/scripts";
+import { latestScript, NOTE_MAX, recentScripts, saveScript, setReviewerNote, type Script } from "@/pipeline/scripts";
 import { isBusy, STEP_LABELS, type Step } from "@/pipeline/status";
 import { download } from "@/pipeline/steps/compose";
 import { scenesDone } from "@/pipeline/steps/render";
@@ -54,8 +54,10 @@ const SCRIPT_TRIES = 3;
 const FINAL_FIXES = 2;
 /** 한 번에 비교할 주제 수 */
 const TOPICS = 3;
-/** 모두 탈락하면 새로 추천받아 다시 해 보는 횟수(처음 포함). 비용이 계속 나가지 않게 막는다. */
-const FILL_TRIES = 2;
+/** OK 가 아닌 대본을 고쳐 보는 횟수 */
+const TOPIC_FIXES = 3;
+/** 쓸 만한 주제가 나올 때까지 3개씩 추천받는 횟수. 여기까지도 없으면 그날 본 것 중 가장 높은 것으로 만든다(만드는 날에는 한 편을 보장). */
+const FILL_TRIES = 3;
 
 /** 내용이 모자라 떨어뜨리는 것. 외부 서비스 오류와 구분한다(그때는 주제를 버리지 않고 다음 실행에서 이어 한다). */
 class Rejected extends Error {}
@@ -92,7 +94,7 @@ export async function makeShort(slug: string, deps: AutopilotDeps): Promise<Auto
     if (episodeId === null) {
       if (!(await queuedTopics(slug)).length) await fillQueue(channel, deps, progress, (id) => updateRun(run.id, { episodeId: id }));
       const [topic] = await queuedTopics(slug);
-      if (!topic) throw new Error(`추천받은 주제가 ${FILL_TRIES}번 모두 AI 검증을 통과하지 못했습니다. 아래 탈락한 주제의 이유를 보고 추천 프롬프트를 고쳐 보세요.`);
+      if (!topic) throw new Error("추천받은 주제의 대본이 모두 사실 검토를 통과하지 못했습니다. 아래 탈락한 주제의 이유를 확인하세요.");
       episodeId = topic.episodeId;
       await updateRun(run.id, { episodeId, progress: "큐에서 주제를 꺼냈습니다" });
       await decideTopic(episodeId, "used");
@@ -110,31 +112,77 @@ export async function makeShort(slug: string, deps: AutopilotDeps): Promise<Auto
   }
 }
 
-/** 큐 채우기: 주제 3개를 대본까지 만들어 비교하고, 통과한 것만 큐에 넣는다. 하나도 없으면 새로 추천받아 한 번 더. */
+interface Judged {
+  maker: Maker;
+  topic: number;
+  /** 지금까지 가장 높은 점수와 그때의 대본 */
+  score: number;
+  script: Script;
+  reason: string;
+  fix: string;
+}
+
+/**
+ * 큐 채우기: 주제 3개를 대본까지 만들어 심사한다.
+ *   OK(7점 이상)는 모두 큐에 넣는다. OK 가 없으면 6점 이상 중 가장 높은 하나를 넣는다. 그것도 없으면 새로 3개를 추천받는다.
+ *   FILL_TRIES 번 해도 없으면 그동안 본 것 중 가장 높은 것을 넣는다. 사실 검토는 어느 경우든 통과해야 한다.
+ */
 async function fillQueue(channel: Channel, deps: AutopilotDeps, progress: (text: string) => Promise<void>, working: (episodeId: number) => Promise<void>): Promise<void> {
+  /** 큐에 넣으면 true. 사실 검토에서 막히면 떨어뜨린다. */
+  const enqueue = async ({ maker }: Judged) => {
+    await working(maker.id);
+    try {
+      await maker.verify();
+      await decideTopic(maker.id, "queued");
+      return true;
+    } catch (error) {
+      if (!(error instanceof Rejected)) throw error;
+      await decideTopic(maker.id, "dropped", { reason: error.message });
+      return false;
+    }
+  };
+  /** 높은 것부터 하나가 들어갈 때까지. 시도하지 않은 나머지를 돌려준다. */
+  const enqueueBest = async (list: Judged[]) => {
+    const rest = [...list].sort((a, b) => overall(b) - overall(a) || b.score - a.score);
+    while (rest.length) if (await enqueue(rest.shift()!)) return { found: true, rest };
+    return { found: false, rest };
+  };
+  const drop = async (list: Judged[]) => {
+    for (const { maker } of list) await decideTopic(maker.id, "dropped");
+  };
+
+  // 6점이 안 된 것은 마지막에 쓸 수도 있어 바로 떨어뜨리지 않고 모아 둔다.
+  const low: Judged[] = [];
+  let tried = false;
   for (let attempt = 1; attempt <= FILL_TRIES; attempt++) {
-    const ids = (await draftingTopics(channel.slug)).map((topic) => topic.episodeId);
+    const seen = new Set(low.map((item) => item.maker.id));
+    const ids = (await draftingTopics(channel.slug)).map((topic) => topic.episodeId).filter((id) => !seen.has(id));
     if (ids.length < TOPICS) ids.push(...(await draftTopics(channel, TOPICS - ids.length, deps, progress)));
-    if (!ids.length) throw new Error("만들 수 있는 기획안이 없습니다. 추천 프롬프트나 소재 풀을 확인하세요.");
+    if (!ids.length) break;
+    tried = true;
     const makers = ids.map((id) => new Maker(channel, id, deps, progress));
     for (const [index, maker] of makers.entries()) {
       await working(maker.id);
       await progress(`주제 ${index + 1}/${makers.length} 대본 쓰는 중`);
       await maker.draft();
     }
-    for (const maker of await judge(channel, makers, deps, progress)) {
-      await working(maker.id);
-      try {
-        await maker.verify();
-        await decideTopic(maker.id, "queued");
-      } catch (error) {
-        if (!(error instanceof Rejected)) throw error;
-        await decideTopic(maker.id, "dropped", { reason: error.message });
-      }
-    }
-    if ((await queuedTopics(channel.slug)).length) return;
+    const judged = await judge(channel, makers, deps, progress);
+    const good = judged.filter((item) => item.topic >= MIN_TOPIC);
+    let found = false;
+    for (const item of good.filter((entry) => entry.score >= OK_SCORE)) found = (await enqueue(item)) || found;
+    let spare = good.filter((item) => item.score >= MIN_SCORE && item.score < OK_SCORE);
+    if (!found) ({ found, rest: spare } = await enqueueBest(spare));
+    low.push(...judged.filter((item) => overall(item) < MIN_SCORE));
+    if (found) return drop([...spare, ...low]);
   }
+  if (!tried) throw new Error("만들 수 있는 기획안이 없습니다. 추천 프롬프트나 소재 풀을 확인하세요.");
+  if (!low.length) return; // 점수는 됐지만 모두 사실 검토에서 막혔다
+  await progress("6점을 넘은 주제가 없어 가장 높은 것으로 만듭니다");
+  await drop((await enqueueBest(low)).rest);
 }
+
+/** 주제성과 대본 중 낮은 쪽. 소재가 약하면 대본이 좋아도 그만큼만 본다. */
+const overall = ({ topic, score }: Pick<Judged, "topic" | "score">) => Math.min(topic, score);
 
 /** 기획안을 골라 쇼츠로 만든다(대본 전). 기획안이 모자라면 추천을 한 번 돌린다. */
 async function draftTopics(channel: Channel, count: number, deps: AutopilotDeps, progress: (text: string) => Promise<void>): Promise<number[]> {
@@ -170,51 +218,66 @@ async function draftTopics(channel: Channel, count: number, deps: AutopilotDeps,
   return ids;
 }
 
-/** 대본을 나란히 놓고 볼 만한지 판단한다. "고쳐 쓰기"는 한 번만 고쳐서 다시 본다. 통과한 것을 돌려준다. */
-async function judge(channel: Channel, makers: Maker[], deps: AutopilotDeps, progress: (text: string) => Promise<void>): Promise<Maker[]> {
+/**
+ * 대본을 나란히 놓고 점수를 매긴다. 주제성은 처음에 한 번만 정하고, 6점이 안 되면 고치지 않는다.
+ * OK 가 아니면 지적대로 고쳐서 다시 본다(TOPIC_FIXES 번까지). 고친 것이 더 나쁘면 버리고 가장 높았던 대본을 남기므로 점수가 내려가지 않는다.
+ */
+async function judge(channel: Channel, makers: Maker[], deps: AutopilotDeps, progress: (text: string) => Promise<void>): Promise<Judged[]> {
   const review = meterClaude(deps.create, { kind: "review", channel: channel.slug });
   const [prompts, signals] = await Promise.all([currentPrompts([channelIdeaPromptKey(channel.slug)]), signalLines(channel.slug, new Date((deps.now ?? Date.now)()))]);
-  const passed: Maker[] = [];
+  const own = new Set(makers.map((maker) => maker.id));
+  const recent = await recentScripts({ id: 0, channel: channel.slug }, 10 + own.size);
+  const recentTitles = recent.filter((script) => !own.has(script.episodeId)).map((script) => script.title);
+  const best = new Map<number, Judged>();
   let waiting = makers;
-  for (let round = 1; waiting.length; round++) {
-    await progress(`AI 가 주제 ${waiting.length}개를 비교 검증하는 중`);
-    const scripts = await Promise.all(waiting.map((maker) => maker.latest()));
-    const own = new Set(makers.map((maker) => maker.id));
-    const recent = await recentScripts({ id: 0, channel: channel.slug }, 10 + own.size);
-    const verdicts = await reviewTopics(
-      {
-        scripts,
-        guide: prompts.get(channelIdeaPromptKey(channel.slug))?.body ?? channel.name,
-        recentTitles: recent.filter((script) => !own.has(script.episodeId)).map((script) => script.title),
-        signals,
-      },
-      review,
+  for (let round = 0; waiting.length; round++) {
+    await progress(`AI 가 주제 ${waiting.length}개를 심사하는 중${round ? ` (${round}번 고침)` : ""}`);
+    const candidates = await Promise.all(
+      waiting.map(async (maker) => {
+        const before = best.get(maker.id);
+        return {
+          script: await maker.latest(),
+          clips: channel.route === "clips" ? (await listPicks(maker.id)).map((clip) => clip.title) : [],
+          previous: before ? `${before.score}점. ${before.fix || before.reason}` : null,
+        };
+      }),
     );
+    const verdicts = await reviewTopics({ candidates, guide: prompts.get(channelIdeaPromptKey(channel.slug))?.body ?? channel.name, recentTitles, signals }, review);
     const rewrite: Maker[] = [];
     for (const [index, maker] of waiting.entries()) {
-      const { verdict, score, reason, fix } = verdicts[index];
-      const again = verdict === "rewrite" && round === 1;
+      const { script } = candidates[index];
+      const { score, reason, fix, ...first } = verdicts[index];
+      const before = best.get(maker.id);
+      const topic = before?.topic ?? first.topic;
+      const better = !before || score >= before.score;
+      const kept: Judged = better ? { maker, topic, score, script, reason, fix } : before;
+      best.set(maker.id, kept);
+      const passes = topic >= MIN_TOPIC && kept.score >= OK_SCORE;
       await saveReview({
         episodeId: maker.id,
         stage: "topic",
-        scriptVersion: scripts[index].version,
-        passed: verdict === "pass",
-        issues: [{ scene: null, severity: verdict === "pass" ? "minor" : "blocker", problem: `${score}점 · ${reason}`, fix }],
+        scriptVersion: script.version,
+        passed: passes,
+        issues: [
+          {
+            scene: null,
+            severity: passes ? "minor" : "blocker",
+            problem: `주제 ${topic}점 · 대본 ${score}점${better ? "" : `(고치기 전 ${before.score}점보다 낮아 이전 대본을 씁니다)`} · ${reason}`,
+            fix,
+          },
+        ],
         model: REVIEW_MODEL,
       });
-      if (verdict === "pass") {
-        await scoreTopic(maker.id, score, reason);
-        passed.push(maker);
-      } else if (again) {
-        await maker.rewrite(fix || reason);
+      await scoreTopic(maker.id, overall(kept), kept.reason);
+      if (!better) await maker.restore(kept.script);
+      if (!passes && topic >= MIN_TOPIC && round < TOPIC_FIXES) {
+        await maker.rewrite(`지금 대본의 좋은 점은 그대로 두고 아래만 고친다.\n${kept.fix || kept.reason}`);
         rewrite.push(maker);
-      } else {
-        await decideTopic(maker.id, "dropped", { score, reason });
       }
     }
     waiting = rewrite;
   }
-  return passed;
+  return makers.map((maker) => best.get(maker.id)!);
 }
 
 /** 스토리 소재 저장. 일부가 실패해도 계속한다(빈 장면은 영상 만들 때 새로 찾는다). */
@@ -280,6 +343,11 @@ class Maker {
   /** 대본을 쓴다. 지난 실행에서 이미 썼으면 그대로 쓴다. */
   async draft(): Promise<void> {
     if ((await this.episode()).status !== "script_review") await this.step("script");
+  }
+
+  /** 예전 대본을 새 버전으로 되살린다(늘 가장 최근 버전을 쓰므로). */
+  async restore(script: Script): Promise<void> {
+    await saveScript(this.id, script, { source: "generated", warnings: script.warnings, model: script.model, usage: null });
   }
 
   /** 지적을 넣어 대본을 다시 쓴다. */

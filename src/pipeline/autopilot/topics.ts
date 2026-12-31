@@ -45,6 +45,13 @@ export async function droppedTopics(channel: string, limit = 10): Promise<Topic[
   );
 }
 
+/** 추천 프롬프트에 붙이는 참고: 최근 심사에서 떨어진 주제와 이유(같은 이유로 또 떨어지지 않게). */
+export async function droppedLines(channel: string): Promise<string[]> {
+  // 이번 실행에서 점수가 낮아 새로 추천받는 중이면, 아직 떨어뜨리지 않은 것의 이유도 넘긴다.
+  const dropped = [...(await draftingTopics(channel)).filter((topic) => topic.reason), ...(await droppedTopics(channel, 6))].slice(0, 6);
+  return dropped.length ? ["", "최근 심사에서 떨어진 주제와 이유(같은 약점이 있는 주제를 다시 내지 않는다):", ...dropped.map((topic) => `- ${topic.title}: ${topic.reason ?? ""}`)] : [];
+}
+
 /** 주제 검증 점수. 사실 검토까지 통과해야 큐에 들어간다. */
 export async function scoreTopic(episodeId: number, score: number, reason: string): Promise<void> {
   await query("update autopilot_topics set score = $2, reason = $3 where episode_id = $1", [episodeId, score, reason.slice(0, 1000)]);
