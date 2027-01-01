@@ -57,6 +57,7 @@ import { listClaudeModels, readAnthropicKey } from "@/pipeline/providers/anthrop
 import { checkStorage, createBlobPut } from "@/pipeline/providers/blob";
 import { createSynthesizer, readGoogleTtsKey } from "@/pipeline/providers/google-tts";
 import { nextChainedStep, takeAutoMake } from "@/pipeline/chain";
+import { moveFiles } from "@/pipeline/move-files";
 import { runStep, type RunResult } from "@/pipeline/runner";
 import { isStep, STATUS_LABELS, STEP_LABELS, TransitionError, type Step } from "@/pipeline/status";
 import { handlers } from "@/pipeline/steps";
@@ -126,6 +127,15 @@ async function voiceSamples(command: string | undefined): Promise<number> {
     await summary([title, "", `❌ 실패: ${error instanceof Error ? error.message : String(error)}`]);
     return 1;
   }
+}
+
+/** 옛 저장소(Vercel Blob)에 남은 파일을 R2 로 옮긴다(무료, 원본은 지우지 않는다). */
+async function moveOldFiles(command: string | undefined): Promise<number> {
+  if (command === "fail") return 0;
+  if (command !== "run") throw new Error(USAGE);
+  const { moved, failures } = await moveFiles({ put: createBlobPut() }, console.log);
+  await summary(["### 옛 파일 옮기기", "", `${failures.length ? "⚠️" : "✅"} ${moved}개 옮김, 실패 ${failures.length}개`, ...failures.map((line) => `- ${line}`)]);
+  return failures.length ? 1 : 0;
 }
 
 const sendClaude = (params: Anthropic.MessageCreateParamsNonStreaming) =>
@@ -412,6 +422,7 @@ async function ideasDailyCommand(command: string | undefined): Promise<number> {
 async function main(argv: string[]): Promise<number> {
   const [command, stepArg, idArg, ...rest] = argv;
   if (stepArg === "probe") return probe(command, rest.join(" "));
+  if (stepArg === "move-files") return moveOldFiles(command);
   if (stepArg === "voice-samples") return voiceSamples(command);
   if (stepArg === "clips" || stepArg === "clips-adopt") return clips(command, stepArg, idArg, rest.join(" "));
   if (stepArg === "clips-reset") return clipsReset(command, idArg, rest.join(" "));

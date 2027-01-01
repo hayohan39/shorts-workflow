@@ -21,9 +21,9 @@ on:
         description: 실행할 단계
         type: choice
         required: true
-        options: [script, voice, render, compose, upload, reschedule, align, probe, clips, clips-adopt, clips-reset, ideas, voice-samples, stats]
+        options: [script, voice, render, compose, upload, reschedule, align, probe, clips, clips-adopt, clips-reset, ideas, voice-samples, stats, move-files]
       episode_id:
-        description: 에피소드 번호 (probe·clips·voice-samples·stats 는 비워 둠)
+        description: 에피소드 번호 (probe·clips·voice-samples·stats·move-files 는 비워 둠)
         type: string
         required: false
       collection_id:
