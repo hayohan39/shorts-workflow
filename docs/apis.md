@@ -76,7 +76,7 @@
 
 | 연결 | 용도 | 키·설정 |
 | --- | --- | --- |
-| **Cloudflare R2** | 장면·내레이션·완성 영상·채택 클립·캐릭터 이미지 저장(10GB 까지 무료, 넘으면 1GB 당 월 $0.015) | `R2_ACCOUNT_ID` · `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_PUBLIC_URL` (GitHub 와 Vercel 둘 다, [만들기](#파일-저장소r2-만들기)) |
+| **Cloudflare R2** | 장면·내레이션·완성 영상·채택 클립·캐릭터 이미지 저장(10GB 까지 무료, 넘으면 1GB 당 월 $0.0185) | `R2_ACCOUNT_ID` · `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_PUBLIC_URL` (GitHub 와 Vercel 둘 다, [만들기](#파일-저장소r2-만들기)) |
 | **Neon Postgres** | DB | `DATABASE_URL` (Vercel·GitHub), `NEON_API_KEY` (프리뷰 DB 복제, GitHub) |
 | **GitHub Actions** | 대시보드 버튼 → 작업 실행(workflow_dispatch) | `GITHUB_DISPATCH_TOKEN` (Vercel) |
 | **Anthropic Admin API** | 이번 달 Claude 실제 청구 비용(선택) | `ANTHROPIC_ADMIN_KEY` (GitHub) |

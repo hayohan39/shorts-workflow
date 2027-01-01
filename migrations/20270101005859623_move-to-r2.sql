@@ -9,10 +9,11 @@ update clip_candidates
 -- 목소리 샘플: 설정 화면 버튼으로 다시 만든다(무료).
 delete from voice_samples where url like 'https://%.public.blob.vercel-storage.com/%';
 
--- 자동 운전이 만들다 멈춘 주제: 대본은 두고 파일만 비워 큐로 되돌린다.
+-- 자동 운전이 만들다 멈춘 주제: 대본은 두고 파일만 비워 큐로 되돌린다. 지금 만드는 중인 것은 건드리지 않는다.
 delete from assets a using autopilot_topics t, episodes e
  where a.episode_id = t.episode_id and e.id = t.episode_id and e.youtube_video_id is null
-   and t.status in ('queued', 'used') and a.url like 'https://%.public.blob.vercel-storage.com/%';
+   and t.status in ('queued', 'used') and coalesce(e.step_state, '') not in ('pending', 'running')
+   and a.url like 'https://%.public.blob.vercel-storage.com/%';
 update episodes e set status = 'approved', step = null, step_state = null, error = null, updated_at = now()
   from autopilot_topics t
  where t.episode_id = e.id and t.status = 'used' and e.youtube_video_id is null and coalesce(e.step_state, '') not in ('pending', 'running');
