@@ -22,7 +22,7 @@
 // 환경변수: DATABASE_URL, RUN_URL(이 Actions 실행 링크), GITHUB_STEP_SUMMARY(있으면 요약을 씀),
 //           ANTHROPIC_API_KEY(script·probe·ideas),
 //           ANTHROPIC_ADMIN_KEY(probe, 선택: 실제 청구 비용 조회), ANTHROPIC_COST_WORKSPACE_ID(선택: 그 워크스페이스만),
-//           PIXABAY_API_KEY(clips), BLOB_READ_WRITE_TOKEN(clips-adopt),
+//           PIXABAY_API_KEY(clips), R2_*(파일을 만드는 단계),
 //           YOUTUBE_CLIENT_ID·YOUTUBE_CLIENT_SECRET·채널별 리프레시 토큰(upload, channels.youtube_token_secret 이 이름)
 import { appendFile } from "node:fs/promises";
 import Anthropic from "@anthropic-ai/sdk";
@@ -54,7 +54,7 @@ import { formatUsd } from "@/pipeline/script/pricing";
 import { refreshActualCosts } from "@/pipeline/costs";
 import { collectClaudeModels, failProbe, finishProbe, startProbe } from "@/pipeline/probe";
 import { listClaudeModels, readAnthropicKey } from "@/pipeline/providers/anthropic";
-import { createBlobPut, readBlobToken } from "@/pipeline/providers/blob";
+import { checkStorage, createBlobPut } from "@/pipeline/providers/blob";
 import { createSynthesizer, readGoogleTtsKey } from "@/pipeline/providers/google-tts";
 import { nextChainedStep, takeAutoMake } from "@/pipeline/chain";
 import { runStep, type RunResult } from "@/pipeline/runner";
@@ -113,7 +113,7 @@ async function voiceSamples(command: string | undefined): Promise<number> {
   if (command !== "run") throw new Error(USAGE);
   try {
     const result = await makeVoiceSamples(
-      { synthesize: createSynthesizer(readGoogleTtsKey()), put: createBlobPut(readBlobToken()) },
+      { synthesize: createSynthesizer(readGoogleTtsKey()), put: createBlobPut() },
       async (text) => console.log(text),
     );
     await summary([
@@ -135,7 +135,7 @@ function adoptDeps(channel: string | undefined): AdoptDeps {
   const pixabayKey = process.env.PIXABAY_API_KEY || null;
   return {
     detect: channel === "saesae" ? detectBirds : undefined,
-    put: createBlobPut(readBlobToken()),
+    put: createBlobPut(),
     progress: async (text) => console.log(`채택 ${text}`),
     // Pixabay 사진 주소는 잠시만 쓸 수 있어 사진 ID 로 새 주소를 받는다(키가 없으면 저장된 주소로 시도).
     freshUrl: async (clip) =>
@@ -273,6 +273,7 @@ async function autopilot(command: string | undefined, step: string, channel: str
         create: sendClaude,
         adapters: createAdapters(),
         adopt: adoptDeps(channel),
+        checkStorage,
         runUrl,
       });
       await summary([title, "", run ? `✅ 쇼츠 #${run.episodeId} 완성` : "⏭️ 이미 만드는 중이라 시작하지 않음"]);

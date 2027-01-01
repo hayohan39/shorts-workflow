@@ -1,6 +1,6 @@
 import { query } from "@/lib/db";
 
-// 생성물(장면 영상·이미지·내레이션·최종 영상). 파일은 Vercel Blob 에 두고 주소만 저장한다.
+// 생성물(장면 영상·이미지·내레이션·최종 영상). 파일은 저장소(R2)에 두고 주소만 저장한다.
 
 export type AssetKind = "video" | "image" | "voice" | "final";
 

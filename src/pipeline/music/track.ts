@@ -7,7 +7,7 @@ import type { ImagePlan } from "@/pipeline/music/scenes";
 import { checkMusicUpload, type MusicUploadFields } from "@/pipeline/music/upload";
 import { isBusy } from "@/pipeline/status";
 
-// 음악형 에피소드의 음원 저장(migrations/…_add-music-channel.sql). 음원은 사용자가 대시보드에서 Vercel Blob 에 직접 올린다
+// 음악형 에피소드의 음원 저장(migrations/…_add-music-channel.sql). 음원은 사용자가 대시보드에서 파일 저장소에 직접 올린다
 // (api/music/upload). 규칙은 music/rules.ts.
 
 const FILE_NAME_MAX = 200;

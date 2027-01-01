@@ -28,11 +28,11 @@ export async function draftingTopics(channel: string): Promise<Topic[]> {
   );
 }
 
-/** 차례를 기다리는 주제, 만들 순서대로. 사람이 이미 손댄(대본 승인 상태가 아닌) 쇼츠는 뺀다. */
+/** 차례를 기다리는 주제, 만들 순서대로(만들다 실패해 되돌아온 것은 뒤로). 사람이 이미 손댄(대본 승인 상태가 아닌) 쇼츠는 뺀다. */
 export async function queuedTopics(channel: string): Promise<Topic[]> {
   return query<Topic>(
     `select ${COLUMNS} from autopilot_topics t join episodes e on e.id = t.episode_id
-      where t.channel = $1 and t.status = 'queued' and e.status = 'approved' order by t.score desc nulls last, t.id`,
+      where t.channel = $1 and t.status = 'queued' and e.status = 'approved' order by (select count(*) from autopilot_runs r where r.episode_id = e.id and r.status = 'failed'), t.score desc nulls last, t.id`,
     [channel],
   );
 }
@@ -55,6 +55,14 @@ export async function droppedLines(channel: string): Promise<string[]> {
 /** 주제 검증 점수. 사실 검토까지 통과해야 큐에 들어간다. */
 export async function scoreTopic(episodeId: number, score: number, reason: string): Promise<void> {
   await query("update autopilot_topics set score = $2, reason = $3 where episode_id = $1", [episodeId, score, reason.slice(0, 1000)]);
+}
+
+/** 외부 서비스 문제로 만들다 멈춘 주제를 큐에 되돌린다. 만들어 둔 장면은 그대로 이어 쓴다. */
+export async function requeueTopic(episodeId: number): Promise<void> {
+  await transaction(async (client) => {
+    await client.query("update episodes set status = 'approved', step = null, step_state = null, error = null, updated_at = now() where id = $1", [episodeId]);
+    await client.query("update autopilot_topics set status = 'queued', decided_at = now() where episode_id = $1", [episodeId]);
+  });
 }
 
 /** 결정을 적는다. 탈락하면 편집형 소재를 풀에 돌려줘 다른 이야기에 쓸 수 있게 한다. */

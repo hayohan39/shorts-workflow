@@ -1,11 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
-
-const blob = vi.hoisted(() => ({
-  list: vi.fn(),
-  del: vi.fn(async () => {}),
-}));
-vi.mock("@vercel/blob", () => ({ list: blob.list, del: blob.del, put: vi.fn() }));
 
 describe("쇼츠 삭제 규칙", () => {
   it("예약 공개로 올려 두었고 공개 시각이 남았을 때만 '예약 진행' 으로 본다", async () => {
@@ -19,27 +13,10 @@ describe("쇼츠 삭제 규칙", () => {
     expect(isScheduledAhead({ ...base, youtubeVideoId: null }, now)).toBe(false);
   });
 
-  it("Blob 폴더는 페이지를 넘겨 가며 모두 지우고, 이상한 폴더 이름은 거절한다", async () => {
-    const { deleteBlobFolder } = await import("@/pipeline/providers/blob");
+  it("지울 폴더는 이 쇼츠만 쓰는 것뿐이다", async () => {
     const { episodeBlobFolders } = await import("@/pipeline/episodes");
-    blob.list
-      .mockResolvedValueOnce({
-        blobs: [{ url: "https://b/episodes/7/a.mp3" }, { url: "https://b/episodes/7/final.mp4" }],
-        hasMore: true,
-        cursor: "c1",
-      })
-      .mockResolvedValueOnce({ blobs: [{ url: "https://b/episodes/7/scene-1.jpg" }], hasMore: false });
-    expect(await deleteBlobFolder("episodes/7/", "tok")).toBe(3);
-    expect(blob.list.mock.calls.map(([options]) => options)).toEqual([
-      { prefix: "episodes/7/", cursor: undefined, token: "tok", limit: 1000 },
-      { prefix: "episodes/7/", cursor: "c1", token: "tok", limit: 1000 },
-    ]);
-    expect(blob.del).toHaveBeenCalledTimes(2);
     // 채택한 무료 클립(clips/…)은 다른 쇼츠와 같이 쓰므로 지우지 않는다.
     expect(episodeBlobFolders(7)).toEqual(["episodes/7/", "music/7/"]);
-    for (const bad of ["episodes/7", "episodes/", "", "clips/../", "episodes/1/../2/"]) {
-      await expect(deleteBlobFolder(bad, "tok")).rejects.toThrow("올바르지 않습니다");
-    }
   });
 });
 

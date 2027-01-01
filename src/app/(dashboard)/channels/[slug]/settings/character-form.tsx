@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { upload } from "@vercel/blob/client";
+import { uploadFile } from "@/components/upload-file";
 import { useActionState, useState, useTransition, type ChangeEvent } from "react";
 import {
   CHARACTER_DESCRIPTION_MAX,
@@ -48,19 +48,16 @@ export function CharacterForm({ slug, character, usage }: { slug: string; charac
     try {
       for (const [index, file] of files.entries()) {
         const step = files.length > 1 ? `${index + 1}/${files.length} ` : "";
-        const blob = await upload(characterUploadPath(slug, file.name), file, {
-          access: "public",
-          handleUploadUrl: "/api/channels/character/upload",
-          contentType: file.type,
-          onUploadProgress: ({ percentage }) => setProgress(`${step}올리는 중 ${Math.round(percentage)}%`),
-        });
+        const url = await uploadFile("/api/channels/character/upload", characterUploadPath(slug, file.name), file, (percentage) =>
+          setProgress(`${step}올리는 중 ${percentage}%`),
+        );
         setProgress(`${step}저장 중`);
-        const result = await changeCharacterImageAction({ slug, op: "add", url: blob.url });
+        const result = await changeCharacterImageAction({ slug, op: "add", url });
         if (result.error) problems.push(`${file.name}: ${result.error}`);
       }
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);
-      problems.push(/client token/i.test(message) ? "업로드를 준비하지 못했습니다. 다시 로그인했는지 확인하세요." : message);
+      problems.push(message);
     } finally {
       setProgress(null);
       if (problems.length) setError(problems.join("\n"));

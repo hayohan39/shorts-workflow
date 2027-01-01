@@ -155,13 +155,10 @@ export async function deleteEpisodeAction(_prev: SimpleState, formData: FormData
     if (error instanceof RangeError) return { error: error.message };
     throw error;
   }
-  const token = process.env.BLOB_READ_WRITE_TOKEN;
-  if (token) {
-    for (const folder of episodeBlobFolders(id)) {
-      await deleteBlobFolder(folder, token).catch((error: unknown) =>
-        console.error(`쇼츠 #${id} 파일 정리 실패(${folder}):`, error instanceof Error ? error.message : error),
-      );
-    }
+  for (const folder of episodeBlobFolders(id)) {
+    await deleteBlobFolder(folder).catch((error: unknown) =>
+      console.error(`쇼츠 #${id} 파일 정리 실패(${folder}):`, error instanceof Error ? error.message : error),
+    );
   }
   refresh();
   return {};
