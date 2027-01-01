@@ -1,7 +1,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fetchComments, fetchWatchStats } from "@/pipeline/providers/youtube-stats";
-import { addDays, weekStartOf } from "@/pipeline/stats/report";
+import { audienceOf, byCategory, dailyViews, diagnose, lastWeek } from "@/pipeline/stats/insights";
+import { addDays, weekStartOf, type VideoStanding } from "@/pipeline/stats/report";
 import { createMigratedSchema, testDatabaseUrl } from "./helpers/db";
 
 const RACCOON = "UCaaaaaaaaaaaaaaaaaaaaaa";
@@ -51,6 +52,61 @@ describe("주 계산(한국 시간)", () => {
     expect(weekStartOf(new Date("2026-12-27T14:59:00Z"))).toBe("2026-12-21");
     expect(weekStartOf(new Date("2026-12-27T15:00:00Z"))).toBe("2026-12-28");
     expect(addDays("2026-12-28", 7)).toBe("2027-01-04");
+  });
+});
+
+describe("성과 분석", () => {
+  const video = (more: Partial<VideoStanding>): VideoStanding => ({
+    episodeId: 1, videoId: "v", title: "t", channel: "raccoon", publishedAt: new Date(), views: 1000, likes: 0, comments: 0,
+    engagedViews: 400, avgViewPct: 70, avgViewSeconds: 20, category: null, ...more,
+  });
+
+  it("하루 조회수는 앞 기록과의 차이다. 수집 전에 공개한 쇼츠의 첫 기록은 세지 않고, 새 쇼츠의 첫 기록은 모두 센다", () => {
+    const old = { episodeId: 1, publishedDay: "2026-12-01" };
+    const fresh = { episodeId: 2, publishedDay: "2026-12-26" };
+    expect(
+      dailyViews([
+        { ...old, day: "2026-12-27", views: 130 },
+        { ...old, day: "2026-12-25", views: 100 },
+        { ...old, day: "2026-12-26", views: 120 },
+        { ...fresh, day: "2026-12-27", views: 50 },
+        { ...old, day: "2026-12-28", views: 125 }, // 유튜브가 조회수를 바로잡음
+      ]),
+    ).toEqual([
+      { day: "2026-12-25", views: 20 },
+      { day: "2026-12-26", views: 60 },
+      { day: "2026-12-27", views: 0 },
+    ]);
+    expect(dailyViews([])).toEqual([]);
+  });
+
+  it("앞 7일은 7일이 다 있을 때만 비교한다", () => {
+    const days = Array.from({ length: 13 }, (_, i) => ({ day: `d${i}`, views: i < 6 ? 1 : 2 }));
+    expect(lastWeek(days)).toEqual({ value: 14, days: 7, previous: null });
+    expect(lastWeek([{ day: "d", views: 5 }, ...days])).toEqual({ value: 14, days: 7, previous: 11 });
+    expect(lastWeek([])).toEqual({ value: 0, days: 0, previous: null });
+  });
+
+  it("비율은 조회가 많은 쇼츠를 크게 세고, 집계 전인 쇼츠는 뺀다", () => {
+    expect(audienceOf([video({}), video({ views: 100, engagedViews: 100, avgViewPct: 20 }), video({ engagedViews: null })])).toEqual({ stay: (500 / 1100) * 100, watch: 60 });
+    expect(audienceOf([video({ engagedViews: 0 })])).toBeNull();
+  });
+
+  it("어디서 떠났는지 진단하고, 조회가 적으면 판단하지 않는다", () => {
+    const label = (more: Partial<VideoStanding>) => diagnose(video(more)).label;
+    expect(label({ engagedViews: 200 })).toBe("첫 화면에서 지나침");
+    expect(label({ engagedViews: 0, avgViewPct: 0 })).toBe("첫 화면에서 지나침"); // 아무도 멈춰서 보지 않은 쇼츠
+    expect(label({ avgViewPct: 28 })).toBe("중간에 넘김");
+    expect(label({ avgViewPct: 124 })).toBe("끝까지 봄");
+    expect(label({})).toBe("보통");
+    expect(label({ views: 60, engagedViews: 8 })).toBe("판단하기 이름");
+    expect(label({ engagedViews: null })).toBe("집계 전");
+  });
+
+  it("카테고리는 가운데 값으로 견주고, 하나뿐이면 보이지 않는다", () => {
+    const list = [["성분", 10], ["성분", 30], ["성분", 9000], ["과학", 20], ["과학", 60], [null, 5]].map(([category, views]) => video({ category: category as string, views: views as number }));
+    expect(byCategory(list)).toEqual([{ name: "과학", count: 2, median: 40 }, { name: "성분", count: 3, median: 30 }]);
+    expect(byCategory(list.slice(0, 3))).toEqual([]);
   });
 });
 
@@ -172,6 +228,13 @@ describe.skipIf(!testDatabaseUrl)("성과 수집과 주간 보고서 (실제 DB,
     const report = (await getReport("2026-12-28"))!;
     expect(report.summary).toBeNull();
     expect(report.channels[0]).toMatchObject({ gained: 10 + 500 + 30, previousGained: 740 });
+    // 화면의 KPI: 12/28·1/4 기록의 차이가 전날 몫으로 잡힌다
+    const { subscribersByChannel, viewsByChannel } = await import("@/pipeline/stats/insights");
+    expect((await viewsByChannel()).get("raccoon")).toEqual([
+      { day: "2026-12-27", views: 740 },
+      { day: "2027-01-03", views: 540 },
+    ]);
+    expect((await subscribersByChannel()).get("raccoon")).toEqual({ now: 120, change: 0 });
     expect((await videoStandings()).map((video) => [video.videoId, video.views])).toEqual([["old", 1310], ["fresh", 900], ["sunday", 90], ["later", 30]]);
   });
 
