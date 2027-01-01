@@ -16,7 +16,7 @@ import {
   type ReviewIssue,
   type ReviewStage,
 } from "@/pipeline/autopilot/store";
-import { addTopic, decideTopic, draftingTopics, queuedTopics, scoreTopic } from "@/pipeline/autopilot/topics";
+import { addTopic, decideTopic, draftingTopics, queuedTopics, requeueTopic, scoreTopic } from "@/pipeline/autopilot/topics";
 import { activeCharacter } from "@/pipeline/character";
 import { getChannel, type Channel } from "@/pipeline/channels";
 import { adoptClips, type AdoptDeps } from "@/pipeline/clips/adopt";
@@ -70,6 +70,8 @@ export interface AutopilotDeps {
   create: CreateMessage;
   adapters: SourceAdapter[];
   adopt: AdoptDeps;
+  /** 돈을 쓰기 전에 파일 저장소와 필요한 파일이 열리는지 본다(안 되면 throw) */
+  checkStorage?: (needed: string[]) => Promise<void>;
   runUrl: string | null;
   log?: (text: string) => void;
   now?: () => number;
@@ -88,7 +90,9 @@ export async function makeShort(slug: string, deps: AutopilotDeps): Promise<Auto
     (deps.log ?? console.log)(text);
     await updateRun(run.id, { progress: text });
   };
+  let started: number | null = null;
   try {
+    await deps.checkStorage?.(channel.route === "ai" ? (activeCharacter(channel.character)?.imageUrls ?? []) : []);
     // 지난번에 다 만들고 올리지 못한 것이 있으면 새로 만들지 않는다.
     let episodeId = await leftoverEpisode(slug);
     if (episodeId === null) {
@@ -98,6 +102,7 @@ export async function makeShort(slug: string, deps: AutopilotDeps): Promise<Auto
       episodeId = topic.episodeId;
       await updateRun(run.id, { episodeId, progress: "큐에서 주제를 꺼냈습니다" });
       await decideTopic(episodeId, "used");
+      started = episodeId;
       const maker = new Maker(channel, episodeId, deps, progress);
       await maker.narration();
       await maker.scenes();
@@ -107,6 +112,8 @@ export async function makeShort(slug: string, deps: AutopilotDeps): Promise<Auto
     await updateRun(run.id, { status: "ready", episodeId, progress: "영상 완성, 업로드 대기" });
     return { ...run, status: "ready", episodeId };
   } catch (error) {
+    // 내용 문제가 아니면 주제를 잃지 않게 되돌려, 다음 실행에서 이어 만든다.
+    if (started !== null && !(error instanceof Rejected)) await requeueTopic(started);
     await updateRun(run.id, { status: "failed", error: error instanceof Error ? error.message : String(error) });
     throw error;
   }
@@ -379,9 +386,8 @@ class Maker {
         this.review,
       );
       if (await this.record("script", script.version, issues)) {
-        const collection = episode.route === "clips" ? await episodeCollection(this.id) : null;
-        if (collection) await adoptStory(collection.id, this.deps);
-        await fillScenesFromPicks(await decide(this.id, "approve-script"));
+        await decide(this.id, "approve-script");
+        if (episode.route === "clips") await this.savePicked();
         return;
       }
       const note = issues
@@ -405,7 +411,7 @@ class Maker {
         return this.media.checkNarration(file, narration);
       });
       if (await this.record("voice", version, this.fileIssues(problems), "ffmpeg")) return;
-      if (attempt >= 2) throw new Error(`내레이션이 이상합니다: ${problems.join(", ")}`);
+      if (attempt >= 2) throw new Rejected(`내레이션이 이상합니다: ${problems.join(", ")}`);
       await this.progress(`내레이션을 다시 만듭니다: ${problems.join(", ")}`);
     }
   }
@@ -413,8 +419,16 @@ class Maker {
   /** 장면을 채운다: 생성형은 이미지를 만들고, 편집형은 저장하지 못한 소재만 새로 찾는다. */
   async scenes(): Promise<void> {
     if (this.channel.route === "ai") return this.step("render");
+    if ((await this.current()).missing.length) await this.savePicked();
     const { missing } = await this.current();
     if (missing.length) await this.refind(missing);
+  }
+
+  /** 고른 소재 중 아직 저장하지 못한 것을 저장하고 장면에 넣는다. */
+  private async savePicked(): Promise<void> {
+    const collection = await episodeCollection(this.id);
+    if (collection) await adoptStory(collection.id, this.deps);
+    await fillScenesFromPicks(await this.episode());
   }
 
   /** 합성하고 AI 가 완성 영상을 검토한다. 막힌 장면은 고쳐서 다시 합성한다. */
@@ -428,7 +442,7 @@ class Maker {
       if (await this.record("final", script.version, issues)) return;
       const blockers = issues.filter((issue) => issue.severity === "blocker");
       const summary = blockers.map((issue) => `${issue.scene ? `장면 ${issue.scene}: ` : ""}${issue.problem}`).join("\n");
-      if (round >= FINAL_FIXES) throw new Error(`완성 영상이 AI 리뷰를 통과하지 못했습니다.\n${summary}`);
+      if (round >= FINAL_FIXES) throw new Rejected(`완성 영상이 AI 리뷰를 통과하지 못했습니다.\n${summary}`);
       await this.fix(script, done, blockers, summary);
     }
   }
@@ -442,7 +456,7 @@ class Maker {
       // 파일 자체가 이상하면 장면을 바꿔도 낫지 않는다.
       if (problems.length) {
         await this.record("final", script.version, this.fileIssues(problems), "ffmpeg");
-        throw new Error(`완성 영상 파일이 이상합니다: ${problems.join(", ")}`);
+        throw new Rejected(`완성 영상 파일이 이상합니다: ${problems.join(", ")}`);
       }
       const reference = script.scenes.some((scene) => scene.character) ? activeCharacter(this.channel.character)?.imageUrls[0] : undefined;
       let character: Anthropic.ImageBlockParam | null = null;
@@ -466,7 +480,7 @@ class Maker {
 
   private async fix(script: Script, done: Map<number, Asset>, blockers: FinalIssue[], summary: string): Promise<void> {
     if (blockers.some((issue) => issue.scene === null || issue.kind === "caption"))
-      throw new Error(`완성 영상에 스스로 고칠 수 없는 문제가 있습니다.\n${summary}`);
+      throw new Rejected(`완성 영상에 스스로 고칠 수 없는 문제가 있습니다.\n${summary}`);
     const refind: number[] = [];
     let redo = false;
     for (const [no, issue] of new Map(blockers.map((item) => [item.scene!, item]))) {
@@ -492,7 +506,7 @@ class Maker {
     await requestSceneReset(await this.episode(), sceneNos);
     const results = await runSceneReset(this.id, this.deps.runUrl, { adapters: this.deps.adapters, send: this.deps.create, adopt: this.deps.adopt });
     const failed = results.filter((result) => result.error);
-    if (failed.length) throw new Error(failed.map((result) => `장면 ${result.sceneNo} 소재를 찾지 못했습니다: ${result.error}`).join("\n"));
+    if (failed.length) throw new Rejected(failed.map((result) => `장면 ${result.sceneNo} 소재를 찾지 못했습니다: ${result.error}`).join("\n"));
   }
 
   private async current(): Promise<{ done: Map<number, Asset>; missing: number[] }> {

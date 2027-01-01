@@ -1,6 +1,6 @@
 "use client";
 
-import { upload } from "@vercel/blob/client";
+import { uploadFile } from "@/components/upload-file";
 import { useActionState, useState, type ChangeEvent } from "react";
 import { IMAGE_CONTENT_TYPES, IMAGE_MAX_BYTES, sceneImageUploadPath } from "@/pipeline/music/rules";
 import {
@@ -133,20 +133,14 @@ export function SceneImageUploader({ episodeId, sceneNo }: { episodeId: number; 
     if (!IMAGE_CONTENT_TYPES.includes(file.type)) return setError("jpg·png·webp 이미지만 올릴 수 있습니다.");
     if (file.size > IMAGE_MAX_BYTES) return setError(`이미지가 ${IMAGE_MAX_BYTES / 1024 / 1024}MB 를 넘습니다.`);
     try {
-      const blob = await upload(sceneImageUploadPath(episodeId, sceneNo, file.name), file, {
-        access: "public",
-        handleUploadUrl: "/api/music/upload",
-        contentType: file.type,
-        onUploadProgress: ({ percentage }) => setProgress(`올리는 중 ${Math.round(percentage)}%`),
-      });
+      const url = await uploadFile("/api/music/upload", sceneImageUploadPath(episodeId, sceneNo, file.name), file, (percentage) =>
+        setProgress(`올리는 중 ${percentage}%`),
+      );
       setProgress("저장 중");
-      const result = await saveSceneImageAction({ episodeId, sceneNo, url: blob.url });
+      const result = await saveSceneImageAction({ episodeId, sceneNo, url });
       if (result.error) setError(result.error);
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : String(caught);
-      setError(
-        /client token/i.test(message) ? "업로드를 준비하지 못했습니다. 다시 로그인했는지, 이미지 단계인지 확인하세요." : message,
-      );
+      setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setProgress(null);
     }

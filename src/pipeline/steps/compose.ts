@@ -8,7 +8,7 @@ import { buildFfmpegArgs, checkOutput, probeMedia, runFfmpeg, SUBTITLE_FILE } fr
 import { planTimeline } from "@/pipeline/compose/timeline";
 import { composeSettings, type Episode } from "@/pipeline/episodes";
 import { listAssets, saveAsset } from "@/pipeline/assets";
-import { createBlobPut, readBlobToken, type BlobPut } from "@/pipeline/providers/blob";
+import { createBlobPut, type BlobPut } from "@/pipeline/providers/blob";
 import { scenesDone } from "@/pipeline/steps/render";
 import { MAX_VIDEO_SECONDS } from "@/pipeline/script/schema";
 import { latestScript } from "@/pipeline/scripts";
@@ -22,7 +22,7 @@ export interface ComposeDeps {
 }
 
 export function defaultComposeDeps(): ComposeDeps {
-  return { put: createBlobPut(readBlobToken()) };
+  return { put: createBlobPut() };
 }
 
 export async function download(url: string, file: string, fetchImpl: typeof fetch = fetch): Promise<void> {

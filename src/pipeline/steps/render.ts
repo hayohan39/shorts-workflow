@@ -2,7 +2,7 @@ import type { Episode } from "@/pipeline/episodes";
 import { activeCharacter, characterMeta, characterPrompt } from "@/pipeline/character";
 import { getChannel } from "@/pipeline/channels";
 import { listAssets, saveAsset, type Asset } from "@/pipeline/assets";
-import { createBlobPut, readBlobToken, type BlobPut } from "@/pipeline/providers/blob";
+import { createBlobPut, type BlobPut } from "@/pipeline/providers/blob";
 import { probeMedia } from "@/pipeline/compose/ffmpeg";
 import { planTimeline } from "@/pipeline/compose/timeline";
 import {
@@ -23,7 +23,7 @@ import { latestScript } from "@/pipeline/scripts";
 import { getSettings, type Settings } from "@/pipeline/settings";
 import { recordUsage } from "@/pipeline/usage";
 
-// 장면 생성(⑤-2): 대본의 장면마다 영상·이미지를 Google Gemini 로 만들어 Vercel Blob 에 저장한다(2026-12-11~, ManyMotions 제거).
+// 장면 생성(⑤-2): 대본의 장면마다 영상·이미지를 Google Gemini 로 만들어 파일 저장소에 저장한다(2026-12-11~, ManyMotions 제거).
 //   영상: Gemini Omni 1.2 Flash(720p) · 이미지: Nano Banana 3(2K, 캐릭터 참고 이미지 최대 3장)
 //   영상 길이는 그 장면 내레이션이 읽히는 길이에 맞춘다(videoSceneSeconds). 5초로 만들어 늘려 재생하면 화면이
 //   끊겨 보여서다(2026-12-12). 합성의 느리게 재생은 작은 차이를 메우는 안전장치로만 남는다.
@@ -97,7 +97,7 @@ export interface RenderStepDeps {
 }
 
 export function defaultRenderDeps(): RenderStepDeps {
-  return { put: createBlobPut(readBlobToken()) };
+  return { put: createBlobPut() };
 }
 
 /**

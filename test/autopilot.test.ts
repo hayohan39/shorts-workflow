@@ -376,6 +376,26 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     await publishShort("raccoon", { handlers: next.deps.handlers, runUrl: null, now: next.deps.now });
   });
 
+  it("돈을 쓰기 전에 저장소를 확인하고, 만들다 외부 문제로 멈추면 주제를 큐에 되돌려 이어 만든다", async () => {
+    const { makeShort, publishShort } = await import("@/pipeline/autopilot/run");
+    const { queuedTopics } = await import("@/pipeline/autopilot/topics");
+    await addIdea("raccoon", "되돌아올 주제");
+    const { deps, steps, create } = await fake([]);
+    await expect(makeShort("raccoon", { ...deps, checkStorage: async () => Promise.reject(new Error("저장소가 막혔습니다")) })).rejects.toThrow("저장소가 막혔습니다");
+    expect(steps).toEqual([]);
+    expect(create).not.toHaveBeenCalled();
+
+    const compose = deps.handlers.compose;
+    deps.handlers.compose = async () => Promise.reject(new Error("잠시 안 됨"));
+    await expect(makeShort("raccoon", deps)).rejects.toThrow("잠시 안 됨");
+    expect((await queuedTopics("raccoon")).map((topic) => topic.title)).toEqual(["되돌아올 주제"]);
+    deps.handlers.compose = compose;
+    steps.length = 0;
+    await makeShort("raccoon", deps);
+    expect(steps).toEqual(["voice", "render ", "compose"]); // 대본과 장면은 그대로 쓴다
+    await publishShort("raccoon", { handlers: deps.handlers, runUrl: null, now: deps.now });
+  });
+
   it("업로드에 실패하면 다음 실행에서 새로 만들지 않고 그 영상부터 올린다", async () => {
     const { makeShort, publishShort } = await import("@/pipeline/autopilot/run");
     await addIdea("raccoon", "업로드 실패");
@@ -428,6 +448,16 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     expect(scenes.map((asset) => [asset.meta.title, asset.meta.framing])).toEqual([["Owl 1", undefined], ["Owl 2", "whole"], ["Owl 3", undefined], ["Owl 4", undefined]]);
     const [skipped] = await query<{ status: string }>("select status from ideas where title = '사라진 소재'");
     expect(skipped.status).toBe("discarded");
+
+    // 저장한 파일이 없어진 쇼츠(저장소 이전)는 새로 찾지 않고 고른 소재를 다시 저장해 채운다
+    const { requeueTopic } = await import("@/pipeline/autopilot/topics");
+    await query("delete from assets where episode_id = $1", [run.episodeId]);
+    await query("update clip_candidates set blob_url = null, adopted_at = null where id = any($1)", [ids]);
+    await query("update autopilot_runs set status = 'failed' where id = $1", [run.id]);
+    await requeueTopic(run.episodeId!);
+    const again = await fake([[]]);
+    expect(await makeShort("saesae", again.deps)).toMatchObject({ episodeId: run.episodeId });
+    expect((await listAssets(run.episodeId!, "image")).map((asset) => asset.meta.title).sort()).toEqual(["Owl 1", "Owl 2", "Owl 3", "Owl 4"]);
 
     // 탈락하면 소재를 풀에 돌려준다. 이미 다른 쇼츠가 쓴 소재(Owl 1)는 그대로 둔다
     const { publishShort } = await import("@/pipeline/autopilot/run");

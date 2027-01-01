@@ -1,4 +1,5 @@
 import type { Episode } from "@/pipeline/episodes";
+import { isStoredUrl } from "@/pipeline/stored-url";
 import { isBusy } from "@/pipeline/status";
 
 // 음악형 에피소드의 음원 규칙(DB 를 모르는 순수 규칙이라 브라우저·서버가 같이 쓴다). 저장은 music/track.ts.
@@ -82,19 +83,7 @@ export function parseMusicUploadPath(pathname: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
-/** 이 에피소드 폴더에 올라간 우리 Blob 스토어(공개)의 주소인가. 다른 곳의 주소를 저장하지 않게 한다. */
+/** 이 에피소드 폴더에 올라간 우리 저장소의 주소인가. */
 export function isMusicBlobUrl(url: string, episodeId: number): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return false;
-  }
-  return (
-    parsed.protocol === "https:" &&
-    parsed.hostname.endsWith(".public.blob.vercel-storage.com") &&
-    parsed.pathname.startsWith(`/music/${episodeId}/`) &&
-    !parsed.search &&
-    !parsed.hash
-  );
+  return isStoredUrl(url, `/music/${episodeId}/`);
 }

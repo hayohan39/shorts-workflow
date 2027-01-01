@@ -1,8 +1,8 @@
-import { copy, del } from "@vercel/blob";
 import { transaction } from "@/lib/db";
 import { listAssets, type Asset } from "./assets";
 import { CLIP_MODEL } from "./clips/episode";
 import { TOPIC_MAX } from "./episodes";
+import { copyToBlob, createBlobPut, deleteBlobs } from "./providers/blob";
 import { latestScript } from "./scripts";
 import { scenesDone } from "./steps/render";
 
@@ -12,11 +12,8 @@ interface Storage {
 }
 
 const storage: Storage = {
-  async duplicate(url, path) {
-    if (!process.env.BLOB_READ_WRITE_TOKEN) throw new RangeError("수정본을 만들려면 서버에 Blob 저장소 연결이 필요합니다.");
-    return (await copy(url, path, { access: "public", addRandomSuffix: true })).url;
-  },
-  discard: (urls) => del(urls),
+  duplicate: async (url, path) => (await copyToBlob(url, path, { put: createBlobPut() })).url,
+  discard: (urls) => deleteBlobs(urls),
 };
 
 /** 원본의 폴더를 삭제해도 수정본이 남도록 파일은 새 경로에 복사한다. AI 호출은 하지 않는다. */

@@ -1,3 +1,5 @@
+import { isStoredUrl } from "@/pipeline/stored-url";
+
 // 채널 대표 캐릭터(DB 를 모르는 순수 규칙이라 화면·서버·Actions 가 같이 쓴다). 저장은 channels.ts.
 // 참고 이미지를 채널 설정에서 올려 두면, 캐릭터를 "사용"으로 켠 채널의 AI 이미지 장면 중 Claude 가 캐릭터가
 // 나온다고 표시한 장면에 참고 이미지를 함께 보낸다(Gemini 이미지 모델, 최대 3장). 꺼져 있거나 이미지가 없으면 글로만 만든다.
@@ -72,19 +74,7 @@ export function parseCharacterUploadPath(pathname: string): string | null {
   return match ? match[1] : null;
 }
 
-/** 이 채널 폴더에 올라간 우리 Blob 스토어(공개)의 주소인가. */
+/** 이 채널 폴더에 올라간 우리 저장소의 주소인가. */
 export function isCharacterBlobUrl(url: string, slug: string): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return false;
-  }
-  return (
-    parsed.protocol === "https:" &&
-    parsed.hostname.endsWith(".public.blob.vercel-storage.com") &&
-    parsed.pathname.startsWith(`/channels/${slug}/character-`) &&
-    !parsed.search &&
-    !parsed.hash
-  );
+  return isStoredUrl(url, `/channels/${slug}/character-`);
 }

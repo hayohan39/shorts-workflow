@@ -1,6 +1,6 @@
 "use client";
 
-import { upload } from "@vercel/blob/client";
+import { uploadFile } from "@/components/upload-file";
 import { useState, type ChangeEvent } from "react";
 import { AUDIO_MAX_BYTES, MUSIC_MAX_SECONDS, MUSIC_MIN_SECONDS, musicUploadPath } from "@/pipeline/music/rules";
 import { saveMusicAudioAction } from "../../music-actions";
@@ -24,7 +24,7 @@ function readDuration(file: File): Promise<number> {
   });
 }
 
-/** 음원 올리기: 브라우저가 Vercel Blob 에 바로 올리고(서버 함수 크기 한도를 피한다) 주소를 저장한다. */
+/** 음원 올리기: 브라우저가 파일 저장소에 바로 올리고(서버 함수 크기 한도를 피한다) 주소를 저장한다. */
 export function MusicUploader({ episodeId, replacing }: { episodeId: number; replacing: boolean }) {
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,23 +46,14 @@ export function MusicUploader({ episodeId, replacing }: { episodeId: number; rep
           `음원 전체가 쇼츠가 되어 ${MUSIC_MAX_SECONDS / 60}분(유튜브 쇼츠 최대) 이내만 올릴 수 있습니다. 잘라서 올리세요.`,
         );
       }
-      const blob = await upload(musicUploadPath(episodeId, file.name), file, {
-        access: "public",
-        handleUploadUrl: "/api/music/upload",
-        contentType: file.type,
-        onUploadProgress: ({ percentage }) => setProgress(`올리는 중 ${Math.round(percentage)}%`),
-      });
+      const url = await uploadFile("/api/music/upload", musicUploadPath(episodeId, file.name), file, (percentage) =>
+        setProgress(`올리는 중 ${percentage}%`),
+      );
       setProgress("저장 중");
-      const result = await saveMusicAudioAction({ episodeId, url: blob.url, fileName: file.name, durationSeconds: duration });
+      const result = await saveMusicAudioAction({ episodeId, url, fileName: file.name, durationSeconds: duration });
       if (result.error) setError(result.error);
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : String(caught);
-      // 업로드 토큰을 못 받은 경우(로그인이 풀렸거나 이미 다음 단계로 넘긴 에피소드). 라이브러리 메시지는 영어라 바꿔 보여 준다.
-      setError(
-        /client token/i.test(message)
-          ? "업로드를 준비하지 못했습니다. 다시 로그인했는지, 이 쇼츠가 아직 음원 단계인지 확인하세요."
-          : message,
-      );
+      setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setProgress(null);
     }

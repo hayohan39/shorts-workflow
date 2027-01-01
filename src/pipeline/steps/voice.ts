@@ -1,7 +1,7 @@
 import { query } from "@/lib/db";
 import type { Episode } from "@/pipeline/episodes";
 import { saveAsset } from "@/pipeline/assets";
-import { createBlobPut, readBlobToken, type BlobPut } from "@/pipeline/providers/blob";
+import { createBlobPut, type BlobPut } from "@/pipeline/providers/blob";
 import { createSynthesizer, readGoogleTtsKey, type Synthesize } from "@/pipeline/providers/google-tts";
 import { latestScript } from "@/pipeline/scripts";
 import { getChannel } from "@/pipeline/channels";
@@ -9,7 +9,7 @@ import { getSettings } from "@/pipeline/settings";
 import { recordUsage } from "@/pipeline/usage";
 import { DEFAULT_VOICE_MODEL, GOOGLE_FREE_CHARS, isVoiceModel, pickVoice, type VoiceModel } from "@/pipeline/voices";
 
-// 내레이션 생성(⑤-1). Google Chirp 3 HD(Cloud Text-to-Speech)로 음성 파일 하나를 만들어 Vercel Blob 에 두고
+// 내레이션 생성(⑤-1). Google Chirp 3 HD(Cloud Text-to-Speech)로 음성 파일 하나를 만들어 파일 저장소에 두고
 // assets(kind=voice)에 남긴다. 월 무료 글자 수 안에서만 만든다(넘을 것 같으면 시작하지 않음).
 
 export interface GoogleVoiceDeps {
@@ -18,7 +18,7 @@ export interface GoogleVoiceDeps {
 }
 
 export function defaultGoogleVoiceDeps(): GoogleVoiceDeps {
-  return { synthesize: createSynthesizer(readGoogleTtsKey()), put: createBlobPut(readBlobToken()) };
+  return { synthesize: createSynthesizer(readGoogleTtsKey()), put: createBlobPut() };
 }
 
 /** 이번 달(UTC) Google 로 만든 글자 수(내레이션 + 목소리 샘플). 무료 한도를 넘지 않게 시작 전에 센다. */

@@ -59,7 +59,7 @@
 | **[Europeana](https://pro.europeana.eu/page/apis)** | 공개 기록 영상 | 단일 권리 표기 CC0 · PD · CC BY | `EUROPEANA_API_KEY` (선택) |
 | **iNaturalist** | 동식물 관찰 사진(새 사진이 많음, 연구 등급만) | **CC0 · CC BY · CC BY-SA 사진만** (대부분인 CC BY-NC 는 제외) | 없음 |
 
-- 흐름: [수집] → 60~120초 분량 추천(사진 한 장 = 5초) → [교체] → [채택](영상은 mp4, 사진은 JPEG 로 Blob 저장) → 에피소드 장면에 넣기(새새 열매는 자동 추적·수동 보정 또는 전체 표시).
+- 흐름: [수집] → 60~120초 분량 추천(사진 한 장 = 5초) → [교체] → [채택](영상은 mp4, 사진은 JPEG 로 저장소(R2)에 저장) → 에피소드 장면에 넣기(새새 열매는 자동 추적·수동 보정 또는 전체 표시).
 - 라이선스는 상업적 이용·편집이 되는 것만: 어댑터에서 거르고, 저장·채택·장면 넣기 전에 다시 확인하고(`isCommercialUse`), DB 체크 제약이 마지막으로 막는다.
 - 출처 표기 자동 생성, CC BY-SA 가 섞이면 경고. 매일 새벽 편집형 채널(새새 열매)의 소재 풀을 채운다(클립 보관함에서 켜기·끄기, 무료, 2026-12-10~ 태그 기반 수집 대체).
 - 제외: 공유마당, Coverr(유료).
@@ -76,7 +76,7 @@
 
 | 연결 | 용도 | 키·설정 |
 | --- | --- | --- |
-| **Vercel Blob** | 장면·내레이션·완성 영상·채택 클립 저장(Hobby 무료 1GB) | `BLOB_READ_WRITE_TOKEN` (GitHub) |
+| **Cloudflare R2** | 장면·내레이션·완성 영상·채택 클립·캐릭터 이미지 저장(10GB 까지 무료, 넘으면 1GB 당 월 $0.015) | `R2_ACCOUNT_ID` · `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_PUBLIC_URL` (GitHub 와 Vercel 둘 다, [만들기](#파일-저장소r2-만들기)) |
 | **Neon Postgres** | DB | `DATABASE_URL` (Vercel·GitHub), `NEON_API_KEY` (프리뷰 DB 복제, GitHub) |
 | **GitHub Actions** | 대시보드 버튼 → 작업 실행(workflow_dispatch) | `GITHUB_DISPATCH_TOKEN` (Vercel) |
 | **Anthropic Admin API** | 이번 달 Claude 실제 청구 비용(선택) | `ANTHROPIC_ADMIN_KEY` (GitHub) |
@@ -86,3 +86,20 @@
 | **YouTube Data API** | 자동 업로드(공개·일부 공개·비공개·예약), 무료 | `YOUTUBE_CLIENT_ID` · `YOUTUBE_CLIENT_SECRET` · 채널별 리프레시 토큰(`YOUTUBE_REFRESH_TOKEN_RACCOON`, `_SAESAE`, `_MUSIC`, `_TTUNGI`) (GitHub, [설정](youtube-setup.md)) |
 | **YouTube 성과 조회** | 매일 조회·좋아요·댓글 수, 구독자(Data API), 평균 시청 비율(Analytics API), 댓글 내용. 무료 | 업로드 키와 같음. 댓글 내용만 `YOUTUBE_API_KEY` (GitHub, 선택, [설정](youtube-setup.md#성과-수집)) |
 | **트렌드 수집** | 구글 급상승 검색어(키 없음, 공식 API 아님), 유튜브 인기 쇼츠(업로드 키), 네이버 한 달 검색량·연관 검색어(검색광고), 네이버 검색 추이(API HUB). 무료 | `NAVER_AD_API_KEY` · `NAVER_AD_SECRET_KEY` · `NAVER_AD_CUSTOMER_ID`, `NAVER_TREND_CLIENT_ID` · `NAVER_TREND_CLIENT_SECRET` (GitHub, 선택, [발급](#트렌드-키-만들기)) |
+
+## 파일 저장소(R2) 만들기
+
+1. [Cloudflare](https://dash.cloudflare.com) 에 가입하고 왼쪽 메뉴의 **R2** 에서 R2 를 시작한다.
+2. **Create bucket** → 이름은 반드시 `shorts-workflow`.
+3. 버킷의 **Settings → Public Development URL**(r2.dev)을 켠다. 나온 `https://pub-….r2.dev` 주소가 `R2_PUBLIC_URL` 이다.
+4. 같은 화면의 **CORS Policy** 에 아래를 넣는다(브라우저에서 캐릭터 이미지·음원을 올릴 때 필요하다. 올릴 권한은 15분짜리 서명 주소로 따로 막는다).
+
+   ```json
+   [{ "AllowedOrigins": ["*"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+   ```
+
+5. R2 첫 화면의 **Manage API tokens** → 토큰 만들기 → 권한 **Object Read & Write**, 버킷은 `shorts-workflow` 만. 나온 Access Key ID 와 Secret Access Key 가 `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` 다(비밀 키는 한 번만 보인다).
+6. Account ID 는 R2 첫 화면에 있다 → `R2_ACCOUNT_ID`.
+7. 네 값을 **GitHub → Settings → Secrets and variables → Actions** 와 **Vercel → 프로젝트 → Settings → Environment Variables** 양쪽에 같은 이름으로 넣는다. Vercel 은 다음 배포부터 적용된다.
+
+r2.dev 주소는 요청이 아주 많으면 느려질 수 있다(Cloudflare 는 개발용이라고 안내한다). 혼자 쓰는 대시보드와 Actions 에는 충분하다. 나중에 도메인을 연결하면 `R2_PUBLIC_URL` 만 바꾸고 DB 의 옛 주소를 새 주소로 고치는 마이그레이션을 넣는다.
