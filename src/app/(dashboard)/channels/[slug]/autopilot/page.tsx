@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 /** 한 편 예상 비용(USD): 첫 실제 실행(생성형 $0.37, 편집형 $0.10)에 주제 검증과 탈락한 대본 몫을 더한 값. */
 const COST_PER_SHORT = { ai: 0.45, clips: 0.2 };
 
-const BADGES: Record<RunStatus, string> = { running: "badge badge-busy", ready: "badge badge-busy", scheduled: "badge badge-ready", failed: "badge badge-failed" };
+const BADGES: Record<RunStatus, string> = { running: "badge badge-busy", ready: "badge badge-busy", scheduled: "badge badge-ready", review: "badge badge-ready", failed: "badge badge-failed" };
 
 function TopicCard({ topic, reviews }: { topic: Topic; reviews: AiReview[] }) {
   return (
@@ -69,7 +69,7 @@ export default async function AutopilotPage({ params }: PageProps<"/channels/[sl
               다음 공개: <strong>{formatDateTime(slot)}</strong> · 하루나 이틀 전 아침에 만듭니다.
             </>
           ) : (
-            "켜면 정한 주기마다 한 편씩 만들어 예약 공개로 올립니다."
+            "켜면 정한 주기마다 한 편씩 만들어 예약 공개로 올립니다. 꺼 둔 동안 '지금 한 편 만들기'로 만든 영상은 올리지 않고 확인을 기다립니다."
           )}{" "}
           이번 달 비용 ${spent.toFixed(2)} / ${monthlyUsd}
         </p>

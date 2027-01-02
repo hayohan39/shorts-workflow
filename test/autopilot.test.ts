@@ -88,7 +88,7 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     drop = schema.drop;
     process.env.DATABASE_URL = schema.url;
     const { query } = await import("@/lib/db");
-    await query("update channels set youtube_channel_id = 'UC' || rpad(slug, 22, 'x')");
+    await query("update channels set youtube_channel_id = 'UC' || rpad(slug, 22, 'x'), autopilot = slug in ('raccoon', 'saesae')");
   });
 
   afterAll(async () => {
@@ -222,7 +222,8 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     const { startRun, updateRun } = await import("@/pipeline/autopilot/store");
     const { query } = await import("@/lib/db");
     const plan = async (at: string) => (await planAutopilot(null, kst(at).getTime()))[0];
-    expect(await planAutopilot(null)).toEqual([]); // 기본은 꺼짐
+    await query("update channels set autopilot = false");
+    expect(await planAutopilot(null)).toEqual([]); // 꺼져 있으면 만들지 않는다
     const settings = { enabled: true, everyDays: 2, hour: 21, monthlyUsd: 10, voiceId: "ko-KR-Chirp3-HD-Gacrux", subtitleFont: 80, narrationSpeed: 1.2 };
     // 자막 크기·배속은 채널 설정과 같은 값이다.
     expect(await updateAutopilot("raccoon", settings)).toMatchObject({ subtitleFont: 80, narrationSpeed: 1.2 });
@@ -242,6 +243,7 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     expect((await plan("2026-12-27T06:07:00")).reason).toContain("한도 $10");
     expect((await planAutopilot("raccoon"))[0].make).toBe(false); // 직접 눌러도 한도는 지킨다
     await query("delete from usage_events where usd = 10");
+    await query("update channels set autopilot = true where slug = 'saesae'"); // 다음 테스트를 위해
   });
 
   it("끝내 통과하지 못하면 올리지 않고 멈춘다", async () => {
@@ -374,6 +376,22 @@ describe.skipIf(!testDatabaseUrl)("자동 운전 (실제 DB)", () => {
     expect(next.steps).toEqual(["voice", "render 1·2·3·4", "compose"]); // 이미 쓴 대본을 쓴다
     const { publishShort } = await import("@/pipeline/autopilot/run");
     await publishShort("raccoon", { handlers: next.deps.handlers, runUrl: null, now: next.deps.now });
+  });
+
+  it("자동 운전이 꺼진 채널(뚱이씨 시험 제작)은 영상까지만 만들고 올리지 않는다. 다루지 않을 주제는 심사에도 넘긴다", async () => {
+    const { makeShort, publishShort } = await import("@/pipeline/autopilot/run");
+    const { listRuns } = await import("@/pipeline/autopilot/store");
+    const { getEpisode } = await import("@/pipeline/episodes");
+    await addIdea("ttungi", "왜 왼쪽으로 누워 자라고 할까");
+    const { deps, create } = await fake([]);
+    const run = (await makeShort("ttungi", deps))!;
+    expect(run.status).toBe("review");
+    expect((await getEpisode(run.episodeId!))?.status).toBe("video_review");
+    expect(await publishShort("ttungi", { handlers: deps.handlers, runUrl: null, now: deps.now })).toBeNull();
+    expect(deps.handlers.upload).not.toHaveBeenCalled();
+    expect((await listRuns("ttungi"))[0].status).toBe("review");
+    const sent = create.mock.calls.map(([params]) => JSON.stringify(params.messages));
+    expect(sent.filter((text) => text.includes("유산·사산·난임"))).toHaveLength(2); // 주제 심사와 사실 검토
   });
 
   it("돈을 쓰기 전에 저장소를 확인하고, 만들다 외부 문제로 멈추면 주제를 큐에 되돌려 이어 만든다", async () => {

@@ -79,7 +79,7 @@ export interface AutopilotDeps {
   media?: { checkNarration: typeof checkNarration; checkFinal: typeof checkFinal; sceneFrames: typeof sceneFrames; download: typeof download };
 }
 
-/** 한 편을 업로드 직전까지 만든다. 같은 채널에서 이미 도는 중이면 null. 실패하면 이유를 기록하고 다시 던진다. */
+/** 한 편을 업로드 직전까지 만든다(자동 운전이 꺼져 있으면 사람의 확인을 기다리는 데까지). 같은 채널에서 이미 도는 중이면 null. 실패하면 이유를 기록하고 다시 던진다. */
 export async function makeShort(slug: string, deps: AutopilotDeps): Promise<AutopilotRun | null> {
   const now = deps.now ?? Date.now;
   const channel = await getChannel(slug);
@@ -107,6 +107,11 @@ export async function makeShort(slug: string, deps: AutopilotDeps): Promise<Auto
       await maker.narration();
       await maker.scenes();
       await maker.video();
+      // 자동 운전을 켜기 전(채널 시험 중)에는 사람이 보고 올린다.
+      if (!channel.autopilot.enabled) {
+        await updateRun(run.id, { status: "review", progress: "영상 완성. 쇼츠 화면에서 보고 승인한 뒤 올리세요" });
+        return { ...run, status: "review", episodeId };
+      }
       await decide(episodeId, "approve-video");
     }
     await updateRun(run.id, { status: "ready", episodeId, progress: "영상 완성, 업로드 대기" });
