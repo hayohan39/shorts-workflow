@@ -10,12 +10,13 @@ const STALE_MS = 60 * 60 * 1000;
 export const MAX_FAILURES = 3;
 const PROGRESS_MAX = 200;
 
-export type RunStatus = "running" | "ready" | "scheduled" | "failed";
+export type RunStatus = "running" | "ready" | "scheduled" | "review" | "failed";
 
 export const RUN_STATUS_LABELS: Record<RunStatus, string> = {
   running: "만드는 중",
   ready: "업로드 대기",
   scheduled: "예약함",
+  review: "확인 대기",
   failed: "멈춤",
 };
 
@@ -126,7 +127,7 @@ export async function failuresInRow(channel: string, since: Date): Promise<numbe
   const [row] = await query<{ count: number }>(
     `select count(*)::int as count from autopilot_runs
       where channel = $1 and status = 'failed' and created_at > $2
-        and id > coalesce((select max(id) from autopilot_runs where channel = $1 and status = 'scheduled'), 0)`,
+        and id > coalesce((select max(id) from autopilot_runs where channel = $1 and status in ('scheduled', 'review')), 0)`,
     [channel, since],
   );
   return row.count;
